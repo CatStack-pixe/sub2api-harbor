@@ -50,7 +50,7 @@ vi.mock('@/components/common/BaseDialog.vue', () => ({
 }))
 
 import UserPlatformQuotaModal from '../UserPlatformQuotaModal.vue'
-import { PLATFORM_QUOTA_PLATFORMS } from '@/api/admin/users'
+import { PLATFORM_QUOTA_PLATFORMS, platformQuotaPlatforms } from '@/api/admin/users'
 import type { PlatformQuotaUpdateItem, UserSubscription } from '@/types'
 
 // 与后端 AllowedQuotaPlatforms 同源：平台清单中的全部具体平台。
@@ -111,16 +111,19 @@ describe('UserPlatformQuotaModal', () => {
       'anthropic', 'openai', 'gemini', 'antigravity', 'grok', 'agnes',
       'deepseek', 'nvidia', 'tokenrhythm', 'tierflow', 'senseaudio',
       'kimi', 'zhipu', 'chatanywhere', 'glm', 'modelscope', 'dashscope',
-      'minimax', 'volcengine', 'sensenova', 'opencode_go', 'typesafe', 'command_code', 'cline',
+      'minimax', 'volcengine', 'sensenova', 'opencode_go', 'typesafe', 'command_code', 'cline', 'ollama_cloud',
     ]
+    expect(QUOTA_PLATFORMS).toEqual(expectedPlatforms)
     expect(PLATFORM_QUOTA_PLATFORMS).toEqual(expectedPlatforms)
-    expect(w.findAll('tbody tr').map(row => row.find('td').text())).toEqual(expectedPlatforms)
-    for (const input of w.findAll('input[type=number]')) {
-      expect(input.element.value).toBe('')
+    const rows = w.findAll('tbody tr')
+    expect(rows.map(row => row.find('td').text())).toEqual(expectedPlatforms)
+    for (const row of rows) {
+      const inputs = row.findAll('input[type=number]')
+      expect(inputs.map(input => input.element.value)).toEqual(['', '', ''])
     }
   })
 
-  it.each(PLATFORM_QUOTA_PLATFORMS)(
+  it.each(QUOTA_PLATFORMS)(
     'saves edits to %s without erasing existing platform limits', async (platform) => {
       const existing: PlatformQuotaUpdateItem[] = PLATFORM_QUOTA_PLATFORMS.map(p => ({
         platform: p, daily_limit_usd: 0, weekly_limit_usd: null, monthly_limit_usd: 50,

@@ -517,7 +517,9 @@ func convertChatToolsToResponses(tools []ChatTool, functions []ChatFunction) []R
 	var out []ResponsesTool
 
 	for _, t := range tools {
-		if strings.EqualFold(strings.TrimSpace(t.Type), "x_search") {
+		toolType := strings.ToLower(strings.TrimSpace(t.Type))
+		switch {
+		case toolType == "x_search":
 			out = append(out, ResponsesTool{
 				Type:                     "x_search",
 				AllowedXHandles:          t.AllowedXHandles,
@@ -528,8 +530,13 @@ func convertChatToolsToResponses(tools []ChatTool, functions []ChatFunction) []R
 				EnableVideoUnderstanding: t.EnableVideoUnderstanding,
 			})
 			continue
-		}
-		if t.Type != "function" || t.Function == nil {
+		case strings.HasPrefix(toolType, "web_search"), toolType == "google_search":
+			out = append(out, ResponsesTool{Type: "web_search"})
+			continue
+		case toolType == "code_execution":
+			out = append(out, ResponsesTool{Type: toolType})
+			continue
+		case toolType != "function" || t.Function == nil:
 			continue
 		}
 		rt := ResponsesTool{

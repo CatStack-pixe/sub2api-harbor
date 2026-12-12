@@ -120,7 +120,7 @@ func (h *OpenAIGatewayHandler) ChatCompletions(c *gin.Context) {
 
 	// 解析渠道级模型映射
 	routingModel, groupModelMapped := resolveGroupRequestModel(apiKey, reqModel)
-	channelMapping, _ := h.gatewayService.ResolveChannelMappingAndRestrict(c.Request.Context(), apiKey.GroupID, routingModel)
+	channelMapping := h.initialChannelMapping(c, apiKey, routingModel)
 	forwardModel, requestModelMapped := effectiveOpenAIForwardModel(routingModel, groupModelMapped, channelMapping)
 
 	if h.errorPassthroughService != nil {
@@ -129,18 +129,14 @@ func (h *OpenAIGatewayHandler) ChatCompletions(c *gin.Context) {
 
 	subscription, _ := middleware2.GetSubscriptionFromContext(c)
 	requestPlatform := openAICompatibleRequestPlatform(c.Request.Context(), apiKey)
-	effectiveModel := reqModel
-	if channelMapping.Mapped && strings.TrimSpace(channelMapping.MappedModel) != "" {
-		effectiveModel = channelMapping.MappedModel
-	}
-	if sanitizedBody, changed, sanitizeErr := service.SanitizeUnsupportedCNImageInput(body, requestPlatform, effectiveModel); sanitizeErr != nil {
+	if sanitizedBody, changed, sanitizeErr := service.SanitizeUnsupportedCNImageInput(body, requestPlatform, forwardModel); sanitizeErr != nil {
 		h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", "Failed to normalize image input")
 		return
 	} else if changed {
 		body = sanitizedBody
 		reqLog.Info("openai_chat_completions.unsupported_image_input_sanitized",
 			zap.String("platform", requestPlatform),
-			zap.String("effective_model", effectiveModel),
+			zap.String("effective_model", forwardModel),
 		)
 	}
 
@@ -348,10 +344,11 @@ func (h *OpenAIGatewayHandler) ChatCompletions(c *gin.Context) {
 		service.SetOpsLatencyMs(c, service.OpsUpstreamLatencyMsKey, 0)
 		forwardStart := time.Now()
 
-		forwardBody := body
-		if requestModelMapped {
-			forwardBody = h.gatewayService.ReplaceModelInBody(body, forwardModel)
+		attemptModel, mapped := forwardModel, requestModelMapped
+		if isPoolAttempt {
+			attemptModel, mapped = attemptPolicy.Mapping.MappedModel, attemptPolicy.Mapping.Mapped
 		}
+		forwardBody := openAIModelMappedBody(poolPolicyBody, mapped, attemptModel, h.gatewayService.ReplaceModelInBody)
 		writerSizeBeforeForward := c.Writer.Size()
 		result, err := func() (*service.OpenAIForwardResult, error) {
 			defer func() {

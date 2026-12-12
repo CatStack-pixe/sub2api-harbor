@@ -2272,6 +2272,8 @@ func setDefaults() {
 		"opencode.ai",
 		"platform.sensenova.cn",
 		"api.senseaudio.cn",
+		"ollama.com",
+		"www.ollama.com",
 		"generativelanguage.googleapis.com",
 		"cloudcode-pa.googleapis.com",
 		"*.openai.azure.com",

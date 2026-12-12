@@ -52,20 +52,15 @@ func (s *OpenAIGatewayService) DiagnoseModelAvailabilityForPlatform(
 		queryGroupID = nil
 		includeGrouped = true
 	}
-	platforms := []string{platform}
-	if queryGroupID != nil {
+	if !poolActive && queryGroupID != nil {
 		platforms = accountPlatformsForGroupPlatform(platform)
 	}
-	accounts, err := s.accountRepo.ListModelAvailabilityCandidates(
-		ctx,
-		queryGroupID,
-		platforms,
-		includeGrouped,
-	)
-	if err != nil {
-		// Conservative fallback so the caller keeps returning 503; we do not
-		// want a transient lookup failure to flip into 404 model_not_found.
-		return ModelAvailabilityDiagnosis{HasAccountsInPool: true, HasModelSupport: true}
+	key := modelAvailabilityDiagnosisCacheKey{
+		platform:   cachePlatform,
+		model:      requestedModel,
+		noGroup:    queryGroupID == nil,
+		grouped:    includeGrouped,
+		contextKey: modelAvailabilityDiagnosisContextKey(ctx),
 	}
 	if queryGroupID != nil {
 		key.groupID = *queryGroupID
@@ -85,14 +80,36 @@ func (s *OpenAIGatewayService) DiagnoseModelAvailabilityForPlatform(
 			return ModelAvailabilityDiagnosis{HasAccountsInPool: true, HasModelSupport: true}, false
 		}
 
-	diag := ModelAvailabilityDiagnosis{}
-	for i := range accounts {
-		if !accountPlatformMatchesGroup(platform, accounts[i].Platform) {
-			continue
-		}
-		diag.HasAccountsInPool = true
-		if isRetiredOpenAISubscriptionModel(&accounts[i], resolveOpenAIAccountUpstreamModelForRequest(&accounts[i], requestedModel, false)) {
-			diag.HasRetiredSubscriptionModel = true
+		diag := ModelAvailabilityDiagnosis{}
+		var earliestRecovery time.Duration
+		// A supporting account with no persisted cooldown is waiting on a runtime
+		// filter (quota, RPM, window cost, ...) whose recovery time is unknown, so
+		// the pool-level hint must be omitted rather than inflated by a cooling peer.
+		hasUncooledCandidate := false
+		for i := range accounts {
+			if !poolActive && !accountPlatformMatchesGroup(platform, accounts[i].Platform) {
+				continue
+			}
+			diag.HasAccountsInPool = true
+			if isRetiredOpenAISubscriptionModel(&accounts[i], resolveOpenAIAccountUpstreamModelForRequest(&accounts[i], requestedModel, false)) {
+				diag.HasRetiredSubscriptionModel = true
+			}
+			supported := false
+			if poolActive {
+				supported = openAISchedulingModelSupported(ctx, &accounts[i], requestedModel, false)
+			} else {
+				supported = accounts[i].IsModelSupported(requestedModel)
+			}
+			if supported {
+				diag.HasModelSupport = true
+				if remaining := accountCooldownRemaining(ctx, &accounts[i], requestedModel); remaining > 0 {
+					if earliestRecovery == 0 || remaining < earliestRecovery {
+						earliestRecovery = remaining
+					}
+				} else {
+					hasUncooledCandidate = true
+				}
+			}
 		}
 		if hasUncooledCandidate {
 			earliestRecovery = 0

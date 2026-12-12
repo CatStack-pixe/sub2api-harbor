@@ -318,7 +318,7 @@ func TestCompositeGroupSchedulerHasAllCanonicalPlatformBuckets(t *testing.T) {
 		platforms = append(platforms, platform)
 	}
 	require.ElementsMatch(t,
-		[]string{PlatformAnthropic, PlatformGemini, PlatformOpenAI, PlatformAntigravity, PlatformGrok, PlatformAgnes, PlatformDeepSeek, PlatformNvidia, PlatformTokenRhythm, PlatformKimi, PlatformZhipu, PlatformChatAnywhere, PlatformGLM, PlatformModelScope, PlatformDashScope, PlatformMiniMax, PlatformVolcengine, PlatformSenseNova, PlatformSenseAudio, PlatformTierflow, PlatformOpenCodeGo, PlatformTypeSafe, PlatformCommandCode, PlatformCline},
+		[]string{PlatformAnthropic, PlatformGemini, PlatformOpenAI, PlatformAntigravity, PlatformGrok, PlatformAgnes, PlatformDeepSeek, PlatformNvidia, PlatformTokenRhythm, PlatformKimi, PlatformZhipu, PlatformChatAnywhere, PlatformGLM, PlatformModelScope, PlatformDashScope, PlatformMiniMax, PlatformVolcengine, PlatformSenseNova, PlatformSenseAudio, PlatformTierflow, PlatformOpenCodeGo, PlatformTypeSafe, PlatformCommandCode, PlatformCline, PlatformOllamaCloud},
 		platforms,
 	)
 }
@@ -346,4 +346,16 @@ func TestCompositeCatalogProvidersRetainCanonicalSchedulerModes(t *testing.T) {
 			require.NotContains(t, buckets, mixed)
 		}
 	}
+// 组合路由准入：ollama_cloud 必须被视为具体请求平台，组合路由才能指向它
+// （迁移 239 已放宽 DB CHECK；代码侧缺这一条会出现「数据库允许、代码不放行」）。
+func TestCompositeConcretePlatformsIncludeOllamaCloud(t *testing.T) {
+	require.True(t, isConcreteRequestPlatform(PlatformOllamaCloud))
+	require.True(t, canCopyAccountsFromGroupPlatform(PlatformComposite, PlatformOllamaCloud))
+
+	route, err := compositeRouteFromInput(101, CompositeRouteInput{
+		PublicModel:    "qwen3-coder",
+		TargetPlatform: PlatformOllamaCloud,
+	})
+	require.NoError(t, err)
+	require.Equal(t, PlatformOllamaCloud, route.TargetPlatform)
 }

@@ -600,7 +600,13 @@ func (s *defaultOpenAIAccountScheduler) selectBySessionHash(
 		clearBinding()
 		return nil, false, nil
 	}
-	if shouldClearStickySession(account, req.RequestedModel) || !accountPlatformMatchesGroup(NormalizeOpenAICompatiblePlatform(req.Platform), account.Platform) || !account.IsOpenAICompatible() || !account.IsSchedulable() {
+	// composite pool denied 平台：sticky 账号只是暂时排除——必须在
+	// shouldClearStickySession / recheck 等会 clearBinding 的分支之前跳过，
+	// 保留绑定回落其它候选。
+	if compositePoolPlatformDenied(ctx, account.Platform) {
+		return nil, false, nil
+	}
+	if shouldClearStickySession(account, req.RequestedModel) || !openAISchedulingPlatformMatchesAccount(ctx, account, req.Platform) || !account.IsOpenAICompatible() || !account.IsSchedulable() {
 		clearBinding()
 		return nil, false, nil
 	}
@@ -1579,7 +1585,7 @@ func (s *defaultOpenAIAccountScheduler) selectByLoadBalance(
 			filterStats.exclude("not_schedulable")
 			continue
 		}
-		if !accountPlatformMatchesGroup(NormalizeOpenAICompatiblePlatform(req.Platform), account.Platform) || !account.IsOpenAICompatible() {
+		if !openAISchedulingPlatformMatchesAccount(ctx, account, req.Platform) || !account.IsOpenAICompatible() {
 			filterStats.exclude("platform_mismatch")
 			continue
 		}

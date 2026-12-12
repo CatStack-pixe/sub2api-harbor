@@ -29,7 +29,7 @@ func TestGroupPlatformBinding_AllowedPlatforms(t *testing.T) {
 		"anthropic", "openai", "gemini", "antigravity", "grok",
 		"agnes", "deepseek", "nvidia", "tokenrhythm", "kimi", "zhipu",
 		"chatanywhere", "glm", "modelscope", "dashscope", "minimax", "volcengine", "sensenova", "tierflow", "opencode_go", "composite",
-		"senseaudio", "typesafe", "command_code", "cline",
+		"senseaudio", "typesafe", "command_code", "cline", "ollama_cloud",
 	}
 	for _, platform := range allowed {
 		t.Run("create_"+platform, func(t *testing.T) {

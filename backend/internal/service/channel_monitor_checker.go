@@ -178,6 +178,7 @@ var providerAdapters = map[string]providerAdapter{
 	MonitorProviderSenseNova: providerSenseNovaChatAdapter,
 	MonitorProviderMiniMax:   providerMiniMaxChatAdapter,
 	MonitorProviderTierflow:  providerOpenAIChatAdapter,
+	MonitorProviderOllamaCloud: providerOllamaCloudChatAdapter,
 	MonitorProviderAnthropic: {
 		buildPath: func(string) string { return providerAnthropicPath },
 		buildBody: func(model, prompt string) ([]byte, error) {
@@ -476,6 +477,7 @@ var bodyMergeKeyDenyList = map[string]map[string]bool{
 	MonitorProviderSenseNova: {"model": true, "messages": true, "stream": true},
 	MonitorProviderMiniMax:   {"model": true, "messages": true, "stream": true},
 	MonitorProviderTierflow:  {"model": true, "messages": true, "stream": true},
+	MonitorProviderOllamaCloud: {"model": true, "messages": true, "stream": true},
 }
 
 func checkAPIMode(opts *CheckOptions) string {
@@ -498,7 +500,7 @@ func isOpenAICompatibleChatProvider(provider string) bool {
 	switch provider {
 	case MonitorProviderOpenAI, MonitorProviderGrok,
 		MonitorProviderKimi, MonitorProviderZhipu, MonitorProviderDeepseek,
-		MonitorProviderSenseNova, MonitorProviderMiniMax, MonitorProviderTierflow:
+		MonitorProviderSenseNova, MonitorProviderMiniMax, MonitorProviderTierflow, MonitorProviderOllamaCloud:
 		return true
 	default:
 		return false

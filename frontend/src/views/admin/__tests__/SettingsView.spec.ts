@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, h } from "vue";
 import { flushPromises, mount } from "@vue/test-utils";
 
+import { listPlatformIds } from "@/constants/platformCatalog";
 import enCommon from "@/i18n/locales/en/common";
 import enSettings from "@/i18n/locales/en/admin/settings";
 import zhCommon from "@/i18n/locales/zh/common";
@@ -2004,7 +2005,7 @@ describe("admin SettingsView platform quota matrix", () => {
 
   it("loads, edits, and saves TypeSafe default and every auth-source quota without erasing fork limits", async () => {
     const sources = ["email", "linuxdo", "oidc", "wechat", "github", "google", "dingtalk"];
-    const platforms = ["agnes", "nvidia", "tokenrhythm", "tierflow", "senseaudio", "sensenova", "typesafe"];
+    const platforms = ["agnes", "nvidia", "tokenrhythm", "tierflow", "senseaudio", "sensenova", "typesafe", "ollama_cloud"];
     const quotas = Object.fromEntries(platforms.map(platform => [
       platform, { daily: 0, weekly: 12.5, monthly: 100 },
     ]));
@@ -2068,9 +2069,10 @@ describe("admin SettingsView platform quota matrix", () => {
     expect(html).toContain("deepseek");
     expect(html).toContain("nvidia");
     expect(html).toContain("typesafe");
+    expect(html).toContain("ollama_cloud");
   });
 
-  it("保存时 updateSettings payload 应包含嵌套 default_platform_quotas 对象（含全 8 平台）", async () => {
+  it("保存时 updateSettings payload 应包含嵌套 default_platform_quotas 对象（含全平台）", async () => {
     const wrapper = mountView();
     await flushPromises();
     await openUsersTab(wrapper);
@@ -2086,8 +2088,7 @@ describe("admin SettingsView platform quota matrix", () => {
     // 应携带嵌套对象，而非扁平字段
     expect(payload).toHaveProperty("default_platform_quotas");
     const quotas = payload["default_platform_quotas"] as Record<string, unknown>;
-    const platforms = ["anthropic", "openai", "gemini", "antigravity", "grok", "agnes", "deepseek", "kimi", "nvidia", "tokenrhythm", "tierflow", "senseaudio", "sensenova", "typesafe"];
-    for (const p of platforms) {
+    for (const p of listPlatformIds()) {
       expect(quotas).toHaveProperty(p);
       const pq = quotas[p] as Record<string, unknown>;
       expect(pq).toHaveProperty("daily");
@@ -2100,7 +2101,31 @@ describe("admin SettingsView platform quota matrix", () => {
     expect(payload).not.toHaveProperty("default_platform_quota_openai_weekly");
   });
 
-  it("加载后 form.default_platform_quotas 含全 8 平台，从嵌套 JSON 正确读取数值", async () => {
+  it("直接保存时保留 Ollama Cloud、国产供应商和 Harbor 的预置平台配额", async () => {
+    const quotas = {
+      anthropic: { daily: 5, weekly: null, monthly: null },
+      ollama_cloud: { daily: 3, weekly: 30, monthly: 300 },
+      kimi: { daily: 1, weekly: null, monthly: null },
+      zhipu: { daily: null, weekly: 2, monthly: null },
+      deepseek: { daily: null, weekly: null, monthly: 4 },
+      minimax: { daily: 0.5, weekly: null, monthly: null },
+      opencode_go: { daily: 0.6, weekly: 6, monthly: 60 },
+      tierflow: { daily: 0, weekly: 12.5, monthly: 100 },
+    };
+    getSettings.mockResolvedValueOnce({
+      ...baseSettingsResponse,
+      default_platform_quotas: structuredClone(quotas),
+    });
+    const wrapper = mountView();
+    await flushPromises();
+    await openUsersTab(wrapper);
+    await wrapper.find("form").trigger("submit.prevent");
+    await flushPromises();
+    expect(updateSettings.mock.calls.at(-1)![0].default_platform_quotas).toMatchObject(quotas);
+    wrapper.unmount();
+  });
+
+  it("加载后 form.default_platform_quotas 含全平台，从嵌套 JSON 正确读取数值", async () => {
     getSettings.mockResolvedValueOnce({
       ...baseSettingsResponse,
       default_platform_quotas: {

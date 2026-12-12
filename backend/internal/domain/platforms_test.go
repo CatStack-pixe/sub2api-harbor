@@ -14,27 +14,27 @@ var (
 		PlatformAgnes, PlatformDeepSeek, PlatformNvidia, PlatformTokenRhythm, PlatformTierflow,
 		PlatformSenseAudio, PlatformKimi, PlatformZhipu, PlatformChatAnywhere, PlatformGLM,
 		PlatformModelScope, PlatformDashScope, PlatformMiniMax, PlatformVolcengine, PlatformSenseNova,
-		PlatformOpenCodeGo, PlatformTypeSafe, PlatformCommandCode, PlatformCline,
+		PlatformOpenCodeGo, PlatformTypeSafe, PlatformCommandCode, PlatformCline, PlatformOllamaCloud,
 	}
 	legacyCompositePrecedence = []string{
 		PlatformAnthropic, PlatformGemini, PlatformOpenAI, PlatformAntigravity, PlatformGrok,
 		PlatformAgnes, PlatformDeepSeek, PlatformNvidia, PlatformTokenRhythm, PlatformKimi,
 		PlatformZhipu, PlatformChatAnywhere, PlatformGLM, PlatformModelScope, PlatformDashScope,
 		PlatformMiniMax, PlatformVolcengine, PlatformSenseNova, PlatformSenseAudio, PlatformTierflow,
-		PlatformOpenCodeGo, PlatformTypeSafe, PlatformCommandCode, PlatformCline,
+		PlatformOpenCodeGo, PlatformTypeSafe, PlatformCommandCode, PlatformCline, PlatformOllamaCloud,
 	}
 	legacyOpenAIGateway = []string{
 		PlatformOpenAI, PlatformGrok, PlatformAgnes, PlatformDeepSeek, PlatformNvidia, PlatformTokenRhythm,
 		PlatformTierflow, PlatformSenseAudio, PlatformKimi, PlatformZhipu, PlatformChatAnywhere, PlatformGLM,
 		PlatformModelScope, PlatformDashScope, PlatformMiniMax, PlatformVolcengine, PlatformSenseNova,
-		PlatformOpenCodeGo, PlatformCommandCode, PlatformCline,
+		PlatformOpenCodeGo, PlatformCommandCode, PlatformCline, PlatformOllamaCloud,
 	}
 	legacyCNProviders    = []string{PlatformDeepSeek, PlatformSenseAudio, PlatformKimi, PlatformZhipu, PlatformMiniMax, PlatformSenseNova}
 	legacyLiteLLMByPlatf = map[string]string{
 		PlatformAnthropic: "anthropic", PlatformOpenAI: "openai", PlatformGemini: "gemini",
 		PlatformAntigravity: "anthropic", PlatformGrok: "xai", PlatformKimi: "moonshot",
 		PlatformZhipu: "zhipu", PlatformDeepseek: "deepseek", PlatformMiniMax: "minimax",
-		PlatformOpenCodeGo: "opencode-go", PlatformTypeSafe: "typesafe", PlatformCommandCode: "", PlatformCline: "",
+		PlatformOpenCodeGo: "opencode-go", PlatformTypeSafe: "typesafe", PlatformCommandCode: "", PlatformCline: "", PlatformOllamaCloud: "",
 		PlatformAgnes: "agnes", PlatformNvidia: "nvidia_nim", PlatformTokenRhythm: "tokenrhythm",
 		PlatformTierflow: "tierflow", PlatformSenseAudio: "senseaudio", PlatformChatAnywhere: "chatanywhere",
 		PlatformGLM: "zai", PlatformModelScope: "modelscope", PlatformDashScope: "dashscope",

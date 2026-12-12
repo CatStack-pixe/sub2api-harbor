@@ -1542,6 +1542,16 @@ func modelListingMappingAllowed(groupPlatform string, account *Account, model st
 	return accountPlatformMatchesGroup(groupPlatform, account.Platform)
 }
 
+func (s *GatewayService) listModelCatalogAccounts(ctx context.Context, groupID *int64) ([]Account, error) {
+	if groupID != nil {
+		return s.accountRepo.ListSchedulableByGroupID(ctx, *groupID)
+	}
+	if s.cfg.SimpleModeGroupIsolationEnabled() {
+		return s.accountRepo.ListSchedulableUngroupedByPlatforms(ctx, domain.ConcretePlatformIDs())
+	}
+	return s.accountRepo.ListSchedulable(ctx)
+}
+
 func (s *GatewayService) GetAvailableModels(ctx context.Context, groupID *int64, platform string) []string {
 	return s.getAvailableModels(ctx, groupID, platform, false)
 }
@@ -1616,12 +1626,26 @@ func (s *GatewayService) getAvailableModelDirectory(ctx context.Context, groupID
 		}
 
 		mapping := acc.GetModelMapping()
-		for model := range mapping {
-			// Accounts pulled in through mixed scheduling only contribute the
-			// models that belong to the listing platform (e.g. an antigravity
-			// account's claude-* mappings must not surface on a gemini group).
-			if platform != "" && !modelListingMappingAllowed(platform, &acc, model, exactPlatform) {
-				continue
+		if len(mapping) > 0 {
+			for model := range mapping {
+				// Accounts pulled in through mixed scheduling only contribute the
+				// models that belong to the listing platform (e.g. an antigravity
+				// account's claude-* mappings must not surface on a gemini group).
+				if platform != "" && !modelListingMappingAllowed(platform, &acc, model, exactPlatform) {
+					continue
+				}
+				modelSet[model] = struct{}{}
+				hasAnyMapping = true
+			}
+		} else if acc.IsOllamaCloud() {
+			// ollama_cloud 空 mapping：extra.allowed_models 清单即公开模型
+			// 列表（空映射下公开名=出站名）；无清单（deny-all）账号不贡献
+			// 任何模型名，与 IsModelSupported 的运行时白名单语义一致。
+			if allowed := ollamaCloudOutboundModelNames(&acc); len(allowed) > 0 {
+				hasAnyMapping = true
+				for _, model := range allowed {
+					modelSet[model] = struct{}{}
+				}
 			}
 		}
 	}

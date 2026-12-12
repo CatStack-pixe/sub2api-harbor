@@ -546,7 +546,8 @@ export default {
       minimax: 'MiniMax',
       volcengine: 'Volcengine Ark',
       sensenova: 'SenseNova',
-      opencode_go: 'OpenCode'
+      opencode_go: 'OpenCode',
+      ollama_cloud: 'Ollama Cloud'
     },
     // Check modes (how a monitor performs its checks)
     checkMode: {

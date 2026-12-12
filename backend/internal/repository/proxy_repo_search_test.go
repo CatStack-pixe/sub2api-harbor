@@ -65,9 +65,7 @@ func TestProxyRepoSearchByNameOrHostSQL(t *testing.T) {
 		items, page, err := repo.ListWithFilters(
 			context.Background(),
 			pagination.PaginationParams{Page: 1, PageSize: 20},
-			"",
-			"",
-			" 192.168.1 ",
+			service.ProxyListFilters{Search: " 192.168.1 "},
 		)
 		require.NoError(t, err)
 		require.Equal(t, int64(1), page.Total)
@@ -101,9 +99,7 @@ func TestProxyRepoSearchByNameOrHostSQL(t *testing.T) {
 		items, page, err := repo.ListWithFiltersAndAccountCount(
 			context.Background(),
 			pagination.PaginationParams{Page: 1, PageSize: 20},
-			"",
-			"",
-			"Proxy.Example",
+			service.ProxyListFilters{Search: "Proxy.Example"},
 		)
 		require.NoError(t, err)
 		require.Equal(t, int64(1), page.Total)

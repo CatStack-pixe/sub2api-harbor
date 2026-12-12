@@ -130,6 +130,7 @@ export default {
         ollama_cloud: 'Ollama Cloud',
       },
       cnProviders: {
+        schedulingThresholdCreateHint: 'Optional: override the platform auto-pause threshold for this account (upstream usage-window percent). Leave unchecked to follow the system setting.',
         zhipuTeam: {
           title: 'Zhipu team Coding Plan',
           organization: 'Organization ID',

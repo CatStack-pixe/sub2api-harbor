@@ -60,15 +60,15 @@ const legacyZenRules = [
 ]
 
 function legacyIsMultiProtocol(platform: string): boolean {
-  return ['kimi', 'zhipu', 'deepseek', 'minimax', 'opencode_go', 'command_code', 'cline', 'sensenova', 'senseaudio'].includes(platform)
+  return ['kimi', 'zhipu', 'deepseek', 'minimax', 'opencode_go', 'command_code', 'cline', 'sensenova', 'senseaudio', 'ollama_cloud'].includes(platform)
 }
 
 function legacySupportsResponses(platform: string): boolean {
-  return ['deepseek', 'kimi', 'minimax', 'opencode_go', 'command_code', 'senseaudio'].includes(platform)
+  return ['deepseek', 'kimi', 'minimax', 'opencode_go', 'command_code', 'senseaudio', 'ollama_cloud'].includes(platform)
 }
 
 function legacyHeaderOverride(platform: string, type: string): boolean {
-  if (['anthropic', 'openai', 'kimi', 'zhipu', 'deepseek', 'minimax', 'opencode_go', 'command_code', 'cline', 'agnes', 'nvidia', 'tokenrhythm', 'tierflow', 'senseaudio', 'chatanywhere', 'glm', 'modelscope', 'dashscope', 'volcengine', 'sensenova'].includes(platform)) {
+  if (['anthropic', 'openai', 'kimi', 'zhipu', 'deepseek', 'minimax', 'opencode_go', 'command_code', 'cline', 'agnes', 'nvidia', 'tokenrhythm', 'tierflow', 'senseaudio', 'chatanywhere', 'glm', 'modelscope', 'dashscope', 'volcengine', 'sensenova', 'ollama_cloud'].includes(platform)) {
     return type === 'apikey'
   }
   if (platform === 'grok') return type === 'apikey' || type === 'oauth'

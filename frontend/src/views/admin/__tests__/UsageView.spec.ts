@@ -40,6 +40,8 @@ const messages: Record<string, string> = {
 	'usage.sentUpstreamModel': 'Sent upstream model',
 	'usage.upstreamResponseModel': 'Upstream response model',
 	'usage.upstreamModelMismatch': 'Upstream model mismatch',
+	'usage.requestedReasoningEffort': 'Requested reasoning effort',
+	'usage.reasoningEffort': 'Reasoning effort',
 	'common.yes': 'Yes',
 	'common.no': 'No',
 }
@@ -791,6 +793,8 @@ describe('admin UsageView Excel export', () => {
 				upstream_model: 'gpt-5.5',
 				upstream_response_model: 'gpt-5.4',
 				upstream_model_mismatch: true,
+				reasoning_effort: 'max',
+				upstream_reasoning_effort: 'xhigh',
 				request_type: 'sync',
 				input_tokens: 1,
 				output_tokens: 1,
@@ -836,6 +840,9 @@ describe('admin UsageView Excel export', () => {
 		const row = sheetAddAoa.mock.calls[0][1][0]
 		expect(row.slice(1, 3)).toEqual(['alice@test.com', 'Alice'])
 		expect(row.slice(5, 9)).toEqual(['gpt-5.6-sol', 'gpt-5.5', 'gpt-5.4', 'Yes'])
+		expect(headers.slice(9, 11)).toEqual(['Requested reasoning effort', 'Reasoning effort'])
+		expect(row.slice(9, 11)).toEqual(['max', 'xhigh'])
+		expect(row).toHaveLength(headers.length)
 		expect(saveAs).toHaveBeenCalledTimes(1)
 	})
 

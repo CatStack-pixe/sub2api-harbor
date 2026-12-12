@@ -356,23 +356,6 @@ func (r *proxyRepository) ListWithFiltersAndAccountCount(ctx context.Context, pa
 	return r.buildProxyWithAccountCountResult(ctx, proxies, params, int64(total))
 }
 
-func (r *proxyRepository) filteredProxyQuery(protocol, status, search string) *dbent.ProxyQuery {
-	q := r.client.Proxy.Query()
-	if protocol != "" {
-		q = q.Where(proxy.ProtocolEQ(protocol))
-	}
-	if status != "" {
-		q = q.Where(proxy.StatusEQ(status))
-	}
-	if search = strings.TrimSpace(search); search != "" {
-		q = q.Where(proxy.Or(
-			proxy.NameContainsFold(search),
-			proxy.HostContainsFold(search),
-		))
-	}
-	return q
-}
-
 func (r *proxyRepository) listWithAccountCountSort(ctx context.Context, q *dbent.ProxyQuery, params pagination.PaginationParams, total int) ([]service.ProxyWithAccountCount, *pagination.PaginationResult, error) {
 	proxies, err := q.
 		Order(dbent.Desc(proxy.FieldID)).
@@ -459,10 +442,10 @@ func applyProxyListFilters(q *dbent.ProxyQuery, filters service.ProxyListFilters
 	if filters.Status != "" {
 		q = q.Where(proxy.StatusEQ(filters.Status))
 	}
-	if filters.Search != "" {
+	if search := strings.TrimSpace(filters.Search); search != "" {
 		q = q.Where(proxy.Or(
-			proxy.NameContainsFold(filters.Search),
-			proxy.HostContainsFold(filters.Search),
+			proxy.NameContainsFold(search),
+			proxy.HostContainsFold(search),
 		))
 	}
 	if filters.ProxyGroupID != nil {

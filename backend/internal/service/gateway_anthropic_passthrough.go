@@ -310,10 +310,10 @@ func (s *GatewayService) buildUpstreamRequestAnthropicAPIKeyPassthrough(
 		if err != nil {
 			return nil, nil, err
 		}
-		if account.IsTokenRhythm() {
-			targetURL = strings.TrimRight(validatedURL, "/") + "/messages"
-		} else {
-			targetURL = buildAnthropicMessagesURL(validatedURL)
+		if protocolTargetURL != "" {
+			targetURL = protocolTargetURL
+		} else if account.Platform != PlatformAnthropic {
+			return nil, nil, fmt.Errorf("account %d (%s) has no anthropic base url and cannot default to api.anthropic.com", account.ID, account.Platform)
 		}
 	}
 

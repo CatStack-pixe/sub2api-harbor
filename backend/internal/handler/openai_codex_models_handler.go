@@ -75,7 +75,7 @@ func (h *OpenAIGatewayHandler) CodexModels(c *gin.Context) {
 			if c.Request.Context().Err() != nil {
 				return
 			}
-			writeAPIKeyFilteredOpenAIModelsResponse(c, pinnedManifest, apiKey, "models", "slug")
+			h.writeCodexModelsResponse(c, apiKey, pinnedManifest)
 			return
 		}
 	}
@@ -94,7 +94,7 @@ func (h *OpenAIGatewayHandler) CodexModels(c *gin.Context) {
 			return
 		}
 		if configured {
-			writeAPIKeyFilteredOpenAIModelsResponse(c, configuredManifest, apiKey, "models", "slug")
+			h.writeCodexModelsResponse(c, apiKey, configuredManifest)
 			return
 		}
 	}
@@ -114,7 +114,7 @@ func (h *OpenAIGatewayHandler) CodexModels(c *gin.Context) {
 				return
 			}
 			if lastUpstreamErr != nil {
-				if h.writeLocalCodexModelsFallback(c, apiKey.Group, lastUpstreamErr) {
+				if h.writeLocalCodexModelsFallback(c, apiKey, ifNoneMatch, lastUpstreamErr) {
 					return
 				}
 				h.errorResponse(c, infraerrors.Code(lastUpstreamErr), "upstream_error", infraerrors.Message(lastUpstreamErr))
@@ -144,7 +144,7 @@ func (h *OpenAIGatewayHandler) CodexModels(c *gin.Context) {
 				// upstream without a usable /models endpoint must not break the
 				// client model picker while the group can describe its models
 				// locally (#5252).
-				if h.writeLocalCodexModelsFallback(c, apiKey.Group, err) {
+				if h.writeLocalCodexModelsFallback(c, apiKey, ifNoneMatch, err) {
 					return
 				}
 			}
@@ -153,7 +153,7 @@ func (h *OpenAIGatewayHandler) CodexModels(c *gin.Context) {
 		}
 		// A 2xx manifest with no models is as unusable as a failed request for
 		// Codex clients. Prefer the local catalog when one exists.
-		if service.CodexModelsManifestIsEmpty(manifest.Body) && h.writeLocalCodexModelsFallback(c, apiKey.Group, errors.New("upstream returned an empty models manifest")) {
+		if service.CodexModelsManifestIsEmpty(manifest.Body) && h.writeLocalCodexModelsFallback(c, apiKey, ifNoneMatch, errors.New("upstream returned an empty models manifest")) {
 			return
 		}
 		if err := h.gatewayService.CompleteAPIKeyCodexModelsManifestForClient(manifest, account); err != nil {
@@ -172,7 +172,7 @@ func (h *OpenAIGatewayHandler) CodexModels(c *gin.Context) {
 			return
 		}
 
-		writeAPIKeyFilteredOpenAIModelsResponse(c, manifest, apiKey, "models", "slug")
+		h.writeCodexModelsResponse(c, apiKey, manifest)
 		return
 	}
 }
@@ -180,19 +180,16 @@ func (h *OpenAIGatewayHandler) CodexModels(c *gin.Context) {
 // writeLocalCodexModelsFallback writes a locally generated Codex manifest when
 // the selected upstreams cannot serve /models. It reports false when the local
 // model list is empty so the caller can preserve the original upstream error.
-func (h *OpenAIGatewayHandler) writeLocalCodexModelsFallback(c *gin.Context, group *service.Group, upstreamErr error) bool {
+func (h *OpenAIGatewayHandler) writeLocalCodexModelsFallback(c *gin.Context, apiKey *service.APIKey, ifNoneMatch string, upstreamErr error) bool {
 	if h == nil || h.gatewayService == nil {
 		return false
 	}
-	var groupID int64
-	if group != nil {
-		groupID = group.ID
-	}
-	reqLog := requestLogger(c, "handler.openai_gateway.codex_models", zap.Int64("group_id", groupID))
+	group := apiKey.Group
+	reqLog := requestLogger(c, "handler.openai_gateway.codex_models", zap.Int64("group_id", group.ID))
 	manifest, configured, err := h.gatewayService.BuildLocalCodexModelsFallbackManifest(
 		c.Request.Context(),
 		group,
-		c.GetHeader("If-None-Match"),
+		ifNoneMatch,
 	)
 	if err != nil {
 		reqLog.Warn("openai.codex_models_local_fallback_failed", zap.Error(err), zap.NamedError("upstream_error", upstreamErr))
@@ -204,16 +201,17 @@ func (h *OpenAIGatewayHandler) writeLocalCodexModelsFallback(c *gin.Context, gro
 	// The client gets a 200, so this is the only signal that the upstream
 	// /models endpoint is unusable for the group.
 	reqLog.Warn("openai.codex_models_local_fallback_served", zap.NamedError("upstream_error", upstreamErr))
-	h.writeCodexModelsResponse(c, group, manifest)
+	h.writeCodexModelsResponse(c, apiKey, manifest)
 	return true
 }
 
 // writeCodexModelsResponse records the ETag the group's manifest is served with,
 // so codex.response.metadata events can be translated to it, and writes the
 // manifest response.
-func (h *OpenAIGatewayHandler) writeCodexModelsResponse(c *gin.Context, group *service.Group, manifest *service.OpenAIModelsResponse) {
-	if group != nil && h.gatewayService != nil {
-		h.gatewayService.RecordCodexModelsManifestETag(group.ID, manifest)
+func (h *OpenAIGatewayHandler) writeCodexModelsResponse(c *gin.Context, apiKey *service.APIKey, manifest *service.OpenAIModelsResponse) {
+	// The registry is group-scoped. Never publish a key-specific ETag to other keys.
+	if len(apiKey.ModelWhitelist) == 0 {
+		h.gatewayService.RecordCodexModelsManifestETag(apiKey.Group.ID, manifest)
 	}
-	writeOpenAIModelsResponse(c, manifest)
+	writeAPIKeyFilteredOpenAIModelsResponse(c, manifest, apiKey, "models", "slug")
 }

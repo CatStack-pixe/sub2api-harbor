@@ -61,7 +61,9 @@ describe('AccountTableFilters inline controls', () => {
       privacy_mode: '__unset__', group: '42'
     }
     const wrapper = mountFilters(filters)
-    expect(CONCRETE_PLATFORM_OPTIONS).toHaveLength(24)
+    expect(CONCRETE_PLATFORM_OPTIONS.map(option => option.value))
+      .toEqual(BUILTIN_PLATFORM_CATALOG.platforms.map(spec => spec.id))
+    expect(CONCRETE_PLATFORM_OPTIONS).toContainEqual(expect.objectContaining({ value: 'ollama_cloud' }))
     const expectedOptions = [
       ['platform', ['', ...CONCRETE_PLATFORM_OPTIONS.map(option => option.value)]],
       ['type', ['', 'oauth', 'setup-token', 'apikey', 'bedrock']],

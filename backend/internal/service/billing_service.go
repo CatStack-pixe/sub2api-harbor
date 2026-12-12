@@ -1257,7 +1257,7 @@ func (s *BillingService) getFallbackPricing(model string) *ModelPricing {
 	if modelLower == AgnesDefaultModel {
 		return s.fallbackPrices[AgnesDefaultModel]
 	}
-	if modelLower == "gpt-image-2.6-flare" || modelLower == "gpt-image-2.6-sunburst" {
+	if isGPTImage26Model(modelLower) {
 		p := openAIGPTImage25FallbackPricing
 		return &ModelPricing{
 			InputPricePerToken: p.InputCostPerToken, CacheReadPricePerToken: p.CacheReadInputTokenCost,

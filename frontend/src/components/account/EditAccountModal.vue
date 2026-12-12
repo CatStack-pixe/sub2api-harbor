@@ -3645,6 +3645,7 @@ import {
   defaultProviderApiProtocol,
   defaultProviderProtocolRules,
   isMultiProtocolApiKeyPlatform,
+  parseOllamaMonthlyCreditUsd,
   usesMultiProtocolAccountForm,
   providerAccountModes,
   providerModeLabel,
@@ -5186,7 +5187,7 @@ const syncFormFromAccount = (newAccount: Account | null) => {
         storedProtocol === 'anthropic' ||
         storedProtocol === 'responses'
           ? storedProtocol
-          : providerRoutesByModel(newAccount.platform) ? 'adaptive' : 'chat_completions'
+          : defaultProviderApiProtocol(newAccount.platform)
       if (
         editApiProtocol.value !== 'adaptive' &&
         !providerNativeProtocols(newAccount.platform, currentOpenCodeOrCNMode()).includes(editApiProtocol.value)

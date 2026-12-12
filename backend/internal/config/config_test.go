@@ -1052,6 +1052,8 @@ func TestLoadDefaultSecurityToggles(t *testing.T) {
 		"api.chatanywhere.org",
 		"platform.sensenova.cn",
 		"api.senseaudio.cn",
+		"ollama.com",
+		"www.ollama.com",
 	}
 	hostSet := make(map[string]struct{}, len(cfg.Security.URLAllowlist.UpstreamHosts))
 	for _, h := range cfg.Security.URLAllowlist.UpstreamHosts {

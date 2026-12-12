@@ -80,18 +80,24 @@ func (s *GatewayService) DiagnoseModelAvailabilityForPlatform(
 		return ModelAvailabilityDiagnosis{HasAccountsInPool: true, HasModelSupport: true}
 	}
 
-	useMixed := platform == PlatformAnthropic || platform == PlatformGemini
-	platforms := []string{platform}
-	if groupID != nil && !useMixed {
-		// Group routing is platform-agnostic: account credentials determine
-		// the concrete upstream transport and model mapping.
-		platforms = accountPlatformsForGroupPlatform(platform)
+	useMixed := false
+	var platforms []string
+	cachePlatform := platform
+	if poolActive {
+		platforms = activeCompositePoolPlatformsForDiagnosis(ctx)
 		if len(platforms) == 0 {
 			return ModelAvailabilityDiagnosis{HasAccountsInPool: true, HasModelSupport: true}
 		}
-	}
-	if useMixed {
-		platforms = append(platforms, PlatformAntigravity)
+		cachePlatform = "pool:" + strings.Join(platforms, ",")
+	} else {
+		useMixed = platform == PlatformAnthropic || platform == PlatformGemini
+		platforms = []string{platform}
+		if groupID != nil && !useMixed {
+			platforms = accountPlatformsForGroupPlatform(platform)
+		}
+		if useMixed {
+			platforms = append(platforms, PlatformAntigravity)
+		}
 	}
 
 	queryGroupID := groupID
@@ -126,16 +132,65 @@ func (s *GatewayService) DiagnoseModelAvailabilityForPlatform(
 			return ModelAvailabilityDiagnosis{HasAccountsInPool: true, HasModelSupport: true}, false
 		}
 
-	diag := ModelAvailabilityDiagnosis{}
-	for i := range accounts {
-		platformMatches := accountPlatformMatchesGroup(platform, accounts[i].Platform)
-		if useMixed && accounts[i].Platform == PlatformAntigravity && accounts[i].IsMixedSchedulingEnabled() {
-			platformMatches = true
+		diag := ModelAvailabilityDiagnosis{}
+		var earliestRecovery time.Duration
+		// A supporting account with no persisted cooldown is waiting on a runtime
+		// filter (quota, RPM, window cost, ...) whose recovery time is unknown, so
+		// the pool-level hint must be omitted rather than inflated by a cooling peer.
+		hasUncooledCandidate := false
+		for i := range accounts {
+			if !poolActive && !useMixed && !accountPlatformMatchesGroup(platform, accounts[i].Platform) {
+				continue
+			}
+			if useMixed && accounts[i].Platform == PlatformAntigravity && !accounts[i].IsMixedSchedulingEnabled() {
+				continue
+			}
+			if poolActive && !genericCompositePoolAccountServable(&accounts[i]) {
+				continue
+			}
+			diag.HasAccountsInPool = true
+			supported := false
+			if poolActive {
+				supported = s.gatewaySchedulingModelSupported(ctx, &accounts[i], requestedModel)
+			} else {
+				supported = s.isModelSupportedByAccountWithContext(ctx, &accounts[i], requestedModel)
+			}
+			if supported {
+				diag.HasModelSupport = true
+				if remaining := accountCooldownRemaining(ctx, &accounts[i], requestedModel); remaining > 0 {
+					if earliestRecovery == 0 || remaining < earliestRecovery {
+						earliestRecovery = remaining
+					}
+				} else {
+					hasUncooledCandidate = true
+				}
+			}
 		}
-		if !platformMatches {
-			continue
+		if hasUncooledCandidate {
+			earliestRecovery = 0
 		}
-		if useMixed && accounts[i].Platform == PlatformAntigravity && !accounts[i].IsMixedSchedulingEnabled() {
+		diag.RetryAfterSeconds = ceilRetryAfterSeconds(earliestRecovery, DownstreamRetryAfterMaxSeconds(s.cfg))
+		return diag, true
+	})
+}
+
+// accountCooldownRemaining reports how long an account stays unschedulable
+// because of persisted cooldown state: account-level rate limit, overload, or
+// temporary unschedulability windows plus per-model rate limits. Returns 0 when
+// the account is not cooling down. When several windows overlap, the latest
+// end wins because the account becomes schedulable only after all of them.
+func accountCooldownRemaining(ctx context.Context, account *Account, requestedModel string) time.Duration {
+	if account == nil {
+		return 0
+	}
+	remaining := account.GetModelRateLimitRemainingTimeWithContext(ctx, requestedModel)
+	now := time.Now()
+	for _, until := range []*time.Time{
+		account.RateLimitResetAt,
+		account.OverloadUntil,
+		account.TempUnschedulableUntil,
+	} {
+		if until == nil {
 			continue
 		}
 		if wait := until.Sub(now); wait > remaining {

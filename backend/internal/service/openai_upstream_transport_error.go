@@ -137,8 +137,17 @@ func (s *OpenAIGatewayService) handleOpenAIUpstreamTransportError(ctx context.Co
 		return err
 	}
 
-	if classifyOpenAITransportError(err).Persistent {
-		s.tempUnscheduleOpenAITransportError(ctx, account, safeErr)
+	switch classifyUpstreamTransportError(err) {
+	case upstreamTransportReachability:
+		// A pool-mode upstream (e.g. a self-hosted cluster restarting) is expected
+		// to come back on its own, so reachability failures only fail the attempt
+		// over instead of cooling the whole pool account down. Rejected proxy
+		// credentials are a local configuration fault and still cool down below.
+		if !account.IsPoolMode() {
+			s.tempUnscheduleOpenAITransportError(ctx, account, safeErr, openAITransportReachabilityCooldown)
+		}
+	case upstreamTransportProxyAuth:
+		s.tempUnscheduleOpenAITransportError(ctx, account, safeErr, openAITransportProxyAuthCooldown)
 	}
 
 	// DeepSeek connection resets are commonly transient proxy/upstream blips.
@@ -149,7 +158,7 @@ func (s *OpenAIGatewayService) handleOpenAIUpstreamTransportError(ctx context.Co
 		strings.Contains(transportMessage, "connection reset") || strings.Contains(transportMessage, "reset by peer")
 	retryableOnSameAccount := account != nil && account.IsPoolMode() &&
 		account.Platform == PlatformDeepseek && connectionReset &&
-		!classifyUpstreamTransportError(err).Persistent
+		classifyUpstreamTransportError(err) != upstreamTransportReachability
 	return &UpstreamFailoverError{
 		StatusCode:             http.StatusBadGateway,
 		ResponseBody:           openAITransportFailoverBody,

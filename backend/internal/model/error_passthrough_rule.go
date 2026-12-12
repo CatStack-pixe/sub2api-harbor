@@ -43,6 +43,7 @@ const (
 	PlatformGrok         = domain.PlatformGrok
 	PlatformAgnes        = domain.PlatformAgnes
 	PlatformDeepSeek     = domain.PlatformDeepSeek
+	PlatformDeepseek     = PlatformDeepSeek
 	PlatformNvidia       = domain.PlatformNvidia
 	PlatformTokenRhythm  = domain.PlatformTokenRhythm
 	PlatformKimi         = domain.PlatformKimi
@@ -59,6 +60,7 @@ const (
 	PlatformTierflow     = domain.PlatformTierflow
 	PlatformOpenCodeGo   = domain.PlatformOpenCodeGo
 	PlatformCline        = domain.PlatformCline
+	PlatformOllamaCloud  = domain.PlatformOllamaCloud
 )
 
 // AllPlatforms 返回所有支持的平台列表（平台清单，按展示顺序）。

@@ -1875,6 +1875,8 @@ func defaultModelIDsForPlatform(platform string) []string {
 		return []string{"jev-latest"}
 	case service.PlatformCline:
 		return nil // Cline account mappings/catalogs are authoritative.
+	case service.PlatformOllamaCloud:
+		return service.DefaultOllamaCloudModelIDs()
 	case service.PlatformComposite:
 		ids := make([]string, 0)
 		seen := make(map[string]struct{})

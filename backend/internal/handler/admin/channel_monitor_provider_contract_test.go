@@ -16,10 +16,15 @@ func TestChannelMonitorBindingRejectsUnimplementedProviders(t *testing.T) {
 		}))
 		require.Error(t, binding.Validator.ValidateStruct(channelMonitorUpdateRequest{Provider: &provider}))
 	}
-	for _, provider := range []string{"openai", "grok", "zhipu", "tierflow", "opencode_go"} {
+	for _, provider := range []string{"openai", "grok", "zhipu", "tierflow", "opencode_go", "ollama_cloud"} {
 		require.NoError(t, binding.Validator.ValidateStruct(channelMonitorCreateRequest{
 			Name: "provider-contract", Provider: provider, IntervalSeconds: 30,
 		}))
 		require.NoError(t, binding.Validator.ValidateStruct(channelMonitorUpdateRequest{Provider: &provider}))
+	}
+	for _, provider := range []string{"tierflow", "ollama_cloud"} {
+		require.NoError(t, binding.Validator.ValidateStruct(channelMonitorTemplateCreateRequest{
+			Name: "provider-contract", Provider: provider,
+		}))
 	}
 }

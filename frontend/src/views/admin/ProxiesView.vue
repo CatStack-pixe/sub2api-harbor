@@ -1318,7 +1318,7 @@ const toggleSelectAllVisible = (event: Event) => {
 const buildProxyQueryFilters = () => ({
   protocol: filters.protocol || undefined,
   status: (filters.status || undefined) as 'active' | 'inactive' | 'expired' | undefined,
-  search: searchQuery.value || undefined,
+  search: searchQuery.value.trim() || undefined,
   group_id:
     filters.proxy_group && filters.proxy_group !== 'ungrouped'
       ? Number(filters.proxy_group)

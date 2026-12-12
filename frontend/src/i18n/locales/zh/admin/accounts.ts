@@ -359,6 +359,7 @@ export default {
         ollama_cloud: 'Ollama Cloud',
       },
       cnProviders: {
+        schedulingThresholdCreateHint: '可选：为该账号覆盖平台级自动停调阈值（按上游原生窗口百分比）。不勾选则跟随系统设置。',
         zhipuTeam: {
           title: '智谱团队版 Coding Plan',
           organization: '组织 ID',

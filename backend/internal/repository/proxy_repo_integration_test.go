@@ -133,22 +133,22 @@ func (s *ProxyRepoSuite) TestListWithFilters_Search() {
 	s.Require().Len(proxies, 1)
 	s.Require().Contains(proxies[0].Name, "production")
 
-	proxiesByIP, _, err := s.repo.ListWithFilters(s.ctx, pagination.PaginationParams{Page: 1, PageSize: 10}, "", "", "20.30")
+	proxiesByIP, _, err := s.repo.ListWithFilters(s.ctx, pagination.PaginationParams{Page: 1, PageSize: 10}, service.ProxyListFilters{Search: "20.30"})
 	s.Require().NoError(err)
 	s.Require().Len(proxiesByIP, 1)
 	s.Require().Equal("production-proxy", proxiesByIP[0].Name)
 
-	proxiesByHostFold, _, err := s.repo.ListWithFilters(s.ctx, pagination.PaginationParams{Page: 1, PageSize: 10}, "", "", "example.com")
+	proxiesByHostFold, _, err := s.repo.ListWithFilters(s.ctx, pagination.PaginationParams{Page: 1, PageSize: 10}, service.ProxyListFilters{Search: "example.com"})
 	s.Require().NoError(err)
 	s.Require().Len(proxiesByHostFold, 1)
 	s.Require().Equal("dev-proxy", proxiesByHostFold[0].Name)
 
-	withCounts, _, err := s.repo.ListWithFiltersAndAccountCount(s.ctx, pagination.PaginationParams{Page: 1, PageSize: 10}, "", "", "10.20.30.40")
+	withCounts, _, err := s.repo.ListWithFiltersAndAccountCount(s.ctx, pagination.PaginationParams{Page: 1, PageSize: 10}, service.ProxyListFilters{Search: "10.20.30.40"})
 	s.Require().NoError(err)
 	s.Require().Len(withCounts, 1)
 	s.Require().Equal("production-proxy", withCounts[0].Name)
 
-	withCountsByName, _, err := s.repo.ListWithFiltersAndAccountCount(s.ctx, pagination.PaginationParams{Page: 1, PageSize: 10}, "", "", "DEV")
+	withCountsByName, _, err := s.repo.ListWithFiltersAndAccountCount(s.ctx, pagination.PaginationParams{Page: 1, PageSize: 10}, service.ProxyListFilters{Search: "DEV"})
 	s.Require().NoError(err)
 	s.Require().Len(withCountsByName, 1)
 	s.Require().Equal("dev-proxy", withCountsByName[0].Name)

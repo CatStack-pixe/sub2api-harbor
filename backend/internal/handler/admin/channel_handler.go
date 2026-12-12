@@ -729,7 +729,7 @@ func (h *ChannelHandler) SyncPricingModels(c *gin.Context) {
 		return
 	}
 
-	models := h.pricingService.ListModelNamesByProvider(provider)
+	models := h.pricingService.ListModelNamesForPlatform(spec)
 	if platform == service.PlatformGLM && len(models) == 0 {
 		models = service.GLMDefaultModelIDs()
 	}

@@ -471,6 +471,54 @@ describe('admin UsageTable tooltip', () => {
     expect(text).toContain('claude-sonnet-4-20250514')
   })
 
+  it.each([
+    { responseModel: 'gpt-5.5-2026-01-01', visible: true },
+    { responseModel: null, visible: false },
+    { responseModel: 'gpt-5.5', visible: false },
+  ])('shows a distinct response model on user rows: $responseModel', ({ responseModel, visible }) => {
+    const wrapper = mount(UsageTable, {
+      props: {
+        data: [{ request_id: 'req-user-model', model: 'gpt-5.5', response_model: responseModel }],
+        loading: false,
+        columns: [],
+        showAccountBilling: false,
+      },
+      global: {
+        stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true },
+      },
+    })
+    expect(wrapper.text()).toContain('gpt-5.5')
+    expect(wrapper.text().includes('↳')).toBe(visible)
+    if (visible) expect(wrapper.text()).toMatch(/↳\s*gpt-5\.5-2026-01-01/)
+  })
+
+  it.each([
+    { forwarded: 'xhigh', admin: true, mapped: true },
+    { forwarded: 'max', admin: true, mapped: false },
+    { forwarded: undefined, admin: true, mapped: false },
+    { forwarded: undefined, admin: false, mapped: false },
+  ])('shows forwarded effort only when different: $forwarded, admin=$admin', ({ forwarded, admin, mapped }) => {
+    const wrapper = mount(UsageTable, {
+      props: {
+        data: [{
+          request_id: 'req-effort',
+          model: 'gpt-5.4',
+          reasoning_effort: 'max',
+          upstream_reasoning_effort: forwarded,
+        }],
+        loading: false,
+        columns: [],
+        showAccountBilling: admin,
+      },
+      global: {
+        stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true },
+      },
+    })
+    expect(wrapper.text()).toContain('Max')
+    expect(wrapper.text().includes('XHigh')).toBe(mapped)
+    expect(wrapper.text().includes('↳')).toBe(mapped)
+  })
+
 	it.each([
 		{
 			name: 'possible version variant',

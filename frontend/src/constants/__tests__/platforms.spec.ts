@@ -93,6 +93,9 @@ describe('platform catalog with a newly registered platform', () => {
   it('keeps the built-in catalog equal to the legacy literals', () => {
     expect(listPlatformIds()).toEqual(concretePlatforms)
     expect(compositePrecedencePlatformIds()).toEqual(BUILTIN_PLATFORM_CATALOG.composite_precedence)
+    expect(compositePrecedencePlatformIds()).toContain('ollama_cloud')
+    expect(platformLabel('ollama_cloud')).toBe('Ollama Cloud')
+    expect(platformAccentColor('ollama_cloud')).toBe('#78716c')
     expect(CONCRETE_PLATFORM_OPTIONS.map((option) => option.label)).toEqual(BUILTIN_PLATFORM_CATALOG.platforms.map(spec => spec.display_name))
     expect(platformLabel('zhipu')).toBe('Zhipu GLM')
     expect(platformLabel('composite')).toBe('Composite')

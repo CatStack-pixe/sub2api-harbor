@@ -8,6 +8,42 @@ import { buildModelMappingObject, claudeModels, getModelsByPlatform, getPresetMa
 import { BUILTIN_PLATFORM_CATALOG, resetPlatformCatalog, setPlatformCatalog } from '@/constants/platformCatalog'
 
 describe('useModelWhitelist', () => {
+  it.each(['kimi', 'moonshot'])('keeps existing %s models alongside the exact K3.1 IDs', (platform) => {
+    const models = getModelsByPlatform(platform)
+    expect(models).toEqual(expect.arrayContaining([
+      'k3.1-pro', 'k3.1-pro-highspeed', 'kimi-k3', 'kimi-k2.6', 'kimi-k2.5', 'kimi-k2-thinking'
+    ]))
+    expect(models).not.toContain('k3.1')
+  })
+
+  it('matches DefaultOllamaCloudModelIDs instead of falling back to Claude models', () => {
+    const models = getModelsByPlatform('ollama_cloud')
+    expect(models).not.toBe(claudeModels)
+    expect(models.some(model => model.includes('claude'))).toBe(false)
+    expect(models).toEqual([
+      'nemotron-3-super',
+      'glm-5.3',
+      'gpt-oss:120b',
+      'glm-5.3-flash',
+      'kimi-k2.6',
+      'kimi-k3',
+      'deepseek-v4.1-flash',
+      'minimax-m2.7',
+      'mistral-large-3:675b',
+      'glm-5.1',
+      'glm-5.2',
+      'gpt-oss:20b',
+      'qwen3.5:397b',
+      'kimi-k2.7-code',
+      'nemotron-3-nano:30b',
+      'minimax-m3',
+      'gemma4:31b',
+      'nemotron-3-ultra',
+      'deepseek-v4-flash:0731',
+      'deepseek-v4-pro:0813'
+    ])
+  })
+
   it('keeps catalog-only multi-protocol providers unrestricted without changing Bedrock presets', () => {
     setPlatformCatalog({
       ...BUILTIN_PLATFORM_CATALOG,
@@ -268,7 +304,7 @@ describe('useModelWhitelist', () => {
   })
 
   it('round-trips Argon whitelist and combined aliases without dropping Harbor provider models', () => {
-    for (const platform of ['gemini', 'antigravity', 'deepseek', 'tokenrhythm']) {
+    for (const platform of ['gemini', 'antigravity', 'deepseek', 'tokenrhythm', 'ollama_cloud']) {
       const models = getModelsByPlatform(platform)
       const whitelist = buildModelMappingObject('whitelist', models, [])
       expect(splitModelMappingObject(whitelist ?? {}).allowedModels).toEqual(models)
@@ -280,7 +316,7 @@ describe('useModelWhitelist', () => {
       'gemini-4-argon-medium': 'gemini-4-argon-medium',
       'gemini-4-argon-high': 'gemini-4-argon-high',
     })
-    expect(BUILTIN_PLATFORM_CATALOG.platforms).toHaveLength(24)
+    expect(BUILTIN_PLATFORM_CATALOG.platforms).toHaveLength(25)
   })
 
   it('whitelist 模式会忽略通配符条目', () => {

@@ -91,6 +91,25 @@ func TestCodexModelsFallbackSupportsETagRevalidation(t *testing.T) {
 	require.Empty(t, second.Body.Bytes())
 }
 
+func TestCodexModelsFallbackRevalidatesAfterKeyFiltering(t *testing.T) {
+	handler, _, groupID := newCodexModelsFailoverTestHandlerWithAccountCount(http.StatusServiceUnavailable, 1, 3)
+	group := &service.Group{ID: groupID, Platform: service.PlatformOpenAI}
+	first := performCodexModelsRequestForGroup(t, handler, group, "")
+	require.Equal(t, http.StatusOK, first.Code)
+	require.Greater(t, len(codexHandlerManifestSlugs(t, first)), 1)
+
+	key := &service.APIKey{GroupID: &groupID, Group: group, ModelWhitelist: []string{"gpt-5.6-sol"}}
+	filtered := performCodexModelsRequestForKey(t, handler, key, first.Header().Get("ETag"))
+	require.Equal(t, http.StatusOK, filtered.Code)
+	require.Equal(t, key.ModelWhitelist, codexHandlerManifestSlugs(t, filtered))
+	etag := filtered.Header().Get("ETag")
+	require.NotEmpty(t, etag)
+	require.NotEqual(t, first.Header().Get("ETag"), etag)
+	revalidated := performCodexModelsRequestForKey(t, handler, key, etag)
+	require.Equal(t, http.StatusNotModified, revalidated.Code)
+	require.Empty(t, revalidated.Body.Bytes())
+}
+
 func TestCodexModelsKeepsUpstreamErrorWhenLocalFallbackIsEmpty(t *testing.T) {
 	handler, upstream, groupID := newCodexModelsFailoverTestHandlerWithAccountCount(http.StatusServiceUnavailable, 1, 3)
 	group := &service.Group{ID: groupID, Platform: service.PlatformOpenAI}

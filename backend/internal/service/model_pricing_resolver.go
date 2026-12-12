@@ -332,6 +332,9 @@ func (r *ModelPricingResolver) applyTokenOverrides(chPricing *ChannelModelPricin
 		}
 	}
 	resolved.SupportsCacheBreakdown = resolved.BasePricing.SupportsCacheBreakdown
+	if resolved.SupportsCacheBreakdown {
+		resolved.BasePricing.SupportsCacheBreakdown = true
+	}
 	resolved.BasePricing.FastMultiplier = chPricing.FastMultiplier
 	resolved.BasePricing.FlexMultiplier = chPricing.FlexMultiplier
 	resolved.BasePricing.UltrafastMultiplierOverride = chPricing.UltrafastMultiplier

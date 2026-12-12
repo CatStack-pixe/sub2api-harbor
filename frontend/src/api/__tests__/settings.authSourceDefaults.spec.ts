@@ -15,7 +15,7 @@ const quotaPlatforms = [
   "anthropic", "openai", "gemini", "antigravity", "grok", "agnes",
   "deepseek", "nvidia", "tokenrhythm", "tierflow", "senseaudio",
   "kimi", "zhipu", "chatanywhere", "glm", "modelscope", "dashscope",
-  "minimax", "volcengine", "sensenova", "opencode_go", "typesafe", "command_code", "cline",
+  "minimax", "volcengine", "sensenova", "opencode_go", "typesafe", "command_code", "cline", "ollama_cloud",
 ];
 const allNullQuotas: DefaultPlatformQuotasMap = Object.fromEntries(
   quotaPlatforms.map(platform => [platform, { daily: null, weekly: null, monthly: null }]),

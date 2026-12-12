@@ -1015,6 +1015,8 @@ const isGeminiVertex = computed(() => {
 const showUsageWindows = computed(() => {
   // Gemini: we can always compute local usage windows from DB logs (simulated quotas).
   if (props.account.platform === 'gemini') return !isGeminiThirdPartyApiKey.value
+  // Ollama Cloud uses its own usage state and today's stats in the API key branch.
+  if (props.account.platform === 'ollama_cloud' && props.account.type === 'apikey') return false
   if (isMultiProtocolApiKeyPlatform(props.account.platform)) return true
   // Harbor providers with local quota or balance cells.
   if (

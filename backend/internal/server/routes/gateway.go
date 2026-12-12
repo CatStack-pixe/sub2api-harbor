@@ -17,22 +17,6 @@ import (
 	"github.com/tidwall/gjson"
 )
 
-// isOpenAIMessagesCompatiblePlatform reports whether /messages should use the
-// OpenAI-compatible bridge for a group platform. NVIDIA exposes Chat
-// Completions only, so its Anthropic messages requests must be translated.
-func isOpenAIMessagesCompatiblePlatform(platform string) bool {
-	switch platform {
-	case service.PlatformOpenAI, service.PlatformGrok, service.PlatformAgnes,
-		service.PlatformDeepSeek, service.PlatformNvidia, service.PlatformTokenRhythm,
-		service.PlatformKimi, service.PlatformZhipu, service.PlatformChatAnywhere,
-		service.PlatformGLM, service.PlatformModelScope, service.PlatformDashScope,
-		service.PlatformMiniMax, service.PlatformVolcengine, service.PlatformSenseNova, service.PlatformSenseAudio, service.PlatformTierflow:
-		return true
-	default:
-		return false
-	}
-}
-
 // RegisterGatewayRoutes 注册 API 网关路由（Claude/OpenAI/Gemini 兼容）
 func RegisterGatewayRoutes(
 	r *gin.Engine,
@@ -82,31 +66,8 @@ func RegisterGatewayRoutes(
 	// 合成路由改写之前，白名单的拒绝响应保持不变。
 	rejectConflictingFields := middleware.RejectConflictingRequestFields()
 
-	isOpenAIResponsesCompatibleGatewayPlatform := func(c *gin.Context) bool {
-		// openai、grok 与多协议 API Key 供应商经 OpenAI 网关转发（平台清单）。
-		return domain.UsesOpenAIGateway(getGroupPlatform(c))
-	}
-	isOpenAIMessagesCompatibleGatewayPlatform := func(c *gin.Context) bool {
-		return isOpenAIMessagesCompatiblePlatform(getGroupPlatform(c))
-	}
-	isOpenAIChatCompatibleGatewayPlatform := func(c *gin.Context) bool {
-		if isOpenAIResponsesCompatibleGatewayPlatform(c) {
-			return true
-		}
-		return getGroupPlatform(c) == service.PlatformNvidia
-	}
 	countTokensHandler := func(c *gin.Context) {
-		switch platform := getGroupPlatform(c); {
-		case platform == service.PlatformGrok || platform == service.PlatformAgnes || platform == service.PlatformNvidia ||
-			platform == service.PlatformChatAnywhere || platform == service.PlatformGLM || platform == service.PlatformModelScope ||
-			platform == service.PlatformDashScope || platform == service.PlatformVolcengine || platform == service.PlatformSenseNova ||
-			platform == service.PlatformSenseAudio || platform == service.PlatformTierflow:
-			h.OpenAIGateway.GrokCountTokens(c)
-		case domain.UsesOpenAIGateway(platform):
-			h.OpenAIGateway.CountTokens(c)
-		default:
-			h.Gateway.CountTokens(c)
-		}
+		dispatchOpenAICompatibleCountTokens(c, h.OpenAIGateway.CountTokens, h.OpenAIGateway.GrokCountTokens, h.Gateway.CountTokens)
 	}
 	codexModelsHandler := func(c *gin.Context) {
 		dispatchCodexModelsGateway(c, h.OpenAIGateway.CodexModels, h.Gateway.CodexModels)
@@ -251,11 +212,7 @@ func RegisterGatewayRoutes(
 	{
 		// /v1/messages: auto-route based on group platform
 		gateway.POST("/messages", func(c *gin.Context) {
-			if isOpenAIMessagesCompatibleGatewayPlatform(c) {
-				h.OpenAIGateway.Messages(c)
-				return
-			}
-			h.Gateway.Messages(c)
+			dispatchOpenAICompatibleGateway(c, h.OpenAIGateway.Messages, h.Gateway.Messages)
 		})
 		// System One carries only JSON text; groupBodyLimit applies the text body limit.
 		gateway.POST("/systemone", h.Gateway.SystemOne)
@@ -285,11 +242,7 @@ func RegisterGatewayRoutes(
 		})
 		// OpenAI Chat Completions API: auto-route based on group platform
 		gateway.POST("/chat/completions", func(c *gin.Context) {
-			if isOpenAIChatCompatibleGatewayPlatform(c) {
-				h.OpenAIGateway.ChatCompletions(c)
-				return
-			}
-			h.Gateway.ChatCompletions(c)
+			dispatchOpenAICompatibleGateway(c, h.OpenAIGateway.ChatCompletions, h.Gateway.ChatCompletions)
 		})
 		gateway.POST("/embeddings", func(c *gin.Context) {
 			if !isOpenAIOnlyEndpointGatewayPlatform(c) {
@@ -450,11 +403,7 @@ func RegisterGatewayRoutes(
 	}
 	// OpenAI Chat Completions API（不带v1前缀的别名）— auto-route based on group platform
 	rootRoute(http.MethodPost, "/chat/completions", bodyLimit, func(c *gin.Context) {
-		if isOpenAIChatCompatibleGatewayPlatform(c) {
-			h.OpenAIGateway.ChatCompletions(c)
-			return
-		}
-		h.Gateway.ChatCompletions(c)
+		dispatchOpenAICompatibleGateway(c, h.OpenAIGateway.ChatCompletions, h.Gateway.ChatCompletions)
 	})
 	rootRoute(http.MethodPost, "/embeddings", textBodyLimit, func(c *gin.Context) {
 		if !isOpenAIOnlyEndpointGatewayPlatform(c) {
@@ -667,23 +616,14 @@ func isOpenAIResponsesCompatibleGatewayPlatform(c *gin.Context) bool {
 // 选中账号的协议能力分发转发，不信任「一定有 anthropic 能力」；单目标沿用
 // 既有族判断落通用网关。
 func dispatchOpenAICompatibleGateway(c *gin.Context, openAIHandler, genericHandler gin.HandlerFunc) {
-	if candidates, ok := compositePoolCandidatePlatforms(c); ok {
-		if isCompositeOpenAIFamilyPool(candidates) {
-			openAIHandler(c)
-			return
-		}
-		genericHandler(c)
-		return
-	}
-	if isOpenAICompatibleGatewayFamilyPlatform(getGroupPlatform(c)) {
+	if isOpenAIResponsesCompatibleGatewayPlatform(c) {
 		openAIHandler(c)
 		return
 	}
 	genericHandler(c)
 }
 
-// dispatchOpenAICompatibleCountTokens 沿用 count_tokens 的既有语义：openai 与
-// 国产兼容供应商走 OpenAI CountTokens，grok 走本地估算；账号池候选全部属于
+// dispatchOpenAICompatibleCountTokens 单目标保留各供应商的本地估算规则；账号池候选全部属于
 // 兼容族时进入 OpenAI CountTokens（沿用其原有端点能力/不支持语义），其余池落
 // 通用 CountTokens（generic 链路对不可计数账号按排除重选处理）。
 func dispatchOpenAICompatibleCountTokens(c *gin.Context, compatibleHandler, grokHandler, genericHandler gin.HandlerFunc) {
@@ -696,7 +636,10 @@ func dispatchOpenAICompatibleCountTokens(c *gin.Context, compatibleHandler, grok
 		return
 	}
 	switch platform := getGroupPlatform(c); {
-	case platform == service.PlatformGrok:
+	case platform == service.PlatformGrok || platform == service.PlatformAgnes || platform == service.PlatformNvidia ||
+		platform == service.PlatformChatAnywhere || platform == service.PlatformGLM || platform == service.PlatformModelScope ||
+		platform == service.PlatformDashScope || platform == service.PlatformVolcengine || platform == service.PlatformSenseNova ||
+		platform == service.PlatformSenseAudio || platform == service.PlatformTierflow:
 		grokHandler(c)
 	case isOpenAICompatibleGatewayFamilyPlatform(platform):
 		compatibleHandler(c)

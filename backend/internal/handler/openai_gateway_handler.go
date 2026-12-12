@@ -612,7 +612,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 
 	// 解析渠道级模型映射
 	routingModel, groupModelMapped := resolveGroupRequestModel(apiKey, reqModel)
-	channelMapping, _ := h.gatewayService.ResolveChannelMappingAndRestrict(c.Request.Context(), apiKey.GroupID, routingModel)
+	channelMapping := h.initialChannelMapping(c, apiKey, routingModel)
 	forwardModel, requestModelMapped := effectiveOpenAIForwardModel(routingModel, groupModelMapped, channelMapping)
 	requestPlatform := openAICompatibleRequestPlatform(c.Request.Context(), apiKey)
 	if sanitizedBody, changed, sanitizeErr := service.SanitizeUnsupportedCNImageInput(body, requestPlatform, forwardModel); sanitizeErr != nil {
@@ -1468,7 +1468,7 @@ func (h *OpenAIGatewayHandler) Messages(c *gin.Context) {
 
 	// 解析渠道级模型映射
 	routingModel := service.NormalizeOpenAICompatRequestedModel(reqModel)
-	channelMappingMsg, _ := h.gatewayService.ResolveChannelMappingAndRestrict(c.Request.Context(), apiKey.GroupID, routingModel)
+	channelMappingMsg := h.initialChannelMapping(c, apiKey, routingModel)
 	mappedBodyForMessages := newOpenAIModelMappedBodyCache(body, h.gatewayService.ReplaceModelInBody)
 	// Schedule by the channel-mapped model, as the Responses and Chat Completions
 	// paths do: the forwarded body carries that model, so account model filters
@@ -1540,7 +1540,9 @@ func (h *OpenAIGatewayHandler) Messages(c *gin.Context) {
 	msgPricingCtx = service.WithOpenAICompatibleInputTokensForScheduling(msgPricingCtx, body, "messages")
 	c.Request = c.Request.WithContext(msgPricingCtx)
 
-	// 分组利润控制：Messages 文本入口同样请求级装门并固定 pricingAt。
+	poolDenials := newCompositePoolPlatformDenials()
+	var lastPolicyFailure compositePoolAttemptPolicyFailure
+	selectionCtx := c.Request.Context()
 	for {
 		if failoverClientGone(c) {
 			return
@@ -1678,6 +1680,9 @@ func (h *OpenAIGatewayHandler) Messages(c *gin.Context) {
 		forwardStart := time.Now()
 
 		defaultMappedModel := strings.TrimSpace(effectiveMappedModel)
+		if attemptPolicyMsg.Mapping.Mapped {
+			defaultMappedModel = attemptPolicyMsg.Mapping.MappedModel
+		}
 		// 应用渠道模型映射到请求体；池请求按选中平台的渠道映射从 canonical body
 		// 派生本次 attempt 的 body：公开模型 → 选中平台渠道映射 → 账号 model_mapping。
 		forwardBody := mappedBodyForMessages(attemptPolicyMsg.Mapping.Mapped, attemptPolicyMsg.Mapping.MappedModel)
@@ -3822,11 +3827,11 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 				currentUserRelease = wrapReleaseOnDone(ctx, userReleaseFunc)
 				currentAccountRelease = wrapReleaseOnDone(ctx, accountReleaseFunc)
 				// Recheck key windows after acquiring slots, before consuming account quota.
-				if billingErr := checkSimpleModeTurnBilling(); billingErr != nil {
+				if billingErr := checkSimpleModeTurnBilling(turnCtx); billingErr != nil {
 					releaseTurnSlots()
 					return billingErr
 				}
-				if quotaErr := reserveWSRequestQuota(ctx); quotaErr != nil {
+				if quotaErr := reserveWSRequestQuota(turnCtx); quotaErr != nil {
 					releaseTurnSlots()
 					return quotaErr
 				}
@@ -3836,7 +3841,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 				if turn <= 1 {
 					return nil
 				}
-				return reserveWSRequestQuota(ctx)
+				return reserveWSRequestQuota(wsAttemptCtx)
 			},
 			AfterTurn: func(turn int, result *service.OpenAIForwardResult, turnErr error) {
 				turnStart := getTurnStart(turn)

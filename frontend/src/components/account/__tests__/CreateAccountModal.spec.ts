@@ -921,7 +921,8 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
       'Tierflow / 清枢智汇', 'SenseAudio', 'ChatAnywhere', 'GLM', 'ModelScope',
       'DashScope', 'MiniMax', 'Volcengine Ark', 'SenseNova'
     ])
-    expect(labels('platform-row-aggregators')).toEqual(['OpenCode', 'Command Code', 'Cline'])
+    expect(labels('platform-row-aggregators')).toEqual(['OpenCode', 'Command Code', 'Cline', 'Ollama'])
+    expect(wrapper.find('[data-testid="platform-button-ollama_cloud"]').exists()).toBe(false)
   })
 
   it.each(['sensenova', 'senseaudio'])('keeps the dedicated %s create form after registering its backend profile', async (platform) => {

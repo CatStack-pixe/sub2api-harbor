@@ -239,9 +239,13 @@ func (c *openAIProxyStreamCircuit) ensureCapacityLocked(now time.Time) {
 	}
 }
 
-func openAIProxyStreamCircuitProxyID(account *Account) (int64, bool) {
-	if account == nil || !account.IsOpenAICompatible() || account.ProxyID == nil || *account.ProxyID <= 0 {
-		return 0, false
+// openAIProxyStreamCircuitKeyForAccount derives the circuit key from the
+// account that owned the failed stream. Accounts without a static proxy keep
+// bypassing the circuit, matching the previous proxy-only behaviour.
+func openAIProxyStreamCircuitKeyForAccount(account *Account) (openAIProxyStreamCircuitKey, bool) {
+	if account == nil || !account.IsOpenAICompatible() || account.ID <= 0 ||
+		account.ProxyID == nil || *account.ProxyID <= 0 {
+		return openAIProxyStreamCircuitKey{}, false
 	}
 	return openAIProxyStreamCircuitKey{accountID: account.ID, proxyID: *account.ProxyID}, true
 }

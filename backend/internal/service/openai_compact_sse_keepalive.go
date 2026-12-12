@@ -118,7 +118,7 @@ type openAIResponsesSSEKeepalive struct {
 	// bytes 是心跳已写出的注释字节数。心跳不构成语义响应，handler 的
 	// "Forward 期间是否已写响应"判定（failover 放弃换号的依据）必须扣除
 	// 这部分字节，见 OpenAICompactKeepaliveAdjustedWrittenSize。
-	bytes int
+	accounting *openAICompactSSEKeepaliveAccounting
 	stop  chan struct{}
 }
 
@@ -161,9 +161,10 @@ func StartOpenAIResponsesSSEKeepalive(c *gin.Context, interval time.Duration) fu
 	}
 	originalWriter := c.Writer
 	k := &openAIResponsesSSEKeepalive{
-		writer:   originalWriter,
-		interval: interval,
-		stop:     make(chan struct{}),
+		writer:     originalWriter,
+		accounting: openAICompactSSEKeepaliveAccountingFor(c),
+		interval:   interval,
+		stop:       make(chan struct{}),
 	}
 	c.Set(openAIResponsesSSEKeepaliveKey, k)
 	wrappedWriter := &openAIResponsesKeepaliveWriter{ResponseWriter: originalWriter, k: k}
@@ -224,7 +225,7 @@ func (k *openAIResponsesSSEKeepalive) writeBeatLocked() bool {
 		k.started = true
 	}
 	n, err := k.writer.Write([]byte(": keepalive\n\n"))
-	k.bytes += n
+	k.accounting.add(n)
 	k.lastWriteAt = time.Now()
 	if err != nil {
 		k.stopped = true
@@ -252,7 +253,7 @@ func (k *openAIResponsesSSEKeepalive) writeExternalComment(data []byte) (int, er
 		k.started = true
 	}
 	n, err := k.writer.Write(data)
-	k.bytes += n
+	k.accounting.add(n)
 	k.lastWriteAt = time.Now()
 	k.externalCommentPending = true
 	if err != nil {
@@ -395,6 +396,17 @@ func (o *openAIResponsesSSEKeepaliveOwner) committed() bool {
 	o.k.mu.Lock()
 	defer o.k.mu.Unlock()
 	return o.k.started
+}
+
+func openAICompactSSEKeepaliveAccountingFor(c *gin.Context) *openAICompactSSEKeepaliveAccounting {
+	if value, ok := c.Get(openAICompactSSEKeepaliveAccountingKey); ok {
+		if accounting, valid := value.(*openAICompactSSEKeepaliveAccounting); valid && accounting != nil {
+			return accounting
+		}
+	}
+	accounting := &openAICompactSSEKeepaliveAccounting{}
+	c.Set(openAICompactSSEKeepaliveAccountingKey, accounting)
+	return accounting
 }
 
 // openAICompactKeepaliveWriter 包装 gin.ResponseWriter：写侧方法先停拍心跳
