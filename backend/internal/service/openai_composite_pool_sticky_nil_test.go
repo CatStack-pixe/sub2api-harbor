@@ -62,6 +62,11 @@ func (r *stickyNilAccountRepo) ListSchedulableByGroupIDAndPlatform(ctx context.C
 	return r.visibleAccounts(accounts), err
 }
 
+func (r *stickyNilAccountRepo) ListSchedulableByGroupIDAndPlatforms(ctx context.Context, groupID int64, platforms []string) ([]Account, error) {
+	accounts, err := r.compositePoolTestRepo.ListSchedulableByGroupIDAndPlatforms(ctx, groupID, platforms)
+	return r.visibleAccounts(accounts), err
+}
+
 func (r *stickyNilAccountRepo) ListSchedulableUngroupedByPlatform(ctx context.Context, platform string) ([]Account, error) {
 	accounts, err := r.compositePoolTestRepo.ListSchedulableUngroupedByPlatform(ctx, platform)
 	return r.visibleAccounts(accounts), err

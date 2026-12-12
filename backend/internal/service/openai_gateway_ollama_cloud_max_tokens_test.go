@@ -175,7 +175,7 @@ func TestApplyOllamaCloudRawChatCompletionsRequestClampsMaxTokens(t *testing.T) 
 // 不参与 clamp 判定，这里用不同平台仅为了覆盖生产里的挂载方式；base_url 与生产
 // 实测一致（https://ollama.com/v1）。
 func ollamaUpstreamTestAccount(platform string, id int64) *Account {
-	return &Account{
+	account := &Account{
 		ID:       id,
 		Name:     "ollama-cloud",
 		Platform: platform,
@@ -186,6 +186,12 @@ func ollamaUpstreamTestAccount(platform string, id int64) *Account {
 		},
 		Extra: map[string]any{},
 	}
+	if platform == PlatformKimi {
+		// Legacy Kimi accounts without an explicit protocol use the official endpoint.
+		account.Credentials["api_protocol"] = APIProtocolAdaptive
+		account.Credentials["api_base_urls"] = map[string]any{APIProtocolChatCompletions: account.Credentials["base_url"]}
+	}
+	return account
 }
 
 // base_url 末尾 "/" 不改变出站端点（URL 拼装会规范化），clamp 判定必须与之一致：

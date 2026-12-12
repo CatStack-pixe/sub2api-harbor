@@ -115,7 +115,7 @@ func TestProviderProfile_ProfilesMatchMultiProtocolPlatforms(t *testing.T) {
 	t.Parallel()
 
 	for _, platform := range platformProbeValues {
-		want := legacyIsCNProvider(platform) || platform == PlatformOpenCodeGo || platform == PlatformCommandCode || platform == PlatformCline
+		want := legacyIsCNProvider(platform) || platform == PlatformOpenCodeGo || platform == PlatformCommandCode || platform == PlatformCline || platform == PlatformOllamaCloud
 		require.Equal(t, want, IsMultiProtocolAPIKeyProvider(platform), platform)
 		require.Equal(t, want, LookupProviderProfile(platform) != nil, platform)
 	}
@@ -137,6 +137,7 @@ func TestProviderProfile_NativeResponsesMatchesLegacy(t *testing.T) {
 		PlatformSenseAudio:  true,
 		PlatformOpenCodeGo:  true,
 		PlatformCommandCode: true,
+		PlatformOllamaCloud: true,
 	}
 	modes := []string{"", AccountModePayG, AccountModeCoding, AccountModeZen, AccountModeGo, "unknown"}
 	for _, platform := range legacyAllPlatforms {

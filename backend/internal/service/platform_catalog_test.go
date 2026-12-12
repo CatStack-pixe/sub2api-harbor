@@ -15,7 +15,7 @@ import (
 func TestBuildPlatformCatalogMirrorsPlatformListAndProfiles(t *testing.T) {
 	catalog := BuildPlatformCatalog()
 	require.Equal(t, domain.CompositePrecedencePlatformIDs(), catalog.CompositePrecedence)
-	require.Len(t, catalog.Platforms, 24)
+	require.Len(t, catalog.Platforms, 25)
 	require.Len(t, catalog.Platforms, len(domain.ConcretePlatformIDs()))
 
 	for i, entry := range catalog.Platforms {

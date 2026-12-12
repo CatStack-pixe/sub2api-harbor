@@ -1254,7 +1254,8 @@ func normalizeOpenAIModelForUpstream(account *Account, model string) string {
 	// DeepSeek's current catalog uses dated v4 IDs. Keep the public/legacy
 	// aliases usable while ensuring the provider never receives the retired
 	// undated IDs (which are rejected as model-closed by the upstream).
-	if account.Platform == PlatformDeepseek {
+	// Ollama serves its own model tags, even on a DeepSeek-labelled account.
+	if account.Platform == PlatformDeepseek && !isOllamaCloudOutboundBaseURL(account.GetOpenAIBaseURL()) {
 		model = normalizeClaudeCodeLongContextModel(model)
 		switch strings.ToLower(model) {
 		case "deepseek-v4-flash":

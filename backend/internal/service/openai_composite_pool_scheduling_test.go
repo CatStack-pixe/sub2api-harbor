@@ -1018,8 +1018,10 @@ func TestOpenAICompositePool_LegacySchedulerPoolPreviousResponseIDOwners(t *test
 	model := "my-model"
 
 	newAccounts := func() []Account {
+		deepseek := compositePoolTestAccount(39001, PlatformDeepseek, groupID, 0, map[string]any{"my-model": "deepseek-chat"})
+		deepseek.Credentials["api_protocol"] = APIProtocolResponses
 		return []Account{
-			compositePoolTestAccount(39001, PlatformDeepseek, groupID, 0, map[string]any{"my-model": "deepseek-chat"}),
+			deepseek,
 			compositePoolTestAccount(39002, PlatformKimi, groupID, 0, map[string]any{"my-model": "kimi-chat"}),
 			compositePoolTestAccount(39003, PlatformOpenCodeGo, groupID, 0, map[string]any{"my-model": "oc-chat"}),
 		}
