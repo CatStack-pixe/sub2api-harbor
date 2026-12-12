@@ -100,8 +100,11 @@ describe('channel monitor Grok provider', () => {
     await flushPromises()
 
     expect(PROVIDERS).toContain(PROVIDER_GROK)
+    // Provider grid mirrors the full backend oneof list (migration 239 CHECK):
+    expect(PROVIDERS).toEqual(expect.arrayContaining(['ollama_cloud', 'sensenova', 'tierflow']))
     const providerButtons = wrapper.findAll('[data-testid^="monitor-provider-"]')
     expect(providerButtons).toHaveLength(PROVIDERS.length)
+    expect(wrapper.find('[data-testid="monitor-provider-ollama_cloud"]').exists()).toBe(true)
     expect(providerButtons[0].element.parentElement?.className).toContain('grid-cols-2')
     expect(providerButtons[0].element.parentElement?.className).toContain('sm:grid-cols-4')
 

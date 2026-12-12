@@ -7,6 +7,19 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestChatCompletionsToResponsesMixedSearchTools(t *testing.T) {
+	for _, search := range []string{"web_search_preview", " Google_Search "} {
+		resp, err := ChatCompletionsToResponses(&ChatCompletionsRequest{
+			Model:            "grok-4.5",
+			Messages:         []ChatMessage{{Role: "user", Content: json.RawMessage(`"search"`)}},
+			Tools:            []ChatTool{{Type: "x_search"}, {Type: search}, {Type: "code_execution"}},
+			WebSearchOptions: json.RawMessage(`{}`),
+		})
+		require.NoError(t, err)
+		require.Equal(t, []ResponsesTool{{Type: "x_search"}, {Type: "web_search"}, {Type: "code_execution"}}, resp.Tools)
+	}
+}
+
 func TestChatCompletionsToResponsesPreservesXSearchTool(t *testing.T) {
 	enabled := true
 	req := &ChatCompletionsRequest{

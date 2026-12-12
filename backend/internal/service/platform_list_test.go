@@ -17,17 +17,17 @@ var (
 		PlatformAgnes, PlatformDeepSeek, PlatformNvidia, PlatformTokenRhythm, PlatformTierflow,
 		PlatformSenseAudio, PlatformKimi, PlatformZhipu, PlatformChatAnywhere, PlatformGLM,
 		PlatformModelScope, PlatformDashScope, PlatformMiniMax, PlatformVolcengine, PlatformSenseNova,
-		PlatformOpenCodeGo, PlatformTypeSafe, PlatformCommandCode, PlatformCline,
+		PlatformOpenCodeGo, PlatformTypeSafe, PlatformCommandCode, PlatformCline, PlatformOllamaCloud,
 	}
 	legacySchedulerSnapshotPlatforms = []string{
 		PlatformAnthropic, PlatformGemini, PlatformOpenAI, PlatformAntigravity, PlatformGrok,
 		PlatformAgnes, PlatformDeepSeek, PlatformNvidia, PlatformTokenRhythm, PlatformKimi,
 		PlatformZhipu, PlatformChatAnywhere, PlatformGLM, PlatformModelScope, PlatformDashScope,
 		PlatformMiniMax, PlatformVolcengine, PlatformSenseNova, PlatformSenseAudio, PlatformTierflow,
-		PlatformOpenCodeGo, PlatformTypeSafe, PlatformCommandCode, PlatformCline,
+		PlatformOpenCodeGo, PlatformTypeSafe, PlatformCommandCode, PlatformCline, PlatformOllamaCloud,
 	}
 	legacyCompositeMatchingPlatforms = legacySchedulerSnapshotPlatforms
-	legacyMultiProtocolProviders     = []string{PlatformDeepSeek, PlatformSenseAudio, PlatformKimi, PlatformZhipu, PlatformMiniMax, PlatformSenseNova, PlatformOpenCodeGo, PlatformCommandCode, PlatformCline}
+	legacyMultiProtocolProviders     = []string{PlatformDeepSeek, PlatformSenseAudio, PlatformKimi, PlatformZhipu, PlatformMiniMax, PlatformSenseNova, PlatformOpenCodeGo, PlatformCommandCode, PlatformCline, PlatformOllamaCloud}
 	platformProbeValues              = append(append([]string{}, legacyAllPlatforms...), PlatformComposite, "", "moonshot", "Kimi", "openai ", "kiro", "bogus")
 	platformProbeAccountTypes        = []string{AccountTypeAPIKey, AccountTypeOAuth, AccountTypeSetupToken, AccountTypeUpstream, ""}
 )
@@ -45,7 +45,7 @@ func legacyIsOpenAICompatible(platform string) bool {
 	case PlatformOpenAI, PlatformGrok, PlatformAgnes, PlatformDeepSeek, PlatformNvidia,
 		PlatformTokenRhythm, PlatformKimi, PlatformZhipu, PlatformChatAnywhere, PlatformGLM,
 		PlatformModelScope, PlatformDashScope, PlatformMiniMax, PlatformVolcengine, PlatformSenseNova,
-		PlatformSenseAudio, PlatformTierflow, PlatformOpenCodeGo, PlatformCommandCode, PlatformCline:
+		PlatformSenseAudio, PlatformTierflow, PlatformOpenCodeGo, PlatformCommandCode, PlatformCline, PlatformOllamaCloud:
 		return true
 	}
 	return false
@@ -56,7 +56,7 @@ func legacyNormalizeOpenAICompatiblePlatform(platform string) string {
 	case PlatformGrok, PlatformAgnes, PlatformDeepSeek, PlatformNvidia, PlatformTokenRhythm,
 		PlatformKimi, PlatformZhipu, PlatformChatAnywhere, PlatformGLM, PlatformModelScope,
 		PlatformDashScope, PlatformMiniMax, PlatformVolcengine, PlatformSenseNova, PlatformSenseAudio,
-		PlatformTierflow, PlatformOpenCodeGo, PlatformCommandCode, PlatformCline:
+		PlatformTierflow, PlatformOpenCodeGo, PlatformCommandCode, PlatformCline, PlatformOllamaCloud:
 		return platform
 	}
 	return PlatformOpenAI
@@ -71,7 +71,7 @@ func legacyIsUpstreamBillingProbeIdentity(platform, accountType string) bool {
 		PlatformAgnes, PlatformDeepSeek, PlatformNvidia, PlatformTokenRhythm, PlatformTierflow,
 		PlatformSenseAudio, PlatformKimi, PlatformZhipu, PlatformChatAnywhere, PlatformGLM,
 		PlatformModelScope, PlatformDashScope, PlatformMiniMax, PlatformVolcengine, PlatformSenseNova, PlatformOpenCodeGo,
-		PlatformTypeSafe, PlatformCommandCode, PlatformCline:
+		PlatformTypeSafe, PlatformCommandCode, PlatformCline, PlatformOllamaCloud:
 		return true
 	}
 	return false
@@ -82,7 +82,7 @@ func legacyIsHeaderOverrideEligible(platform, accountType string) bool {
 	case PlatformAnthropic, PlatformOpenAI, PlatformAgnes, PlatformDeepSeek, PlatformNvidia,
 		PlatformTokenRhythm, PlatformKimi, PlatformZhipu, PlatformChatAnywhere, PlatformGLM,
 		PlatformModelScope, PlatformDashScope, PlatformMiniMax, PlatformVolcengine, PlatformSenseNova,
-		PlatformSenseAudio, PlatformTierflow, PlatformOpenCodeGo, PlatformCommandCode, PlatformCline:
+		PlatformSenseAudio, PlatformTierflow, PlatformOpenCodeGo, PlatformCommandCode, PlatformCline, PlatformOllamaCloud:
 		return accountType == AccountTypeAPIKey
 	case PlatformGrok:
 		return accountType == AccountTypeAPIKey || accountType == AccountTypeOAuth
@@ -100,7 +100,7 @@ func legacyIsConcreteRequestPlatform(platform string) bool {
 }
 
 func TestPlatformListDerivedListsMatchLegacy(t *testing.T) {
-	require.Len(t, AllowedQuotaPlatforms, 24)
+	require.Len(t, AllowedQuotaPlatforms, 25)
 	require.Equal(t, legacyAllPlatforms, AllowedQuotaPlatforms)
 	require.Equal(t, legacySchedulerSnapshotPlatforms, schedulerSnapshotPlatforms())
 	require.Equal(t, legacyCompositeMatchingPlatforms, matchingPlatforms(PlatformComposite))
@@ -146,9 +146,10 @@ func TestProviderProfilesUseOpenAIGateway(t *testing.T) {
 func TestProviderProfileAccountPredicatesMatchLegacy(t *testing.T) {
 	for _, platform := range platformProbeValues {
 		account := &Account{Platform: platform, Type: AccountTypeAPIKey}
-		// Cline 只有 Chat Completions 一个端点，按入站协议分流（其余入站转换）。
-		require.Equal(t, legacyIsCNProvider(platform) || platform == PlatformCline, account.RoutesProtocolByInbound(), platform)
-		require.Equal(t, legacyIsCNProvider(platform) || platform == PlatformOpenCodeGo || platform == PlatformCommandCode || platform == PlatformCline, account.IsMultiProtocolAPIKey(), platform)
+		// Cline 只有 Chat Completions 一个端点，按入站协议分流（其余入站转换）；Ollama Cloud
+		// 合并前的手写判断与国产厂商并列（三协议原生端点，按入站协议分流）。
+		require.Equal(t, legacyIsCNProvider(platform) || platform == PlatformCline || platform == PlatformOllamaCloud, account.RoutesProtocolByInbound(), platform)
+		require.Equal(t, legacyIsCNProvider(platform) || platform == PlatformOpenCodeGo || platform == PlatformCommandCode || platform == PlatformCline || platform == PlatformOllamaCloud, account.IsMultiProtocolAPIKey(), platform)
 	}
 	var nilAccount *Account
 	require.False(t, nilAccount.RoutesProtocolByInbound())

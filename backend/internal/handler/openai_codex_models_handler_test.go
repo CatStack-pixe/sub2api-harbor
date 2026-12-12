@@ -537,7 +537,7 @@ func TestCodexModelsReturnsLastUpstreamErrorWhenAccountsAreExhausted(t *testing.
 		1: http.StatusServiceUnavailable,
 		2: http.StatusGatewayTimeout,
 	}
-	recorder := performCodexModelsRequest(t, handler, groupID)
+	recorder := performCodexModelsRequestForGroup(t, handler, codexModelsGroupWithoutLocalFallback(groupID), "")
 
 	if got, want := upstream.calls(), []int64{1, 2}; !equalInt64Slices(got, want) {
 		t.Fatalf("upstream account calls: got %v, want %v", got, want)
@@ -558,7 +558,7 @@ func TestCodexModelsHonorsAccountSwitchLimit(t *testing.T) {
 		3: http.StatusGatewayTimeout,
 		4: http.StatusInternalServerError,
 	}
-	recorder := performCodexModelsRequest(t, handler, groupID)
+	recorder := performCodexModelsRequestForGroup(t, handler, codexModelsGroupWithoutLocalFallback(groupID), "")
 
 	if got, want := upstream.calls(), []int64{1, 2, 3}; !equalInt64Slices(got, want) {
 		t.Fatalf("upstream account calls: got %v, want %v", got, want)
@@ -616,16 +616,18 @@ func performCodexModelsRequestForPlatform(t *testing.T, handler *OpenAIGatewayHa
 
 func performCodexModelsRequestForGroup(t *testing.T, handler *OpenAIGatewayHandler, group *service.Group, etag string) *httptest.ResponseRecorder {
 	t.Helper()
+	return performCodexModelsRequestForKey(t, handler, &service.APIKey{GroupID: &group.ID, Group: group}, etag)
+}
+
+func performCodexModelsRequestForKey(t *testing.T, handler *OpenAIGatewayHandler, key *service.APIKey, etag string) *httptest.ResponseRecorder {
+	t.Helper()
 	recorder := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(recorder)
 	c.Request = httptest.NewRequest(http.MethodGet, "/v1/models?client_version=0.144.0", nil)
 	if etag != "" {
 		c.Request.Header.Set("If-None-Match", etag)
 	}
-	c.Set(string(middleware2.ContextKeyAPIKey), &service.APIKey{
-		GroupID: &group.ID,
-		Group:   group,
-	})
+	c.Set(string(middleware2.ContextKeyAPIKey), key)
 
 	handler.CodexModels(c)
 	return recorder

@@ -118,7 +118,7 @@ func TestSchedulerBulkAccountEventRebuildsAllCompatibleOpenAIBuckets(t *testing.
 }
 
 func TestSchedulerBulkAccountEventRebuildsAllCompatibleCNBuckets(t *testing.T) {
-	for _, platform := range []string{PlatformKimi, PlatformZhipu, PlatformDeepseek} {
+	for _, platform := range []string{PlatformKimi, PlatformZhipu, PlatformDeepseek, PlatformOllamaCloud} {
 		t.Run(platform, func(t *testing.T) {
 			cache := newBulkEventSnapshotCache()
 			account := &Account{ID: 1, Platform: platform, GroupIDs: []int64{12}}

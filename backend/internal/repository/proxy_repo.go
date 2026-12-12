@@ -442,10 +442,10 @@ func applyProxyListFilters(q *dbent.ProxyQuery, filters service.ProxyListFilters
 	if filters.Status != "" {
 		q = q.Where(proxy.StatusEQ(filters.Status))
 	}
-	if filters.Search != "" {
+	if search := strings.TrimSpace(filters.Search); search != "" {
 		q = q.Where(proxy.Or(
-			proxy.NameContainsFold(filters.Search),
-			proxy.HostContainsFold(filters.Search),
+			proxy.NameContainsFold(search),
+			proxy.HostContainsFold(search),
 		))
 	}
 	if filters.ProxyGroupID != nil {

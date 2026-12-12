@@ -1,13 +1,13 @@
 {
   "repository": "Wei-Shaw/sub2api",
-  "tag": "v0.2.25",
-  "commit": "0f6671457132425d1b84f3d80536b53e02942424",
-  "previous_tag": "v0.2.19",
-  "previous_commit": "d851a38477597157e78450d30af2d8504764d085",
-  "fork_baseline": "6671e9b9bf451ebc91bd5a9e6348ca4f664cb034",
-  "application_version": "0.2.25-harbor.1",
-  "conflict_policy": "Preserve fork behavior and integrate compatible upstream changes.",
+  "tag": "v0.2.28",
+  "commit": "b87e267281b2be14ae63535719a7eae2e24a28b1",
+  "previous_tag": "v0.2.25",
+  "previous_commit": "0f6671457132425d1b84f3d80536b53e02942424",
+  "fork_baseline": "edcfef3978fcb41cb2b314ade38a50b33e6e6569",
+  "application_version": "0.2.28-harbor.1",
+  "conflict_policy": "Preserve Harbor diagnostics, persistent test accounts, provider pools, pricing, security hardening, and migration compatibility while adopting upstream implementations.",
   "history_note": "Squash merges do not retain upstream ancestry. Use the recorded upstream commit as the content merge baseline for the next synchronization, and audit fork differences before merging.",
-  "synced_at": "2026-11-24",
-  "target_note": "Upstream v0.2.25 through 0f6671457; Harbor snapshot based on main 6671e9b9 and prior upstream baseline d851a3847."
+  "synced_at": "2026-12-12",
+  "target_note": "Upstream v0.2.28 through b87e26728; Harbor snapshot based on edcfef397."
 }

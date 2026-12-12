@@ -59,10 +59,11 @@ func newGatewayRoutesTestRouterWithConfig(cfg *config.Config, platform ...string
 }
 
 func TestOpenAIMessagesCompatiblePlatformIncludesNVIDIA(t *testing.T) {
-	require.True(t, isOpenAIMessagesCompatiblePlatform(service.PlatformNvidia))
-	require.True(t, isOpenAIMessagesCompatiblePlatform(service.PlatformKimi))
-	require.True(t, isOpenAIMessagesCompatiblePlatform(service.PlatformTierflow))
-	require.False(t, isOpenAIMessagesCompatiblePlatform(service.PlatformAnthropic))
+	require.True(t, isOpenAICompatibleGatewayFamilyPlatform(service.PlatformNvidia))
+	require.True(t, isOpenAICompatibleGatewayFamilyPlatform(service.PlatformKimi))
+	require.True(t, isOpenAICompatibleGatewayFamilyPlatform(service.PlatformTierflow))
+	require.True(t, isOpenAICompatibleGatewayFamilyPlatform(service.PlatformOllamaCloud))
+	require.False(t, isOpenAICompatibleGatewayFamilyPlatform(service.PlatformAnthropic))
 }
 
 func TestGatewayRoutesOpenAIResponsesCompactPathIsRegistered(t *testing.T) {

@@ -11,6 +11,7 @@ describe('Composite channel platform options', () => {
     const platforms = listPlatformIds()
 
     expect(platforms).toContain('kimi')
+    expect(platforms).toContain('ollama_cloud')
     expect(platforms).toContain('zhipu')
     expect(platforms).toContain('deepseek')
     expect(platforms).toContain('minimax')

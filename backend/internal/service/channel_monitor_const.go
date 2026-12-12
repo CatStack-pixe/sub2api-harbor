@@ -72,6 +72,9 @@ const (
 	MonitorProviderSenseNova   = "sensenova"
 	MonitorProviderTierflow    = "tierflow"
 	MonitorProviderMiniMax     = "minimax"
+	// MonitorProviderOllamaCloud：官方提供 OpenAI 兼容 /v1/chat/completions，
+	// 探活复用通用 OpenAI 兼容 adapter（与国产 3 家同构）。
+	MonitorProviderOllamaCloud = "ollama_cloud"
 
 	// MonitorCheckMode 检测模式（channel_monitors.check_mode）。
 	//   probe       - LLM 探活（默认，原有行为）
