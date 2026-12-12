@@ -60,14 +60,39 @@ func serviceTierCostRank(tier string) (rank int, known bool) {
 	}
 }
 
+// ResolveOpenAIServiceTierBilling preserves Harbor's Fast exception for Codex
+// OAuth and setup tokens. Opted-in API-key relays also cover Ultrafast.
+func ResolveOpenAIServiceTierBilling(account *Account, requested, observed string) ServiceTierBillingResolution {
+	resolution := ResolveBillingServiceTier(requested, observed)
+	if !resolution.Downgraded || !codexOAuthResponseTierIsNonAuthoritative(resolution.Observed) {
+		return resolution
+	}
+	if account.IsOpenAIOAuthLike() && resolution.Requested != "priority" && resolution.Requested != "fast" {
+		return resolution
+	}
+	if account.IgnoresOpenAIDefaultServiceTierDowngrade() {
+		resolution.Billing = resolution.Requested
+		resolution.Downgraded = false
+	}
+	return resolution
+}
+
+func codexOAuthResponseTierIsNonAuthoritative(observed string) bool {
+	return normalizeBillingServiceTier(observed) == "default"
+}
+
 // ApplyOpenAIServiceTierBillingResolution lowers result.ServiceTier to the tier
 // the upstream reports having used, so cost calculation and the usage log share
 // one billable tier. The returned resolution is meant for the audit log.
 func ApplyOpenAIServiceTierBillingResolution(result *OpenAIForwardResult) ServiceTierBillingResolution {
+	return applyOpenAIServiceTierBillingResolutionFromServiceTier(nil, result)
+}
+
+func applyOpenAIServiceTierBillingResolutionFromServiceTier(account *Account, result *OpenAIForwardResult) ServiceTierBillingResolution {
 	if result == nil {
 		return ServiceTierBillingResolution{}
 	}
-	resolution := ResolveBillingServiceTier(optionalStringValue(result.ServiceTier), result.UpstreamResponseServiceTier)
+	resolution := ResolveOpenAIServiceTierBilling(account, optionalStringValue(result.ServiceTier), result.UpstreamResponseServiceTier)
 	if resolution.Downgraded {
 		billing := resolution.Billing
 		result.ServiceTier = &billing
@@ -75,34 +100,20 @@ func ApplyOpenAIServiceTierBillingResolution(result *OpenAIForwardResult) Servic
 	return resolution
 }
 
-// OAuth-backed Codex may echo "default" for a request that was sent as priority.
+// ServiceTier may already reflect the response. Prefer the captured outbound
+// tier, including a known untiered request, over that echo.
 func applyOpenAIServiceTierBillingResolutionForAccount(account *Account, result *OpenAIForwardResult) ServiceTierBillingResolution {
-	if result == nil {
-		return ServiceTierBillingResolution{}
+	if result == nil || !result.RequestedServiceTierKnown {
+		return applyOpenAIServiceTierBillingResolutionFromServiceTier(account, result)
 	}
-	if result.RequestedServiceTierKnown {
-		requested := normalizeBillingServiceTier(optionalStringValue(result.RequestedServiceTier))
-		observed := normalizeBillingServiceTier(result.UpstreamResponseServiceTier)
-		if account != nil && account.Platform == PlatformOpenAI && account.IsOpenAIOAuthLike() &&
-			(requested == "priority" || requested == "fast") && observed == "default" {
-			billingTier := requested
-			result.ServiceTier = &billingTier
-			return ServiceTierBillingResolution{
-				Requested: requested,
-				Observed:  observed,
-				Billing:   requested,
-			}
-		}
-		resolution := ResolveBillingServiceTier(requested, observed)
-		if resolution.Billing == "" {
-			result.ServiceTier = nil
-		} else {
-			billingTier := resolution.Billing
-			result.ServiceTier = &billingTier
-		}
-		return resolution
+	resolution := ResolveOpenAIServiceTierBilling(account, optionalStringValue(result.RequestedServiceTier), result.UpstreamResponseServiceTier)
+	if resolution.Billing == "" {
+		result.ServiceTier = nil
+	} else {
+		billingTier := resolution.Billing
+		result.ServiceTier = &billingTier
 	}
-	return ApplyOpenAIServiceTierBillingResolution(result)
+	return resolution
 }
 
 // ApplyForwardServiceTierBillingResolution is the ForwardResult counterpart of
