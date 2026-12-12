@@ -1089,6 +1089,9 @@ func (s *GatewayService) anthropicUpstreamTargetURL(account *Account, path strin
 	if err != nil {
 		return "", err
 	}
+	if account.IsChatAnywhere() {
+		return buildOpenAIEndpointURL(validatedURL, path), nil
+	}
 	if path == "/v1/messages" {
 		return buildAnthropicMessagesURL(validatedURL), nil
 	}

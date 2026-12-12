@@ -1805,6 +1805,9 @@ func (a *Account) GetOpenAIBaseURL() string {
 	case PlatformCline:
 		return DefaultClineBaseURL
 	}
+	if a.IsMultiProtocolAPIKey() {
+		return ""
+	}
 	return "https://api.openai.com"
 }
 

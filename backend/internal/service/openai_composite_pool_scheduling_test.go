@@ -134,6 +134,14 @@ func (r *compositePoolTestRepo) ListSchedulableByGroupIDAndPlatform(_ context.Co
 	return r.listByPlatformAndGroup(platform, groupID), nil
 }
 
+func (r *compositePoolTestRepo) ListSchedulableByGroupIDAndPlatforms(_ context.Context, groupID int64, platforms []string) ([]Account, error) {
+	var accounts []Account
+	for _, platform := range platforms {
+		accounts = append(accounts, r.listByPlatformAndGroup(platform, groupID)...)
+	}
+	return accounts, nil
+}
+
 func (r *compositePoolTestRepo) ListSchedulableUngroupedByPlatform(_ context.Context, platform string) ([]Account, error) {
 	var out []Account
 	for i := range r.accounts {
@@ -942,7 +950,7 @@ func TestOpenAICompositePool_PreviousResponseIDCNAndOpenCodePoolOwners(t *testin
 	repo = &compositePoolTestRepo{accounts: newAccounts()}
 	svc, store = buildSvc(t, repo.accounts)
 	require.NoError(t, store.BindResponseAccount(poolCtx, groupID, responseID, 38002, time.Hour))
-	singleCtx := context.Background()
+	singleCtx := WithResolvedTargetPlatform(context.Background(), PlatformKimi)
 	selection, decision, err = svc.selectAccountWithScheduler(singleCtx, &groupID, responseID, "", model, nil, OpenAIUpstreamTransportAny, "", "", false, PlatformKimi, false, true)
 	require.NoError(t, err)
 	require.NotNil(t, selection)
@@ -1120,7 +1128,7 @@ func TestOpenAICompositePool_LegacySchedulerPoolPreviousResponseIDOwners(t *test
 	repo = &compositePoolTestRepo{accounts: newAccounts()}
 	svc, store = buildSvc(t, repo.accounts)
 	require.NoError(t, store.BindResponseAccount(poolCtx, groupID, responseID, 39001, time.Hour))
-	_, decision, err = svc.SelectAccountWithScheduler(context.Background(), &groupID, responseID, "", model, nil, OpenAIUpstreamTransportAny, false)
+	_, decision, err = svc.SelectAccountWithScheduler(WithResolvedTargetPlatform(context.Background(), PlatformOpenAI), &groupID, responseID, "", model, nil, OpenAIUpstreamTransportAny, false)
 	require.Error(t, err)
 	require.True(t, errors.Is(err, ErrNoAvailableAccounts))
 	require.False(t, decision.StickyPreviousHit, "非池 legacy 不进入 pin 层")

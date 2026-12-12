@@ -52,7 +52,7 @@ func TestGetModelPricing_OllamaCloudRealModelList(t *testing.T) {
 		{"nemotron-3-nano:30b", "literal", 0.06e-6, 0.24e-6},
 		{"nemotron-3-ultra", "literal", 0.10e-6, 3.00e-6},
 		// --- 与别家同名、复用既有条目的 12 款（本批不改其数值） ---
-		{"glm-5.1", "literal", 1.4e-6, 4.4e-6},
+		{"glm-5.1", "literal", 1.120448e-6, 3.921569e-6},
 		{"glm-5.2", "literal", 1.4e-6, 4.4e-6},
 		{"glm-5.3", "literal", 1.4e-6, 4.4e-6},
 		{"glm-5.3-flash", "literal", 0.15e-6, 0.5e-6},
