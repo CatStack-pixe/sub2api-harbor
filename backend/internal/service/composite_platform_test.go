@@ -346,6 +346,8 @@ func TestCompositeCatalogProvidersRetainCanonicalSchedulerModes(t *testing.T) {
 			require.NotContains(t, buckets, mixed)
 		}
 	}
+}
+
 // 组合路由准入：ollama_cloud 必须被视为具体请求平台，组合路由才能指向它
 // （迁移 239 已放宽 DB CHECK；代码侧缺这一条会出现「数据库允许、代码不放行」）。
 func TestCompositeConcretePlatformsIncludeOllamaCloud(t *testing.T) {

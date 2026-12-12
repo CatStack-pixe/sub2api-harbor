@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/domain"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
 	"github.com/gin-gonic/gin/binding"
@@ -586,9 +587,9 @@ func TestSyncPricingModels_UnsupportedPlatform(t *testing.T) {
 }
 
 func TestPlatformToLiteLLMProvider_GLMMatchesZAI(t *testing.T) {
-	provider, ok := platformLiteLLMProvider(service.PlatformGLM)
+	spec, ok := domain.LookupPlatform(service.PlatformGLM)
 	require.True(t, ok)
-	require.Equal(t, "zai", provider)
+	require.Equal(t, "zai", spec.LiteLLMProvider)
 }
 
 func TestSyncPricingModels_ValidPlatform_EmptyService(t *testing.T) {
