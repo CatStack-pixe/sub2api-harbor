@@ -156,8 +156,20 @@ func StartOpenAIResponsesSSEKeepalive(c *gin.Context, interval time.Duration) fu
 	if c == nil || c.Writer == nil || interval <= 0 {
 		return func() {}
 	}
-	if _, ok := c.Get(openAIResponsesSSEKeepaliveKey); ok {
-		return func() {}
+	if value, ok := c.Get(openAIResponsesSSEKeepaliveKey); ok {
+		previous, valid := value.(*openAIResponsesSSEKeepalive)
+		if !valid || previous == nil {
+			return func() {}
+		}
+		previous.mu.Lock()
+		stopped := previous.stopped
+		previous.mu.Unlock()
+		if !stopped {
+			return func() {}
+		}
+		if writer, ok := c.Writer.(*openAIResponsesKeepaliveWriter); ok && writer.k == previous {
+			c.Writer = writer.ResponseWriter
+		}
 	}
 	originalWriter := c.Writer
 	k := &openAIResponsesSSEKeepalive{

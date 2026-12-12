@@ -114,9 +114,9 @@ func TestOllamaCloudPlatform_EntersOpenAISchedulerCandidatePool(t *testing.T) {
 	require.Equal(t, int64(77021), selection.Account.ID, "ollama_cloud 分组必须命中 ollama_cloud 账号而不是 openai 账号")
 	require.Equal(t, openAIAccountScheduleLayerLoadBalance, decision.Layer)
 
-	// 反向控制：openai 分组的池里不得出现 ollama_cloud 账号（平台精确匹配）。
+	// Harbor 普通分组共享兼容账号；显式指定 OpenAI 时必须精确匹配。
 	openAISelection, _, err := svc.SelectAccountWithSchedulerForCapability(
-		ctx,
+		WithResolvedTargetPlatform(ctx, PlatformOpenAI),
 		&groupID,
 		"",
 		"",

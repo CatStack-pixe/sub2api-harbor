@@ -356,6 +356,9 @@ func openAISchedulingPlatformMatchesAccount(ctx context.Context, account *Accoun
 	if openAICompositePoolActive(ctx) {
 		return openAICompositePoolAllowsAccount(ctx, account)
 	}
+	if target, pinned := ResolvedTargetPlatformFromContext(ctx); pinned {
+		return account != nil && account.Platform == target
+	}
 	return account != nil && accountPlatformMatchesGroup(NormalizeOpenAICompatiblePlatform(platform), account.Platform)
 }
 
@@ -1652,8 +1655,10 @@ func (s *OpenAIGatewayService) listSchedulableAccountsSinglePlatform(ctx context
 	if compositePoolPlatformDenied(ctx, platform) {
 		return nil, nil
 	}
+	_, pinned := ResolvedTargetPlatformFromContext(ctx)
+	exactPlatform := pinned || openAICompositePoolActive(ctx)
 	if s.schedulerSnapshot != nil {
-		accounts, _, err := s.schedulerSnapshot.ListSchedulableAccounts(ctx, groupID, platform, false)
+		accounts, _, err := s.schedulerSnapshot.ListSchedulableAccounts(ctx, groupID, platform, exactPlatform)
 		if err != nil {
 			return accounts, err
 		}
@@ -1669,7 +1674,7 @@ func (s *OpenAIGatewayService) listSchedulableAccountsSinglePlatform(ctx context
 		accounts, err = s.accountRepo.ListSchedulableByPlatform(ctx, platform)
 	} else if groupID != nil {
 		platforms := accountPlatformsForGroupPlatform(platform)
-		if len(platforms) > 1 {
+		if !exactPlatform && len(platforms) > 1 {
 			accounts, err = s.accountRepo.ListSchedulableByGroupIDAndPlatforms(ctx, *groupID, platforms)
 		} else {
 			accounts, err = s.accountRepo.ListSchedulableByGroupIDAndPlatform(ctx, *groupID, platform)

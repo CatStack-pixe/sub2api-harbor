@@ -263,9 +263,9 @@ func TestDetectModelPlatform(t *testing.T) {
 			ok:       true,
 		},
 		{
-			name:     "ollama-cloud resale glm pins to zhipu (intentional: no ollama branch)",
+			name:     "ollama-cloud resale glm pins to Harbor GLM (no ollama branch)",
 			model:    "glm-5.3",
-			platform: PlatformZhipu,
+			platform: PlatformGLM,
 			ok:       true,
 		},
 		{
@@ -332,7 +332,7 @@ func TestCompositeConcretePlatformsIncludeCNProviders(t *testing.T) {
 
 func TestCompositeCatalogProvidersRetainCanonicalSchedulerModes(t *testing.T) {
 	buckets := schedulerCanonicalBuckets(99)
-	require.Len(t, buckets, 2*24+2)
+	require.Len(t, buckets, 2*len(domain.ConcretePlatformIDs())+2)
 	require.Equal(t, len(buckets), schedulerCanonicalBucketCount())
 	for _, platform := range domain.ConcretePlatformIDs() {
 		require.True(t, isConcreteRequestPlatform(platform), platform)
