@@ -360,8 +360,11 @@ func TestCompositePoolTextEndpointDelegationPredicates(t *testing.T) {
 	require.True(t, compositePoolAccountDelegatesResponsesToOpenAI(&service.Account{Platform: service.PlatformOpenAI}))
 	require.True(t, compositePoolAccountDelegatesResponsesToOpenAI(&service.Account{Platform: service.PlatformGrok}))
 	require.True(t, compositePoolAccountDelegatesResponsesToOpenAI(poolKimiResponsesAccount(2, 1, 0)))
-	// 有原生 Responses 端点的 adaptive 账号同样委派（入站同族零转换）。
-	require.True(t, compositePoolAccountDelegatesResponsesToOpenAI(poolAdaptiveKimiAccount(3, 1, 0)))
+	// 旧的 adaptive Kimi 账号仅在显式配置 Responses 端点后才委派。
+	adaptive := poolAdaptiveKimiAccount(3, 1, 0)
+	require.False(t, compositePoolAccountDelegatesResponsesToOpenAI(adaptive))
+	adaptive.Credentials["api_base_urls"].(map[string]any)[service.APIProtocolResponses] = "https://responses.example"
+	require.True(t, compositePoolAccountDelegatesResponsesToOpenAI(adaptive))
 
 	// anthropic 原生 / gemini / antigravity / 无原生 Responses 的 adaptive → 既有转换。
 	require.False(t, compositePoolAccountDelegatesResponsesToOpenAI(poolAnthropicAccount(4, 1, 0)))

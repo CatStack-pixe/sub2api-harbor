@@ -2132,8 +2132,10 @@ watch(senseNovaUsageRefreshKey, (nextKey, prevKey) => {
   refreshUsageAfterSnapshotChange()
 })
 
-watch(usageRefreshKey, (nextKey, prevKey) => {
+watch([usageRefreshKey, isGeminiThirdPartyApiKey], ([nextKey, relay], [prevKey, wasRelay]) => {
   if (!prevKey || nextKey === prevKey) return
+  // The eligibility watcher owns relay transitions, including forced batch refreshes.
+  if (props.account.platform === 'gemini' && relay !== wasRelay) return
   if (props.account.platform === 'openai' || props.account.platform === 'sensenova') return
   if (!shouldFetchUsage.value) return
   refreshUsageAfterSnapshotChange()

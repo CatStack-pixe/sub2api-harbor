@@ -119,7 +119,7 @@ type openAIResponsesSSEKeepalive struct {
 	// "Forward 期间是否已写响应"判定（failover 放弃换号的依据）必须扣除
 	// 这部分字节，见 OpenAICompactKeepaliveAdjustedWrittenSize。
 	accounting *openAICompactSSEKeepaliveAccounting
-	stop  chan struct{}
+	stop       chan struct{}
 }
 
 type openAICompactSSEKeepalive = openAIResponsesSSEKeepalive

@@ -172,12 +172,12 @@ var providerAdapters = map[string]providerAdapter{
 	MonitorProviderGrok:   providerGrokChatAdapter,
 	// 国产 3 家（配额模式引入）：均为 OpenAI 兼容 Chat Completions，
 	// 仅智谱路径前缀不同（/api/paas/v4/chat/completions）。
-	MonitorProviderKimi:      providerKimiChatAdapter,
-	MonitorProviderZhipu:     providerZhipuChatAdapter,
-	MonitorProviderDeepseek:  providerDeepseekChatAdapter,
-	MonitorProviderSenseNova: providerSenseNovaChatAdapter,
-	MonitorProviderMiniMax:   providerMiniMaxChatAdapter,
-	MonitorProviderTierflow:  providerOpenAIChatAdapter,
+	MonitorProviderKimi:        providerKimiChatAdapter,
+	MonitorProviderZhipu:       providerZhipuChatAdapter,
+	MonitorProviderDeepseek:    providerDeepseekChatAdapter,
+	MonitorProviderSenseNova:   providerSenseNovaChatAdapter,
+	MonitorProviderMiniMax:     providerMiniMaxChatAdapter,
+	MonitorProviderTierflow:    providerOpenAIChatAdapter,
 	MonitorProviderOllamaCloud: providerOllamaCloudChatAdapter,
 	MonitorProviderAnthropic: {
 		buildPath: func(string) string { return providerAnthropicPath },
@@ -471,12 +471,12 @@ var bodyMergeKeyDenyList = map[string]map[string]bool{
 	MonitorProviderAnthropic: {"model": true, "messages": true},
 	MonitorProviderGemini:    {"contents": true},
 	// 国产 3 家与 OpenAI Chat Completions 同构。
-	MonitorProviderKimi:      {"model": true, "messages": true, "stream": true},
-	MonitorProviderZhipu:     {"model": true, "messages": true, "stream": true},
-	MonitorProviderDeepseek:  {"model": true, "messages": true, "stream": true},
-	MonitorProviderSenseNova: {"model": true, "messages": true, "stream": true},
-	MonitorProviderMiniMax:   {"model": true, "messages": true, "stream": true},
-	MonitorProviderTierflow:  {"model": true, "messages": true, "stream": true},
+	MonitorProviderKimi:        {"model": true, "messages": true, "stream": true},
+	MonitorProviderZhipu:       {"model": true, "messages": true, "stream": true},
+	MonitorProviderDeepseek:    {"model": true, "messages": true, "stream": true},
+	MonitorProviderSenseNova:   {"model": true, "messages": true, "stream": true},
+	MonitorProviderMiniMax:     {"model": true, "messages": true, "stream": true},
+	MonitorProviderTierflow:    {"model": true, "messages": true, "stream": true},
 	MonitorProviderOllamaCloud: {"model": true, "messages": true, "stream": true},
 }
 

@@ -178,6 +178,7 @@ func TestProxyOpenAIWSHTTPBridgeTurnAPIKeyAdaptsClientToolsLegacy(t *testing.T) 
 	result, err := svc.proxyOpenAIWSHTTPBridgeTurn(
 		context.Background(), c, account, "test-token", payload, len(payload),
 		"gpt-5", "", "", "", "", 2,
+		nil,
 		func(message []byte) error {
 			events = append(events, append([]byte(nil), message...))
 			return nil
@@ -248,6 +249,7 @@ func TestProxyOpenAIWSHTTPBridgeTurnAPIKeyRestoresClientToolsInResponseDoneLegac
 	result, err := svc.proxyOpenAIWSHTTPBridgeTurn(
 		context.Background(), c, account, "test-token", payload, len(payload),
 		"gpt-5", "", "", "", "", 1,
+		nil,
 		func(message []byte) error {
 			events = append(events, append([]byte(nil), message...))
 			return nil
@@ -312,6 +314,7 @@ func TestProxyOpenAIWSHTTPBridgeTurnGrokPromotesDiscoveryAndRestoresNamespaceSSE
 	result, err := svc.proxyOpenAIWSHTTPBridgeTurn(
 		context.Background(), c, account, "access-token", payload, len(payload),
 		"grok-4.5", "", "", "", "", 1,
+		nil,
 		func(message []byte) error {
 			events = append(events, append([]byte(nil), message...))
 			return nil
@@ -361,7 +364,7 @@ func TestProxyOpenAIWSHTTPBridgeTurnGrokInheritsToolSearchAndPromotesFollowupDis
 	first := []byte(`{"type":"response.create","model":"grok-4.5","stream":true,"tools":[{"type":"tool_search"}],"input":"discover tools"}`)
 	_, err := svc.proxyOpenAIWSHTTPBridgeTurn(
 		context.Background(), c, account, "access-token", first, len(first),
-		"grok-4.5", "", "", "", "grok-ws-cache", 1, func([]byte) error { return nil },
+		"grok-4.5", "", "", "", "grok-ws-cache", 1, nil, func([]byte) error { return nil },
 	)
 	require.NoError(t, err)
 
@@ -375,6 +378,7 @@ func TestProxyOpenAIWSHTTPBridgeTurnGrokInheritsToolSearchAndPromotesFollowupDis
 	_, err = svc.proxyOpenAIWSHTTPBridgeTurn(
 		context.Background(), c, account, "access-token", second, len(second),
 		"grok-4.5", "", "", "", "grok-ws-cache", 2,
+		nil,
 		func(message []byte) error {
 			events = append(events, append([]byte(nil), message...))
 			return nil
@@ -2107,6 +2111,7 @@ func TestProxyOpenAIWSHTTPBridgeTurnForGrokForcedCustomUsesRequiredSingleFunctio
 	result, err := svc.proxyOpenAIWSHTTPBridgeTurn(
 		context.Background(), c, account, "access-token", payload, len(payload),
 		"grok", "", "", "", "isolated-forced-custom-cache-id", 1,
+		nil,
 		func(message []byte) error {
 			events = append(events, append([]byte(nil), message...))
 			return nil
@@ -2166,6 +2171,7 @@ func TestProxyOpenAIWSHTTPBridgeTurnForGrokRestoresCodexClientToolRoundTrip(t *t
 			result, err := svc.proxyOpenAIWSHTTPBridgeTurn(
 				context.Background(), c, account, "xai-protocol-key", payload, len(payload),
 				"grok", "", "", "", "", 1,
+				nil,
 				func(message []byte) error {
 					events = append(events, append([]byte(nil), message...))
 					return nil

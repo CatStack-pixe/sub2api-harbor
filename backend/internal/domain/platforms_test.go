@@ -49,7 +49,7 @@ func TestPlatformListMatchesLegacyLists(t *testing.T) {
 		return spec.Gateway == PlatformGatewayOpenAI
 	}))
 	require.Equal(t, legacyCNProviders, PlatformIDsWhere(func(spec PlatformSpec) bool { return spec.CNProvider }))
-	require.Len(t, ConcretePlatformIDs(), 24)
+	require.Len(t, ConcretePlatformIDs(), 25)
 	for _, platform := range legacyDisplayOrder {
 		spec, ok := LookupPlatform(platform)
 		require.True(t, ok, platform)

@@ -259,7 +259,7 @@ func (r groupAwareStubOpenAIAccountRepo) ListSchedulableByGroupIDAndPlatforms(ct
 	}
 	var result []Account
 	for _, acc := range r.accounts {
-		if _, ok := allowed[acc.Platform]; ok && openAIStickyAccountMatchesGroup(&acc, &groupID) {
+		if _, ok := allowed[acc.Platform]; ok && acc.matchesSchedulingGroup(&groupID) {
 			result = append(result, acc)
 		}
 	}

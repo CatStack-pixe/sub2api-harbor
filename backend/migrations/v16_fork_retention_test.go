@@ -68,6 +68,7 @@ func TestV16UpgradeOrdersBoth242MigrationsByFullFilename(t *testing.T) {
 		"242_drop_platform_check_constraints.sql",
 		"242_group_i18n.sql",
 		"243_gemini_cached_contents.sql",
+		"243_ollama_cloud_channel_monitor_provider.sql",
 		"244_gemini_cached_contents_channel_usage.sql",
 		"245_gemini_cached_contents_mutation_lease.sql",
 	}, tail, "242 is not a unique version: the runner records and orders complete filenames")

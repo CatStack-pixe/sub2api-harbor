@@ -93,7 +93,7 @@ func (r schedulerTestOpenAIAccountRepo) GetByID(ctx context.Context, id int64) (
 func (r schedulerTestOpenAIAccountRepo) ListSchedulableByGroupID(_ context.Context, groupID int64) ([]Account, error) {
 	var result []Account
 	for _, acc := range r.accounts {
-		if openAIStickyAccountMatchesGroup(&acc, &groupID) {
+		if acc.matchesSchedulingGroup(&groupID) {
 			result = append(result, acc)
 		}
 	}
@@ -184,7 +184,7 @@ func (r schedulerGroupAwareOpenAIAccountRepo) ListSchedulableByGroupIDAndPlatfor
 	}
 	var result []Account
 	for _, acc := range r.accounts {
-		if _, ok := allowed[acc.Platform]; ok && openAIStickyAccountMatchesGroup(&acc, &groupID) {
+		if _, ok := allowed[acc.Platform]; ok && acc.matchesSchedulingGroup(&groupID) {
 			result = append(result, acc)
 		}
 	}
