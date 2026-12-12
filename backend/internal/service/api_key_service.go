@@ -4,8 +4,10 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"html"
+	"log/slog"
 	"math"
 	"sort"
 	"strconv"
@@ -25,17 +27,23 @@ import (
 )
 
 var (
-	ErrAPIKeyNotFound            = infraerrors.NotFound("API_KEY_NOT_FOUND", "api key not found")
-	ErrGroupNotAllowed           = infraerrors.Forbidden("GROUP_NOT_ALLOWED", "user is not allowed to bind this group")
-	ErrAPIKeyExists              = infraerrors.Conflict("API_KEY_EXISTS", "api key already exists")
-	ErrAPIKeyTooShort            = infraerrors.BadRequest("API_KEY_TOO_SHORT", "api key must be at least 16 characters")
-	ErrAPIKeyInvalidChars        = infraerrors.BadRequest("API_KEY_INVALID_CHARS", "api key can only contain letters, numbers, underscores, and hyphens")
-	ErrAPIKeyRateLimited         = infraerrors.TooManyRequests("API_KEY_RATE_LIMITED", "too many failed attempts, please try again later")
-	ErrAPIKeyCreateLimited       = infraerrors.TooManyRequests("API_KEY_CREATE_RATE_LIMITED", "too many api keys created recently, please try again later")
-	ErrAPIKeyCountExceeded       = infraerrors.Forbidden("API_KEY_COUNT_EXCEEDED", "api key count limit reached, please delete unused keys first")
-	ErrAPIKeyAuthOverloaded      = infraerrors.ServiceUnavailable("API_KEY_AUTH_OVERLOADED", "api key authentication is temporarily overloaded")
-	ErrInvalidIPPattern          = infraerrors.BadRequest("INVALID_IP_PATTERN", "invalid IP or CIDR pattern")
-	ErrAPIKeyInvalidModelPattern = infraerrors.BadRequest("API_KEY_INVALID_MODEL_PATTERN", "api key model whitelist contains an invalid pattern")
+	ErrAPIKeyNotFound  = infraerrors.NotFound("API_KEY_NOT_FOUND", "api key not found")
+	ErrGroupNotAllowed = infraerrors.Forbidden("GROUP_NOT_ALLOWED", "user is not allowed to bind this group")
+	// ErrAPIKeyExists is internal only: it may describe a unique-constraint race
+	// or an existing key owned by another user. It must never reach API clients,
+	// otherwise key creation becomes an API key existence oracle.
+	ErrAPIKeyExists = infraerrors.Conflict("API_KEY_EXISTS", "api key already exists")
+	// ErrAPIKeyUnavailable is the single client-facing rejection for custom keys.
+	// It intentionally does not distinguish a malformed key from a collision with
+	// an existing key, so callers cannot probe which keys exist.
+	ErrAPIKeyUnavailable    = infraerrors.BadRequest("API_KEY_UNAVAILABLE", "unable to use this key, please choose another")
+	ErrAPIKeyTooShort       = infraerrors.BadRequest("API_KEY_TOO_SHORT", "api key must be at least 16 characters")
+	ErrAPIKeyInvalidChars   = infraerrors.BadRequest("API_KEY_INVALID_CHARS", "api key can only contain letters, numbers, underscores, and hyphens")
+	ErrAPIKeyRateLimited    = infraerrors.TooManyRequests("API_KEY_RATE_LIMITED", "too many failed attempts, please try again later")
+	ErrAPIKeyCreateLimited  = infraerrors.TooManyRequests("API_KEY_CREATE_RATE_LIMITED", "too many api keys created recently, please try again later")
+	ErrAPIKeyCountExceeded  = infraerrors.Forbidden("API_KEY_COUNT_EXCEEDED", "api key count limit reached, please delete unused keys first")
+	ErrAPIKeyAuthOverloaded = infraerrors.ServiceUnavailable("API_KEY_AUTH_OVERLOADED", "api key authentication is temporarily overloaded")
+	ErrInvalidIPPattern     = infraerrors.BadRequest("INVALID_IP_PATTERN", "invalid IP or CIDR pattern")
 	// ErrAPIKeyExpired        = infraerrors.Forbidden("API_KEY_EXPIRED", "api key has expired")
 	ErrAPIKeyExpired = infraerrors.Forbidden("API_KEY_EXPIRED", "api key 已过期")
 	// ErrAPIKeyQuotaExhausted = infraerrors.TooManyRequests("API_KEY_QUOTA_EXHAUSTED", "api key quota exhausted")
@@ -48,15 +56,13 @@ var (
 )
 
 const (
-	MaxAPIKeyCredentialBytes       = 128
-	maxAPIKeyModelWhitelistEntries = 256
-	maxAPIKeyModelPatternBytes     = 256
-	defaultAuthLookupConcurrency   = 64
-	defaultNegativeAuthCacheSize   = 16384
-	apiKeyMaxErrorsPerHour         = 20
-	apiKeyCreateCountWindow        = time.Hour
-	apiKeyLastUsedMinTouch         = 30 * time.Second
-	apiKeySortCurrentConcurrency   = "current_concurrency"
+	MaxAPIKeyCredentialBytes     = 128
+	defaultAuthLookupConcurrency = 64
+	defaultNegativeAuthCacheSize = 16384
+	apiKeyMaxErrorsPerHour       = 20
+	apiKeyCreateCountWindow      = time.Hour
+	apiKeyLastUsedMinTouch       = 30 * time.Second
+	apiKeySortCurrentConcurrency = "current_concurrency"
 	// DB 写失败后的短退避，避免请求路径持续同步重试造成写风暴与高延迟。
 	apiKeyLastUsedFailBackoff = 5 * time.Second
 )
@@ -82,8 +88,6 @@ type APIKeyUpdateFields struct {
 	RateLimitUsage bool
 	// IPRules 覆盖 ip_whitelist 与 ip_blacklist。
 	IPRules bool
-	// ModelWhitelist 覆盖 API Key 可请求的模型列表。
-	ModelWhitelist bool
 }
 
 // IsEmpty 报告该次 Update 是否不写任何列。
@@ -577,17 +581,21 @@ func (s *APIKeyService) Create(ctx context.Context, userID int64, req CreateAPIK
 	}
 
 	var key string
+	isCustomKey := req.CustomKey != nil && *req.CustomKey != ""
 
 	// 判断是否使用自定义Key
-	if req.CustomKey != nil && *req.CustomKey != "" {
+	if isCustomKey {
 		// 检查限流（仅对自定义key进行限流）
 		if err := s.checkAPIKeyRateLimit(ctx, userID); err != nil {
 			return nil, err
 		}
 
-		// 验证自定义Key格式
+		// 验证自定义Key格式。具体的失败原因只写入服务端日志：
+		// 客户端错误必须与"Key 已被占用"完全一致，否则创建接口会变成
+		// API Key 存在性探测器。
 		if err := s.ValidateCustomKey(*req.CustomKey); err != nil {
-			return nil, err
+			slog.Info("custom_api_key_rejected", "user_id", userID, "reason", "invalid_format", "detail", err)
+			return nil, ErrAPIKeyUnavailable
 		}
 
 		// 检查Key是否已存在
@@ -596,9 +604,10 @@ func (s *APIKeyService) Create(ctx context.Context, userID int64, req CreateAPIK
 			return nil, fmt.Errorf("check key exists: %w", err)
 		}
 		if exists {
-			// Key已存在，增加错误计数
+			// Key已存在，增加错误计数；响应与格式错误保持一致，不暴露存在性。
 			s.incrementAPIKeyErrorCount(ctx, userID)
-			return nil, ErrAPIKeyExists
+			slog.Warn("custom_api_key_rejected", "user_id", userID, "reason", "already_exists")
+			return nil, ErrAPIKeyUnavailable
 		}
 
 		key = *req.CustomKey
@@ -639,6 +648,13 @@ func (s *APIKeyService) Create(ctx context.Context, userID int64, req CreateAPIK
 	}
 
 	if err := s.apiKeyRepo.Create(ctx, apiKey); err != nil {
+		// 并发创建可能在校验之后抢到同一个 Key（唯一约束冲突），
+		// 对外仍返回同一个通用错误，避免泄露存在性。
+		if isCustomKey && errors.Is(err, ErrAPIKeyExists) {
+			s.incrementAPIKeyErrorCount(ctx, userID)
+			slog.Warn("custom_api_key_rejected", "user_id", userID, "reason", "already_exists")
+			return nil, ErrAPIKeyUnavailable
+		}
 		return nil, fmt.Errorf("create api key: %w", err)
 	}
 
@@ -887,6 +903,13 @@ func (s *APIKeyService) Update(ctx context.Context, id int64, userID int64, req 
 	// 下面若干分支会顺带把 Status 改回 active（配额扩容、清除过期等），
 	// 所以用原始值比对来决定是否写 status，而不是只看 req.Status。
 
+	// fields 只登记本次请求真正要改的列。quota_used 与 usage_5h/1d/7d 由计费热路径
+	// 原子递增，除非用户显式点了"重置"，否则这里不用快照把它们写回去。
+	var fields APIKeyUpdateFields
+	// 下面若干分支会顺带把 Status 改回 active（配额扩容、清除过期等），
+	// 所以用原始值比对来决定是否写 status，而不是只看 req.Status。
+	originalStatus := apiKey.Status
+
 	// 更新字段
 	if req.Name != nil {
 		apiKey.Name = html.EscapeString(*req.Name)
@@ -959,10 +982,6 @@ func (s *APIKeyService) Update(ctx context.Context, id int64, userID int64, req 
 	if req.IPBlacklist != nil {
 		apiKey.IPBlacklist = *req.IPBlacklist
 		fields.IPRules = true
-	}
-	if req.ModelWhitelist != nil {
-		apiKey.ModelWhitelist = normalizedModelWhitelist
-		fields.ModelWhitelist = true
 	}
 
 	// Update rate limit configuration
@@ -1179,22 +1198,6 @@ func (s *APIKeyService) SearchAPIKeys(ctx context.Context, userID int64, keyword
 		return nil, fmt.Errorf("search api keys: %w", err)
 	}
 	return keys, nil
-}
-
-// GetUserAllowedGroupIDSet 返回 user_allowed_groups 授权给该用户的专属分组 ID 集合。
-//
-// 与 GetAvailableGroups 的区别：这里是「橱窗」语义（模型广场用），不检查订阅有效性，
-// 也不关心分组是否活跃——仅回答"哪些专属分组对该用户可见"。返回值恒非 nil。
-func (s *APIKeyService) GetUserAllowedGroupIDSet(ctx context.Context, userID int64) (map[int64]struct{}, error) {
-	user, err := s.userRepo.GetByID(ctx, userID)
-	if err != nil {
-		return nil, fmt.Errorf("get user: %w", err)
-	}
-	allowed := make(map[int64]struct{}, len(user.AllowedGroups))
-	for _, id := range user.AllowedGroups {
-		allowed[id] = struct{}{}
-	}
-	return allowed, nil
 }
 
 // GetUserGroupVisibility 返回 user_allowed_groups 授权及有效订阅的分组 ID 集合，

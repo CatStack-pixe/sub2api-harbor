@@ -4,7 +4,6 @@ import { defineComponent } from 'vue'
 
 import AccountsView from '../AccountsView.vue'
 import AccountActionMenu from '@/components/admin/account/AccountActionMenu.vue'
-import AccountTableFilters from '@/components/admin/account/AccountTableFilters.vue'
 
 const {
   listAccounts,
@@ -53,7 +52,7 @@ vi.mock('@/api/admin', () => ({
       previewUpstreamGroup,
       update: updateAccount
     },
-    proxies: { getAll: getAllProxies },
+    proxies: { getAllWithCount: getAllProxies },
     groups: { getAll: getAllGroups }
   }
 }))
@@ -91,12 +90,11 @@ const AccountGroupsCellStub = defineComponent({
 })
 
 const EditAccountModalStub = defineComponent({
-  props: { show: Boolean, account: { type: Object, default: null } },
+  props: { show: Boolean, account: { type: Object, default: null }, proxies: Array },
   template: '<div data-test="edit-account">{{ show ? account?.name : "" }}</div>'
 })
 
 const AccountTestModalStub = defineComponent({
-  name: 'AccountTestModal',
   props: { show: Boolean, account: { type: Object, default: null } },
   template: '<div data-test="test-account">{{ show ? account?.name : "" }}</div>'
 })
@@ -114,7 +112,7 @@ function mountView(stubActionMenu = true, realUsageCell = false) {
         AppLayout: { template: '<div><slot /></div>' },
         TablePageLayout: { template: '<div><slot name="filters" /><slot name="table" /><slot name="pagination" /></div>' },
         DataTable: DataTableStub,
-        AccountTableActions: { template: `<div><button data-test="manual-refresh" @click="$emit('refresh')">refresh</button><slot name="after" /></div>` },
+        AccountTableActions: { template: `<div><button data-test="manual-refresh" @click="$emit('refresh')">refresh</button><button data-test="open-create" @click="$emit('create')">create</button><slot name="after" /></div>` },
         AccountTableFilters: true,
         AccountBulkActionsBar: true,
         Pagination: true,
@@ -123,8 +121,6 @@ function mountView(stubActionMenu = true, realUsageCell = false) {
         ImportDataModal: true,
         ReAuthAccountModal: true,
         AccountTestModal: AccountTestModalStub,
-        AccountUpstreamTraceModal: true,
-        CreateUpstreamTraceAccountModal: true,
         AccountStatsModal: AccountStatsModalStub,
         ScheduledTestsPanel: true,
         SyncFromCrsModal: true,
@@ -190,6 +186,105 @@ describe('admin AccountsView lite account list', () => {
   afterEach(() => {
     vi.useRealTimers()
     vi.restoreAllMocks()
+  })
+
+  it('loads proxies with account counts and passes them to create and edit modals', async () => {
+    const proxies = [
+      { id: 1, name: 'Unused proxy', account_count: 0 },
+      { id: 2, name: 'Shared proxy', account_count: 7 }
+    ]
+    getAllProxies.mockResolvedValue(proxies)
+    const wrapper = mountView()
+    await flushPromises()
+
+    expect(getAllProxies).toHaveBeenCalledTimes(1)
+    expect(wrapper.findComponent({ name: 'CreateAccountModal' }).props('proxies')).toEqual(proxies)
+    expect(wrapper.findComponent(EditAccountModalStub).props('proxies')).toEqual(proxies)
+    wrapper.unmount()
+  })
+
+  it('reloads proxy account counts each time the create dialog opens and keeps them on failure', async () => {
+    const initial = [{ id: 2, name: 'Shared proxy', account_count: 7 }]
+    const refreshed = [{ id: 2, name: 'Shared proxy', account_count: 8 }]
+    getAllProxies.mockResolvedValueOnce(initial).mockResolvedValueOnce(refreshed).mockRejectedValueOnce(new Error('offline'))
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const wrapper = mountView()
+    await flushPromises()
+    const createModal = () => wrapper.findComponent({ name: 'CreateAccountModal' })
+    expect(createModal().props('proxies')).toEqual(initial)
+
+    await wrapper.get('[data-test="open-create"]').trigger('click')
+    await flushPromises()
+    expect(getAllProxies).toHaveBeenCalledTimes(2)
+    expect(createModal().props('proxies')).toEqual(refreshed)
+
+    createModal().vm.$emit('close')
+    await flushPromises()
+    expect(getAllProxies).toHaveBeenCalledTimes(2)
+
+    await wrapper.get('[data-test="open-create"]').trigger('click')
+    await flushPromises()
+    expect(getAllProxies).toHaveBeenCalledTimes(3)
+    expect(createModal().props('proxies')).toEqual(refreshed)
+    wrapper.unmount()
+  })
+
+  it('applies an older proxy response when a newer refresh fails, but never lets it overwrite a newer one', async () => {
+    type ProxyList = Array<{ id: number; name: string; account_count: number }>
+    const deferred = () => {
+      let resolve!: (value: ProxyList) => void
+      let reject!: (reason: Error) => void
+      const promise = new Promise<ProxyList>((res, rej) => { resolve = res; reject = rej })
+      return { promise, resolve, reject }
+    }
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const createModal = (wrapper: ReturnType<typeof mountView>) => wrapper.findComponent({ name: 'CreateAccountModal' })
+
+    // Mount request is slow; the dialog-open request fails first.
+    const mountLoad = deferred()
+    const openLoad = deferred()
+    getAllProxies.mockReturnValueOnce(mountLoad.promise).mockReturnValueOnce(openLoad.promise)
+    let wrapper = mountView()
+    await flushPromises()
+    await wrapper.get('[data-test="open-create"]').trigger('click')
+    openLoad.reject(new Error('offline'))
+    await flushPromises()
+    mountLoad.resolve([{ id: 1, name: 'Shared proxy', account_count: 3 }])
+    await flushPromises()
+    expect(createModal(wrapper).props('proxies')).toEqual([{ id: 1, name: 'Shared proxy', account_count: 3 }])
+    wrapper.unmount()
+
+    // Mount request is slow; the dialog-open request succeeds first with newer counts.
+    const slowMount = deferred()
+    const fastOpen = deferred()
+    getAllProxies.mockReset().mockReturnValueOnce(slowMount.promise).mockReturnValueOnce(fastOpen.promise)
+    wrapper = mountView()
+    await flushPromises()
+    await wrapper.get('[data-test="open-create"]').trigger('click')
+    fastOpen.resolve([{ id: 1, name: 'Shared proxy', account_count: 4 }])
+    await flushPromises()
+    slowMount.resolve([{ id: 1, name: 'Shared proxy', account_count: 3 }])
+    await flushPromises()
+    expect(createModal(wrapper).props('proxies')).toEqual([{ id: 1, name: 'Shared proxy', account_count: 4 }])
+    wrapper.unmount()
+  })
+
+  it('refreshes proxy account counts after accounts are created while the dialog stays open', async () => {
+    const before = [{ id: 2, name: 'Shared proxy', account_count: 7 }]
+    const after = [{ id: 2, name: 'Shared proxy', account_count: 9 }]
+    getAllProxies.mockResolvedValueOnce(before).mockResolvedValueOnce(before).mockResolvedValueOnce(after)
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.get('[data-test="open-create"]').trigger('click')
+    await flushPromises()
+    const createModal = wrapper.findComponent({ name: 'CreateAccountModal' })
+    expect(createModal.props('proxies')).toEqual(before)
+
+    createModal.vm.$emit('created')
+    await flushPromises()
+    expect(getAllProxies).toHaveBeenCalledTimes(3)
+    expect(createModal.props('proxies')).toEqual(after)
+    wrapper.unmount()
   })
 
   it('syncs the selected row without clearing notes missing from the upstream', async () => {
@@ -258,106 +353,6 @@ describe('admin AccountsView lite account list', () => {
       1,
       20,
       expect.objectContaining({ lite: '1' }),
-      expect.objectContaining({ signal: expect.any(AbortSignal) })
-    )
-    wrapper.unmount()
-  })
-
-  it('restores Harbor platform and status filters on the initial request', async () => {
-    localStorage.setItem('account-filter-values', JSON.stringify({
-      platform: 'tierflow', status: 'rate_limited', type: 'apikey', search: 'private query'
-    }))
-    const wrapper = mountView()
-    await flushPromises()
-
-    expect(listAccounts).toHaveBeenCalledWith(
-      1,
-      20,
-      expect.objectContaining({
-        platform: 'tierflow', status: 'rate_limited', type: '', search: '', lite: '1'
-      }),
-      expect.objectContaining({ signal: expect.any(AbortSignal) })
-    )
-    expect(wrapper.getComponent(AccountTableFilters).props('filters')).toMatchObject({
-      platform: 'tierflow', status: 'rate_limited'
-    })
-    wrapper.unmount()
-  })
-
-  it.each([
-    ['malformed JSON', '{', '', ''],
-    ['null', 'null', '', ''],
-    ['an array', '[]', '', ''],
-    ['unknown values', JSON.stringify({ platform: 'unknown', status: 'unknown' }), '', ''],
-    ['an invalid status', JSON.stringify({ platform: 'tierflow', status: 7 }), 'tierflow', ''],
-    ['an invalid platform', JSON.stringify({ platform: 7, status: 'unschedulable' }), '', 'unschedulable']
-  ])('handles %s in stored account filters', async (_label, stored, platform, status) => {
-    localStorage.setItem('account-filter-values', stored)
-    const wrapper = mountView()
-    await flushPromises()
-
-    expect(wrapper.getComponent(AccountTableFilters).props('filters')).toMatchObject({
-      platform, status
-    })
-    wrapper.unmount()
-  })
-
-  it('persists only platform and status changes and restores them after remounting', async () => {
-    vi.useFakeTimers()
-    const wrapper = mountView()
-    await flushPromises()
-    const filters = wrapper.getComponent(AccountTableFilters)
-    filters.vm.$emit('update:filters', {
-      platform: 'tierflow', status: 'inactive', type: 'apikey', search: 'private query'
-    })
-    filters.vm.$emit('change')
-    await vi.advanceTimersByTimeAsync(350)
-    await flushPromises()
-
-    expect(JSON.parse(localStorage.getItem('account-filter-values')!)).toEqual({
-      platform: 'tierflow', status: 'inactive'
-    })
-    expect(listAccounts).toHaveBeenLastCalledWith(
-      1,
-      20,
-      expect.objectContaining({ platform: 'tierflow', status: 'inactive', search: 'private query' }),
-      expect.objectContaining({ signal: expect.any(AbortSignal) })
-    )
-    wrapper.unmount()
-
-    const restored = mountView()
-    await flushPromises()
-    expect(restored.getComponent(AccountTableFilters).props('filters')).toMatchObject({
-      platform: 'tierflow', status: 'inactive', type: '', search: ''
-    })
-    restored.unmount()
-  })
-
-  it('keeps filters usable when browser storage rejects filter reads and writes', async () => {
-    vi.useFakeTimers()
-    const getItem = Storage.prototype.getItem
-    const setItem = Storage.prototype.setItem
-    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(function (key) {
-      if (key === 'account-filter-values') throw new Error('Storage unavailable')
-      return getItem.call(this, key)
-    })
-    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (key, value) {
-      if (key === 'account-filter-values') throw new Error('Storage unavailable')
-      return setItem.call(this, key, value)
-    })
-    const wrapper = mountView()
-    await flushPromises()
-    const filters = wrapper.getComponent(AccountTableFilters)
-    expect(filters.props('filters')).toMatchObject({ platform: '', status: '' })
-    filters.vm.$emit('update:filters', { platform: 'tierflow', status: 'error' })
-    filters.vm.$emit('change')
-    await vi.advanceTimersByTimeAsync(350)
-    await flushPromises()
-
-    expect(listAccounts).toHaveBeenLastCalledWith(
-      1,
-      20,
-      expect.objectContaining({ platform: 'tierflow', status: 'error' }),
       expect.objectContaining({ signal: expect.any(AbortSignal) })
     )
     wrapper.unmount()
@@ -461,41 +456,6 @@ describe('admin AccountsView lite account list', () => {
     await flushPromises()
     expect(getById).toHaveBeenCalledTimes(3)
     expect(wrapper.get('[data-test="stats-account"]').text()).toBe('compact row')
-    wrapper.unmount()
-  })
-
-  it.each([
-    ['admin.accounts.testConnection', 'AccountTestModal'],
-    ['上游 Trace / 计费复现', 'AccountUpstreamTraceModal']
-  ])('opens %s from the real Harbor menu with full account details', async (label, modalName) => {
-    const wrapper = mountView(false)
-    await flushPromises()
-    const trigger = wrapper.findAll('button').find(button => button.text() === 'common.more')!
-    await trigger.trigger('click')
-    const menu = new DOMWrapper(document.body.querySelector('.action-menu-content')!)
-    const action = menu.findAll('button').find(button => button.text() === label)!
-    expect(action).toBeDefined()
-    await action.trigger('click')
-    await flushPromises()
-
-    expect(getById).toHaveBeenCalledWith(42)
-    expect(wrapper.getComponent({ name: modalName }).props()).toMatchObject({
-      show: true, account: fullAccount
-    })
-    expect(wrapper.getComponent(AccountActionMenu).props('show')).toBe(false)
-    wrapper.unmount()
-  })
-
-  it('retains the Harbor trace account creation action beside inline filters', async () => {
-    const wrapper = mountView()
-    await flushPromises()
-    const create = wrapper.findAll('button').find(button => button.text() === '创建测试账户')!
-    await create.trigger('click')
-    const modal = wrapper.getComponent({ name: 'CreateUpstreamTraceAccountModal' })
-    expect(modal.props('show')).toBe(true)
-    modal.vm.$emit('close')
-    await flushPromises()
-    expect(modal.props('show')).toBe(false)
     wrapper.unmount()
   })
 

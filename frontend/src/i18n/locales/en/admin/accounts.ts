@@ -110,41 +110,15 @@ export default {
         gemini: 'Gemini',
         antigravity: 'Antigravity',
         grok: 'Grok',
-        agnes: 'Agnes',
         kimi: 'Kimi',
         zhipu: 'Zhipu GLM',
         deepseek: 'DeepSeek',
-        nvidia: 'NVIDIA',
-        tokenrhythm: 'TokenRhythm',
-        tierflow: 'Tierflow',
-        senseaudio: 'SenseAudio',
-        chatanywhere: 'ChatAnywhere',
-        glm: 'GLM',
-        modelscope: 'ModelScope',
-        dashscope: 'DashScope',
         minimax: 'MiniMax',
-        volcengine: 'Volcengine Ark',
-        sensenova: 'SenseNova',
         opencode_go: 'OpenCode',
         typesafe: 'TypeSafe / Jev',
+        ollama_cloud: 'Ollama Cloud',
       },
       cnProviders: {
-        zhipuTeam: {
-          title: 'Zhipu team Coding Plan',
-          organization: 'Organization ID',
-          organizationPlaceholder: 'Organization ID from the team console',
-          project: 'Project ID',
-          projectPlaceholder: 'Project ID from the team console',
-          hint: 'Optional. Both identifiers enable the team quota query; leave empty for a personal plan.',
-          help: {
-            title: 'Find your team identifiers',
-            step1: 'Open the Zhipu team Coding Plan console.',
-            step2: 'Select your organization and project.',
-            step3: 'Inspect the quota request in browser developer tools.',
-            step4: 'Copy its organization and project identifiers into these fields.',
-            example: 'organization_id: ORGANIZATION_ID; project_id: PROJECT_ID'
-          }
-        },
         accountMode: {
           title: 'Account Type',
           payg: 'Pay-as-you-go',
@@ -165,16 +139,32 @@ export default {
           responses: 'Responses',
           responsesDesc: 'Provider’s native Responses endpoint — ideal for Codex.',
         },
+        zhipuTeam: {
+          title: 'Team Plan Organization / Project ID',
+          organization: 'Organization ID (team plan, optional)',
+          organizationPlaceholder: 'Organization ID of the team Coding Plan',
+          project: 'Project ID (team plan, optional)',
+          projectPlaceholder: 'Project ID of the team Coding Plan',
+          hint: 'Only required for the team GLM Coding Plan; when set, usage queries go through the team endpoint. Leave empty for personal plans. Click the question mark for how to obtain the IDs.',
+          help: {
+            title: 'How to get the Organization / Project ID',
+            step1: 'Sign in to the Zhipu open platform (bigmodel.cn) with your team account and open "Coding Plan → Team → My Plan".',
+            step2: 'Press F12 to open browser DevTools, switch to the Network tab, then reload the page.',
+            step3: 'Type /api/biz/v1/organization into the Network filter box and click the matched request (e.g. api_keys).',
+            step4: 'In the request URL, the org-… segment is the Organization ID and the proj_… segment is the Project ID (also visible as the bigmodel-organization / bigmodel-project request headers). Fill them into the fields above.',
+            example: 'Example: …/organization/org-0610bE2D…/projects/proj_0798F20…/api_keys → org-0610bE2D… goes into "Organization ID", proj_0798F20… into "Project ID"',
+          },
+        },
+        schedulingThresholdCreateHint: 'Optional: override the platform auto-pause threshold for this account (upstream usage-window percent). Leave unchecked to follow the system setting.',
         balance: 'Balance --',
-        window5h: '5-hour window',
-        windowWeekly: 'Weekly window',
+        window5h: '5h',
+        windowWeekly: '7d',
         windowMonthly: '30d',
         probe: 'Query',
         probeTooltip: 'Query the provider quota endpoint for 5-hour / weekly rolling window usage',
         balanceProbeTooltip: 'Query the provider balance endpoint for the account balance',
         balanceLow: 'Insufficient balance',
         noBalanceEndpoint: 'This platform has no balance query endpoint',
-        resetSoon: 'reset soon',
       },
       opencodeGo: {
         accountMode: {
@@ -300,6 +290,16 @@ export default {
       usageWindowsHint: '"5h / 7d" are rolling usage windows for upstream accounts. SenseNova is shown in points: 60,000 points per rolling 5 hours and 600,000 points per rolling 7 days; models consume different point amounts based on actual usage. This is local successful-usage observation, while local balance deduction keeps the existing billing logic; authoritative balance, usage, and deduction records remain on the SenseNova account page.',
       ollamaCloud: {
         title: 'Ollama Cloud usage',
+        accountMode: {
+          title: 'Account mode',
+          legacy: 'Legacy (rolling window)',
+          legacyDesc: 'Metered and monitored via the official 5h / 7d rolling windows',
+          credits: 'Credits (monthly pool)',
+          creditsDesc: 'Metered and monitored via a monthly USD credit pool',
+          monthlyCreditUsd: 'Monthly credit (USD)',
+          monthlyCreditUsdPlaceholder: 'e.g. 60',
+          monthlyCreditUsdInvalid: 'Monthly credit must be a positive number'
+        },
         sessionSecurityHint: 'The browser session is encrypted at rest and sent only to the fixed official settings URL.',
         configured: 'Configured',
         notConfigured: 'Not configured',
@@ -319,6 +319,7 @@ export default {
         sevenDay: '7 day',
         sevenDayShort: '7d',
         balance: 'Balance',
+        monthlyPoolShort: 'Pool',
         models: 'Models',
         status: 'Status',
         updatedAt: 'Updated',
@@ -326,6 +327,11 @@ export default {
         unauthorized: 'Session expired',
         failed: 'Refresh failed',
         windowWithReset: '{percent} used, resets {reset}',
+        eligibleReason: {
+          platform_not_eligible: 'Platform is not in the Ollama Cloud usage allowlist',
+          wrong_account_type: 'Only API key accounts support usage queries',
+          unsupported_base_url: 'base_url is not the official ollama.com host; usage is unavailable'
+        },
         loadFailed: 'Failed to load Ollama Cloud usage settings',
         sessionSaved: 'Ollama browser session saved',
         sessionSaveFailed: 'Failed to save Ollama browser session',
@@ -740,6 +746,9 @@ export default {
         codexCLIOnlyAppServer: 'Allow Codex app-server clients',
         codexCLIOnlyAppServerDesc:
           "Effective only when the switch above is on. When enabled, this account also allows third-party clients that embed the Codex engine over the app-server protocol (e.g. Claude Code's codex plugin); they still pass the global engine-fingerprint gate. OR-combined with the global app-server toggle.",
+        codexRequestCompression: 'Compress Codex requests (zstd)',
+        codexRequestCompressionDesc:
+          'Compresses HTTP request bodies sent to the ChatGPT Codex Responses endpoint with zstd, as the official Codex client does when signed in with ChatGPT. Greatly reduces upload traffic for long conversations. WebSocket traffic and /compact are not affected.',
         codexFingerprintMode: 'Codex fingerprint convergence',
         codexFingerprintModeDesc: 'When multiple users share the same OAuth account, converge device/session identifiers to account-level stable values to reduce upstream-visible device and session count. Off by default (client identifiers pass through as-is); opt in explicitly when needed. Some accounts reported quota shrinkage after enabling convergence, so choose based on your own measurements.',
         codexFingerprintOff: 'Off (passthrough, default)',
@@ -779,124 +788,6 @@ export default {
         testModeDefault: 'Default request',
         testModeCompact: 'Compact probe',
         modelRestrictionDisabledByPassthrough: 'Automatic passthrough ignores model restrictions by default. Enable "Filter passthrough accounts by model" to use them for account selection only.',
-      },
-      deepseek: {
-        baseUrlHint: 'Leave default for the official DeepSeek API',
-        apiKeyHint: 'Your DeepSeek API Key'
-      },
-      kimi: {
-        baseUrlHint: 'Use a preset or enter a custom OpenAI-compatible Base URL. Balance lookup is available only for official Kimi URLs.',
-        apiKeyHint: 'Your Kimi Open Platform API Key',
-        chinaRegion: 'China: api.moonshot.cn',
-        internationalRegion: 'International: api.moonshot.ai'
-      },
-      tierflow: {
-        remainingBalance: 'Upstream balance',
-        usedBalance: 'Upstream used',
-        noBalance: 'No available balance data',
-        refreshBalance: 'Refresh balance',
-        baseUrlHint: 'OpenAI-compatible Tierflow endpoint (default: https://tierflow.cn/v1). Sync the model catalog from upstream.',
-        apiKeyHint: 'Enter an API key created in the Tierflow console. A phone number or login password is not required.',
-        cookie: 'Console Session Cookie (optional)',
-        cookiePlaceholder: 'session=… or the raw Session Cookie value',
-        cookieHint: 'Used only to query the upstream balance, never for model inference. Leave blank when editing to keep the saved value.',
-        userId: 'Console user ID / TF-User (optional)',
-        userIdPlaceholder: 'Numeric console user ID',
-        userIdHint: 'Enter the numeric user ID from the console TF-User request header. Balance queries use it together with the Session Cookie.'
-      },
-      senseaudio: {
-        baseUrlHint: 'SenseAudio OpenAI-compatible endpoint (default: https://api.senseaudio.cn/v1). Sync available models from upstream.',
-        apiKeyHint: 'Your SenseAudio API key.',
-        initialBalance: 'Balance at import',
-        noInitialBalance: 'No import balance recorded',
-        initialBalanceHint: 'Recorded at import; not a live balance.'
-      },
-      tokenrhythm: {
-        baseUrlHint: 'TokenRhythm uses its fixed official OpenAI-compatible endpoint.',
-        apiKeyHint: 'Your TokenRhythm API Key',
-        session: 'Sess session key',
-        sessionPlaceholder: 'sess_...',
-        sessionHint: 'Validates the session through the selected proxy and generates the balance Cookie and referral link. The sess value is not stored.',
-        resolveSession: 'Generate Cookie and link',
-        resolvingSession: 'Generating',
-        sessionResolved: 'TokenRhythm Cookie and referral link generated',
-        sessionResolveFailed: 'TokenRhythm sess validation failed',
-        inviteLink: 'Referral link',
-        inviteLinkOpen: 'Open referral link',
-        inviteCode: 'Referral code: {code}',
-        cookie: 'Full Cookie header',
-        cookiePlaceholder: 'tr_session=sess_...; tr_csrf=...',
-        cookieHint: 'Used only for the balance query. The server stores only the required TokenRhythm cookies.',
-        cookieEditHint: 'Leave empty to keep the stored balance-query cookie. Paste a new full Cookie header to replace it.',
-        cookieRequired: 'A TokenRhythm Cookie header is required to query the account balance.',
-        manageKey: 'Manage API Key',
-        keyName: 'Key name',
-        keyNamePlaceholder: 'sub2api-tokenrhythm',
-        manageKeyHint: 'Create a provider key with a TokenRhythm sess, pasted Cookie, or the saved account credential. The generated key and Cookie are filled into this form; secrets are never listed later.',
-        createKey: 'Create Key',
-        creatingKey: 'Creating',
-        keyCreated: 'TokenRhythm API Key created and filled into the form',
-        keyCreateFailed: 'Failed to create the TokenRhythm API Key',
-        keyCreatedOnce: 'The new key is shown only once. Save it now.',
-        copyKey: 'Copy Key',
-        keyCopied: 'Key copied',
-        keyCopyFailed: 'Failed to copy the key',
-        keyInventory: 'Provider keys',
-        keyInventoryHint: 'Only names, status, and masked identifiers are returned.',
-        listKeys: 'Load keys',
-        loadingKeys: 'Loading',
-        noKeys: 'No provider keys were found.',
-        unknownStatus: 'Unknown status',
-        disableKey: 'Disable',
-        working: 'Working',
-        disableConfirm: 'Disable provider key "{name}"?',
-        deleteConfirm: 'Permanently delete provider key "{name}"?',
-        keyListFailed: 'Failed to load TokenRhythm API keys',
-        keyActionFailed: 'Failed to update the TokenRhythm API key',
-        accountCredentialSource: 'Uses the saved credential for this account unless a new session was resolved.',
-        credentialPersistWarning: 'The provider operation succeeded, but the rotated Cookie was not saved automatically. Save this account before continuing.'
-      },
-      nvidia: {
-        baseUrlHint: 'OpenAI-compatible NVIDIA NIM endpoint. The default includes /v1.',
-        apiKeyHint: 'Your NVIDIA API Key'
-      },
-      chatanywhere: {
-        baseUrlHint: 'Select the official China or Global ChatAnywhere endpoint.',
-        apiKeyHint: 'Your ChatAnywhere API key',
-        chinaRegion: 'China: api.chatanywhere.tech',
-        globalRegion: 'Global: api.chatanywhere.org'
-      },
-      glm: {
-        baseUrlHint: 'GLM uses the fixed mainland Zhipu AI Open Platform endpoint.',
-        apiKeyHint: 'Your mainland Zhipu AI Open Platform API key'
-      },
-      modelscope: {
-        baseUrlHint: 'OpenAI-compatible ModelScope inference endpoint. The default includes /v1.',
-        apiKeyHint: 'Your ModelScope access token'
-      },
-      dashscope: {
-        baseUrlHint: 'OpenAI-compatible Alibaba Cloud DashScope endpoint.',
-        apiKeyHint: 'Your DashScope API key'
-      },
-      minimax: {
-        baseUrlHint: 'OpenAI-compatible MiniMax endpoint. The default includes /v1.',
-        apiKeyHint: 'Your MiniMax API key'
-      },
-      volcengine: {
-        baseUrlHint: 'OpenAI-compatible Volcengine Ark endpoint.',
-        apiKeyHint: 'Your Volcengine Ark API key'
-      },
-      sensenova: {
-        baseUrlHint: 'OpenAI-compatible SenseNova TokenPlan endpoint (default: https://token.sensenova.cn/v1).',
-        apiKeyHint: 'Your SenseNova API key',
-        quotaAccessToken: 'Token Plan access token (optional)',
-        quotaAccessTokenHint: 'Used only for the native 5h/7d quota monitor. Leave blank when editing to keep the existing token.',
-        quotaProbe: 'Query quota',
-        quotaProbeTooltip: 'Query native SenseNova Token Plan quota',
-        quotaPool: 'Pool',
-        quota5h: '5h',
-        quota7d: '7d',
-        quotaResetSoon: 'resetting soon'
       },
       grok: {
         baseUrlHint: 'Grok OAuth accounts forward to the official xAI API base URL.',
@@ -1225,9 +1116,12 @@ export default {
       autoResetCredit: {
 	    title: 'Automatically use reset credits',
 	    hint: 'Uses the earliest-expiring available credit only when actual usage reaches a threshold. Off by default; the account remains paused if no credit is available or reset fails.',
+	    condition5h: 'Trigger on 5h',
+	    condition7d: 'Trigger on 7d',
+	    conditionRequired: 'Select at least one automatic reset condition.',
 	    threshold5h: '5h auto-reset threshold (%)',
 	    threshold7d: '7d auto-reset threshold (%)',
-	    thresholdHint: 'Each window is evaluated independently. Enter 0.1–100; both default to 100.',
+	    thresholdHint: 'Selected windows are evaluated independently. Enter 0.1–100; both default to 100.',
 	    thresholdInvalid: 'Automatic reset-credit thresholds must be between 0.1% and 100%.'
 	  },
       // Quota control (Anthropic OAuth/SetupToken only)
@@ -1870,6 +1764,8 @@ export default {
         todayRequests: 'Today Requests',
         todayTokens: 'Today Tokens',
         todayCost: 'Today Cost',
+        upstreamErrors: 'Upstream Errors',
+        totalUpstreamErrors: '30-Day Upstream Errors',
         usageTrend: '30-Day Cost & Request Trend',
         noData: 'No usage data available for this account'
       },
@@ -2019,6 +1915,8 @@ export default {
       copyLink: 'Copy Link',
       linkCopied: 'Link Copied',
       needsReauth: 'Re-auth Required',
+      accessTokenExpired: 'Access Token Expired',
+      usageAuthenticationFailed: 'Quota Authentication Failed',
       rateLimited: 'Rate Limited',
       usageError: 'Fetch Error'
     },

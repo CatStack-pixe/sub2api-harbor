@@ -55,8 +55,8 @@ type openAIReasoningEffortPolicy struct {
 	mappings  []ReasoningEffortMapping
 }
 
-// ReasoningEffortOverLimitError reports a request rejected by a group's
-// reasoning-effort ceiling.
+// ReasoningEffortOverLimitError is returned when a group policy is set to deny
+// requests whose explicit reasoning effort exceeds the ceiling.
 type ReasoningEffortOverLimitError struct {
 	Requested string
 	Max       string
@@ -402,23 +402,8 @@ func NormalizeReasoningEffortMappings(platform string, raw []ReasoningEffortMapp
 	return normalized, nil
 }
 
-// WithOpenAIReasoningEffortPolicy binds a group policy to a request after its
-// concrete target platform has been resolved to OpenAI. The policy is copied so
-// retries and asynchronous forwarding cannot observe later slice mutations.
-func WithOpenAIReasoningEffortPolicy(ctx context.Context, maxEffort string, mappings []ReasoningEffortMapping, overLimit ...string) context.Context {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	policy := openAIReasoningEffortPolicy{
-		maxEffort: maxEffort,
-		overLimit: firstNonEmpty(overLimit...),
-		mappings:  append([]ReasoningEffortMapping(nil), mappings...),
-	}
-	return context.WithValue(ctx, openAIReasoningEffortPolicyContextKey{}, policy)
-}
-
-// WithRequestedReasoningEffort stores the effort captured from the inbound
-// request before policy remapping.
+// WithRequestedReasoningEffort stores the client-requested effort captured from
+// the inbound body before group policy or model-family remapping.
 func WithRequestedReasoningEffort(ctx context.Context, effort string) context.Context {
 	if ctx == nil {
 		ctx = context.Background()
@@ -430,7 +415,8 @@ func WithRequestedReasoningEffort(ctx context.Context, effort string) context.Co
 	return context.WithValue(ctx, requestedReasoningEffortContextKey{}, effort)
 }
 
-// RequestedReasoningEffortFromContext returns the inbound requested effort.
+// RequestedReasoningEffortFromContext returns the inbound requested effort bound
+// to ctx, or nil when none was captured.
 func RequestedReasoningEffortFromContext(ctx context.Context) *string {
 	if ctx == nil {
 		return nil
@@ -444,6 +430,21 @@ func RequestedReasoningEffortFromContext(ctx context.Context) *string {
 		return nil
 	}
 	return &value
+}
+
+// WithOpenAIReasoningEffortPolicy binds a group policy to a request after its
+// concrete target platform has been resolved to OpenAI. The policy is copied so
+// retries and asynchronous forwarding cannot observe later slice mutations.
+func WithOpenAIReasoningEffortPolicy(ctx context.Context, maxEffort string, mappings []ReasoningEffortMapping, overLimit string) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	policy := openAIReasoningEffortPolicy{
+		maxEffort: maxEffort,
+		overLimit: overLimit,
+		mappings:  append([]ReasoningEffortMapping(nil), mappings...),
+	}
+	return context.WithValue(ctx, openAIReasoningEffortPolicyContextKey{}, policy)
 }
 
 // WithOpenAIReasoningEffortPolicyForMessages preserves ordinary bridge defaults,
@@ -475,11 +476,7 @@ func ApplyOpenAIReasoningEffortPolicyFromContext(ctx context.Context, body []byt
 	if !ok {
 		return body, false, nil
 	}
-	updated, changed, err := ApplyOpenAIReasoningEffortPolicy(body, policy.maxEffort, policy.mappings, policy.overLimit)
-	if err != nil {
-		return body, false, err
-	}
-	return updated, changed, nil
+	return ApplyOpenAIReasoningEffortPolicy(body, policy.maxEffort, policy.mappings, policy.overLimit)
 }
 
 func mapReasoningEffort(raw string, mappings []ReasoningEffortMapping, requestModel string) (string, bool) {
@@ -523,13 +520,12 @@ func sanitizeGroupReasoningEffortPolicy(group *Group) {
 // request when that source value is present. Omitted values remain untouched
 // so upstream defaults stay in control. It understands both OpenAI and
 // Anthropic request field shapes.
-func ApplyReasoningEffortPolicy(body []byte, maxEffort string, mappings []ReasoningEffortMapping, overLimit ...string) ([]byte, bool, error) {
+func ApplyReasoningEffortPolicy(body []byte, maxEffort string, mappings []ReasoningEffortMapping, overLimit string) ([]byte, bool, error) {
 	maxRank, hasMax := reasoningEffortRank(maxEffort)
 	if len(body) == 0 || (!hasMax && len(mappings) == 0) {
 		return body, false, nil
 	}
-	overLimitValue := firstNonEmpty(overLimit...)
-	deny := hasMax && NormalizeMaxReasoningEffortOverLimit(overLimitValue) == ReasoningEffortOverLimitDeny
+	deny := hasMax && NormalizeMaxReasoningEffortOverLimit(overLimit) == ReasoningEffortOverLimitDeny
 	canonicalMax := NormalizeMaxReasoningEffort(maxEffort)
 
 	requestModel := strings.TrimSpace(gjson.GetBytes(body, "model").String())
@@ -591,6 +587,6 @@ func applyOpenAIWSReasoningEffortPolicy(payload []byte, hooks *OpenAIWSIngressHo
 }
 
 // ApplyOpenAIReasoningEffortPolicy is retained for OpenAI forwarding callers.
-func ApplyOpenAIReasoningEffortPolicy(body []byte, maxEffort string, mappings []ReasoningEffortMapping, overLimit ...string) ([]byte, bool, error) {
-	return ApplyReasoningEffortPolicy(body, maxEffort, mappings, overLimit...)
+func ApplyOpenAIReasoningEffortPolicy(body []byte, maxEffort string, mappings []ReasoningEffortMapping, overLimit string) ([]byte, bool, error) {
+	return ApplyReasoningEffortPolicy(body, maxEffort, mappings, overLimit)
 }

@@ -1161,6 +1161,26 @@ func TestOpenAIResponsesWebSocket_FirstMessageTimeoutUsesConfig(t *testing.T) {
 	}, time.Second, 10*time.Millisecond)
 }
 
+func TestOpenAIResponsesWebSocket_AnnouncesClientReadLimit(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	h := newOpenAIHandlerForPreviousResponseIDValidation(t, nil)
+	h.cfg = &config.Config{}
+	h.cfg.Gateway.OpenAIWS.ClientReadLimitBytes = 96 * 1024 * 1024
+	h.cfg.Gateway.OpenAIWS.ClientFirstMessageTimeoutSeconds = 1
+	wsServer := newOpenAIWSHandlerTestServer(t, h, middleware.AuthSubject{UserID: 1, Concurrency: 1})
+	defer wsServer.Close()
+
+	dialCtx, cancelDial := context.WithTimeout(context.Background(), 3*time.Second)
+	clientConn, resp, err := coderws.Dial(dialCtx, "ws"+strings.TrimPrefix(wsServer.URL, "http")+"/openai/v1/responses", nil)
+	cancelDial()
+	require.NoError(t, err)
+	defer func() { _ = clientConn.CloseNow() }()
+
+	require.NotNil(t, resp)
+	require.Equal(t, "100663296", resp.Header.Get("x-codex-websocket-max-message-bytes"))
+}
+
 func TestOpenAIResponsesWebSocket_IngressLeaseReleasedOnEarlyReturn(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	cache := &concurrencyCacheMock{
@@ -1391,6 +1411,14 @@ func (r *contentModerationHandlerTestRepo) CleanupExpiredLogs(ctx context.Contex
 
 func (r *contentModerationHandlerTestRepo) UpdateLogEmailSent(ctx context.Context, id int64, sent bool) error {
 	return nil
+}
+
+func (r *contentModerationHandlerTestRepo) SearchModerationAccounts(context.Context, service.ContentModerationAccountSearchFilter) ([]service.ContentModerationExcludedAccount, error) {
+	return []service.ContentModerationExcludedAccount{}, nil
+}
+
+func (r *contentModerationHandlerTestRepo) ListModerationAccountsByIDs(context.Context, []int64) ([]service.ContentModerationExcludedAccount, error) {
+	return []service.ContentModerationExcludedAccount{}, nil
 }
 
 func TestOpenAIResponsesWebSocket_ContentModerationBlocksFirstFrame(t *testing.T) {
@@ -1960,14 +1988,12 @@ func newOpenAIWSHandlerTestServer(t *testing.T, h *OpenAIGatewayHandler, subject
 }
 
 type openAIResponsesWSUsageLogCase struct {
-	simpleModeRejectAtRead         int64
-	simpleModeWindow               string
-	simpleModeKeyRateLimitDisabled bool
-	compositeResolver              *service.CompositeRouteResolver
-	accountPlatform                string
-	closeReason                    string
-	closeStatus                    coderws.StatusCode
-	firstPayload                   string
+	simpleModeRejectAtRead int64
+	compositeResolver      *service.CompositeRouteResolver
+	accountPlatform        string
+	closeReason            string
+	closeStatus            coderws.StatusCode
+	firstPayload           string
 	// midPayload 在首个 turn 完成后发送（如 session.update），上游桩会为它
 	// 回一个 response.completed，客户端按普通事件读取。
 	midPayload                string
@@ -3128,11 +3154,9 @@ func runOpenAIResponsesWebSocketUsageLogCase(t *testing.T, tc openAIResponsesWSU
 	}
 
 	var keyRepo service.APIKeyRepository
-	var keyWindowRepo *simpleModeWSRateLimitRepo
 	if tc.simpleModeRejectAtRead > 0 {
-		cfg.SimpleModeKeyRateLimitEnabled = !tc.simpleModeKeyRateLimitDisabled
-		keyWindowRepo = &simpleModeWSRateLimitRepo{rejectAt: tc.simpleModeRejectAtRead, window: tc.simpleModeWindow}
-		keyRepo = keyWindowRepo
+		cfg.SimpleModeKeyRateLimitEnabled = true
+		keyRepo = &simpleModeWSRateLimitRepo{rejectAt: tc.simpleModeRejectAtRead}
 	}
 	billingCacheSvc := service.NewBillingCacheService(nil, nil, nil, keyRepo, nil, nil, cfg, nil)
 	t.Cleanup(billingCacheSvc.Stop)
@@ -3190,14 +3214,7 @@ func runOpenAIResponsesWebSocketUsageLogCase(t *testing.T, tc openAIResponsesWSU
 		apiKey = authKey
 	}
 	if tc.simpleModeRejectAtRead > 0 {
-		switch tc.simpleModeWindow {
-		case "1d":
-			apiKey.RateLimit1d = 1
-		case "7d":
-			apiKey.RateLimit7d = 1
-		default:
-			apiKey.RateLimit5h = 1
-		}
+		apiKey.RateLimit5h = 1
 	}
 	if tc.group != nil {
 		apiKey.Group = tc.group
@@ -3444,7 +3461,6 @@ type simpleModeWSRateLimitRepo struct {
 	service.APIKeyRepository
 	reads    atomic.Int64
 	rejectAt int64
-	window   string
 }
 
 func (r *simpleModeWSRateLimitRepo) GetRateLimitData(context.Context, int64) (*service.APIKeyRateLimitData, error) {
@@ -3453,16 +3469,8 @@ func (r *simpleModeWSRateLimitRepo) GetRateLimitData(context.Context, int64) (*s
 	if r.reads.Add(1) >= r.rejectAt {
 		usage = 1
 	}
-	switch r.window {
-	case "1d":
-		return &service.APIKeyRateLimitData{Usage1d: usage, Window1dStart: &now}, nil
-	case "7d":
-		return &service.APIKeyRateLimitData{Usage7d: usage, Window7dStart: &now}, nil
-	default:
-		return &service.APIKeyRateLimitData{Usage5h: usage, Window5hStart: &now}, nil
-	}
+	return &service.APIKeyRateLimitData{Usage5h: usage, Window5hStart: &now}, nil
 }
-
 func TestOpenAIResponsesWebSocketSimpleModeRechecksKeyWindows(t *testing.T) {
 	for _, mode := range []string{service.OpenAIWSIngressModePassthrough, service.OpenAIWSIngressModeCtxPool} {
 		t.Run(mode+"/after-account-selection", func(t *testing.T) {
@@ -3477,57 +3485,6 @@ func TestOpenAIResponsesWebSocketSimpleModeRechecksKeyWindows(t *testing.T) {
 				secondPayload: `{"type":"response.create","model":"gpt-5.1"}`,
 				ingressMode:   mode, simpleModeRejectAtRead: 3, secondTurnCloseExpected: true, closeReason: "billing check failed",
 			})
-		})
-	}
-}
-
-func TestOpenAIResponsesWebSocketSimpleModeRechecksDailyAndWeeklyKeyWindows(t *testing.T) {
-	for _, mode := range []string{service.OpenAIWSIngressModePassthrough, service.OpenAIWSIngressModeCtxPool} {
-		for _, window := range []string{"1d", "7d"} {
-			t.Run(mode+"/"+window+"/after-account-selection", func(t *testing.T) {
-				runOpenAIResponsesWebSocketUsageLogCase(t, openAIResponsesWSUsageLogCase{
-					firstPayload: `{"type":"response.create","model":"gpt-5.1"}`,
-					ingressMode:  mode, simpleModeWindow: window, simpleModeRejectAtRead: 2,
-					firstFrameCloseExpected: true, closeReason: "billing check failed",
-				})
-			})
-			t.Run(mode+"/"+window+"/followup-turn", func(t *testing.T) {
-				runOpenAIResponsesWebSocketUsageLogCase(t, openAIResponsesWSUsageLogCase{
-					firstPayload:  `{"type":"response.create","model":"gpt-5.1"}`,
-					secondPayload: `{"type":"response.create","model":"gpt-5.1"}`,
-					ingressMode:   mode, simpleModeWindow: window, simpleModeRejectAtRead: 3,
-					secondTurnCloseExpected: true, closeReason: "billing check failed",
-				})
-			})
-		}
-	}
-}
-
-func TestOpenAIResponsesWebSocketSimpleModeKeyWindowChecksRemainOptIn(t *testing.T) {
-	for _, mode := range []string{service.OpenAIWSIngressModePassthrough, service.OpenAIWSIngressModeCtxPool} {
-		t.Run(mode, func(t *testing.T) {
-			result := runOpenAIResponsesWebSocketUsageLogCase(t, openAIResponsesWSUsageLogCase{
-				firstPayload:  `{"type":"response.create","model":"gpt-5.1"}`,
-				secondPayload: `{"type":"response.create","model":"gpt-5.1"}`,
-				ingressMode:   mode, simpleModeRejectAtRead: 1, simpleModeKeyRateLimitDisabled: true,
-			})
-			require.Len(t, result.logs, 2)
-			require.Len(t, result.upstreamPayloads, 2)
-			require.Zero(t, result.keyWindowReads, "default simple mode must not load key windows")
-		})
-	}
-}
-
-func TestOpenAIResponsesWebSocketSimpleModeChecksKeyWindowsOncePerTurn(t *testing.T) {
-	for _, mode := range []string{service.OpenAIWSIngressModePassthrough, service.OpenAIWSIngressModeCtxPool} {
-		t.Run(mode, func(t *testing.T) {
-			result := runOpenAIResponsesWebSocketUsageLogCase(t, openAIResponsesWSUsageLogCase{
-				firstPayload:  `{"type":"response.create","model":"gpt-5.1"}`,
-				secondPayload: `{"type":"response.create","model":"gpt-5.1"}`,
-				ingressMode:   mode, simpleModeRejectAtRead: 4,
-			})
-			require.Len(t, result.upstreamPayloads, 2)
-			require.Equal(t, int64(3), result.keyWindowReads, "one handshake check and one check per admitted turn")
 		})
 	}
 }

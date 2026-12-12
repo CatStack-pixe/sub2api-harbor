@@ -4,7 +4,7 @@ import AdminAccessKeysSettings from '../AdminAccessKeysSettings.vue'
 import zh from '@/i18n/locales/zh/adminAccessKeys'
 import en from '@/i18n/locales/en/adminAccessKeys'
 import { createI18n } from 'vue-i18n'
-const mountSettings = (attachTo?: Element) => mount(AdminAccessKeysSettings, { attachTo, global: { plugins: [createI18n({ legacy: false, locale: 'zh', messages: { zh: { adminAccessKeys: zh }, en: { adminAccessKeys: en } } })], stubs: { teleport: true } } })
+const mountSettings = () => mount(AdminAccessKeysSettings, { global: { plugins: [createI18n({ legacy: false, locale: 'zh', messages: { zh: { adminAccessKeys: zh }, en: { adminAccessKeys: en } } })], stubs: { teleport: true } } })
 import { getAllIncludingInactive } from '@/api/admin/groups'
 const mocks = vi.hoisted(() => ({ list: vi.fn(), create: vi.fn(), update: vi.fn(), rotate: vi.fn(), revoke: vi.fn(), deleteRecord: vi.fn(), stepUp: vi.fn((fn: () => unknown) => fn()) }))
 vi.mock('@/api/admin/adminAccessKeys', () => mocks)
@@ -17,29 +17,6 @@ beforeEach(() => {
   mocks.list.mockResolvedValue({ items: [], permissions: [{ id: 'accounts.read', label: '读取账户', scope: 'account', category: '账户' }, { id: 'settings.write', label: '修改设置', scope: 'global', category: '设置' }] })
 })
 describe('管理员受限密钥配置', () => {
-  it('编辑密钥时按 Enter 不会隐式提交外层全局设置表单', async () => {
-    const form = document.createElement('form')
-    document.body.appendChild(form)
-    const wrapper = mountSettings(form)
-    try {
-      await flushPromises()
-      await wrapper.get('[data-test="create"]').trigger('click')
-      for (const selector of ['[data-test="name"]', 'input[type="datetime-local"]']) {
-        const event = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
-        wrapper.get(selector).element.dispatchEvent(event)
-        expect(event.defaultPrevented).toBe(true)
-      }
-      const textareaEnter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
-      wrapper.get('textarea').element.dispatchEvent(textareaEnter)
-      expect(textareaEnter.defaultPrevented).toBe(false)
-      expect(mocks.create).not.toHaveBeenCalled()
-      expect(mocks.update).not.toHaveBeenCalled()
-    } finally {
-      wrapper.unmount()
-      form.remove()
-    }
-  })
-
   it('中英文文案键保持一致，模型限制提示采用上游白名单语义', () => {
     expect(Object.keys(en).sort()).toEqual(Object.keys(zh).sort())
     expect(en.modelAllowlistHint).toContain('restricts')

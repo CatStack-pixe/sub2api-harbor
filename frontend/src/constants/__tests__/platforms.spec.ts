@@ -1,69 +1,37 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { computed } from 'vue'
-import { BUILTIN_PLATFORM_CATALOG, compositePrecedencePlatformIds, listPlatformIds, platformDisplayName, resetPlatformCatalog, setPlatformCatalog, type PlatformCatalog } from '@/constants/platformCatalog'
+import { CONCRETE_PLATFORM_OPTIONS, GROUP_PLATFORM_OPTIONS } from '@/constants/platforms'
+import {
+  BUILTIN_PLATFORM_CATALOG,
+  compositePrecedencePlatformIds,
+  listPlatformIds,
+  platformDisplayName,
+  resetPlatformCatalog,
+  setPlatformCatalog
+} from '@/constants/platformCatalog'
+import { platformLabel } from '@/utils/platformColors'
 import { normalizePlatformQuotasMap, sanitizePlatformQuotasMap } from '@/api/admin/settings'
 import { platformQuotaPlatforms } from '@/api/admin/users'
-import { CONCRETE_PLATFORM_OPTIONS, GROUP_PLATFORM_OPTIONS } from '@/constants/platforms'
-import { platformAccentColor, platformLabel } from '@/utils/platformColors'
-import { getKeyGroupProvider } from '@/utils/keyGroupProviders'
 
+// 改为读取平台清单之前的平台字面量，加上之后内置登记的 Command Code。
 const concretePlatforms = [
   'anthropic',
   'openai',
   'gemini',
   'antigravity',
   'grok',
-  'agnes',
-  'deepseek',
-  'nvidia',
-  'tokenrhythm',
-  'tierflow',
-  'senseaudio',
   'kimi',
   'zhipu',
-  'chatanywhere',
-  'glm',
-  'modelscope',
-  'dashscope',
+  'deepseek',
   'minimax',
-  'volcengine',
-  'sensenova',
   'opencode_go',
   'typesafe',
   'command_code',
-  'cline'
+  'cline',
+  'ollama_cloud'
 ]
 
 describe('platform option catalogs', () => {
-  it('matches the backend native CN family while retaining all chat-compatible fork providers', () => {
-    expect(BUILTIN_PLATFORM_CATALOG.platforms.filter(spec => spec.cn_provider).map(spec => spec.id))
-      .toEqual(['deepseek', 'senseaudio', 'kimi', 'zhipu', 'minimax', 'sensenova'])
-    for (const id of ['glm', 'modelscope', 'dashscope', 'volcengine']) {
-      expect(BUILTIN_PLATFORM_CATALOG.platforms.find(spec => spec.id === id))
-        .toMatchObject({ gateway: 'openai', cn_provider: false })
-    }
-  })
-  it('registers TypeSafe alongside all fork platforms', () => {
-    expect(platformLabel('typesafe')).toBe('TypeSafe / Jev')
-    expect(platformAccentColor('typesafe')).toBe('#0ea5e9')
-    expect(getKeyGroupProvider('typesafe')).toBe('other')
-    for (const platform of ['agnes', 'nvidia', 'tokenrhythm', 'tierflow', 'senseaudio', 'sensenova']) {
-      expect(concretePlatforms).toContain(platform)
-      expect(platformLabel(platform)).not.toBe('API')
-    }
-  })
-  it('labels and styles Tierflow as its own relay platform', () => {
-    expect(platformLabel('tierflow')).toBe('Tierflow / 清枢智汇')
-    expect(platformAccentColor('tierflow')).toBe('#0891b2')
-    expect(getKeyGroupProvider('tierflow')).toBe('other')
-  })
-
-  it('labels and styles SenseAudio as a distinct platform', () => {
-    expect(platformLabel('senseaudio')).toBe('SenseAudio')
-    expect(platformAccentColor('senseaudio')).toBe('#059669')
-    expect(getKeyGroupProvider('senseaudio')).toBe('other')
-  })
-
   it('exposes every concrete account platform', () => {
     expect(CONCRETE_PLATFORM_OPTIONS.map((option) => option.value)).toEqual(concretePlatforms)
   })
@@ -77,7 +45,7 @@ describe('platform option catalogs', () => {
 })
 
 describe('platform catalog with a newly registered platform', () => {
-  const withNewProvider: PlatformCatalog = {
+  const withNewProvider = {
     platforms: [
       ...BUILTIN_PLATFORM_CATALOG.platforms,
       { id: 'acme_router', display_name: 'Acme Router', gateway: 'openai', cn_provider: false }
@@ -91,8 +59,14 @@ describe('platform catalog with a newly registered platform', () => {
 
   it('keeps the built-in catalog equal to the legacy literals', () => {
     expect(listPlatformIds()).toEqual(concretePlatforms)
-    expect(compositePrecedencePlatformIds()).toEqual(BUILTIN_PLATFORM_CATALOG.composite_precedence)
-    expect(CONCRETE_PLATFORM_OPTIONS.map((option) => option.label)).toEqual(BUILTIN_PLATFORM_CATALOG.platforms.map(spec => spec.display_name))
+    expect(compositePrecedencePlatformIds()).toEqual([
+      'anthropic', 'gemini', 'openai', 'antigravity', 'grok',
+      'kimi', 'zhipu', 'deepseek', 'minimax', 'opencode_go', 'typesafe', 'command_code', 'cline', 'ollama_cloud'
+    ])
+    expect(CONCRETE_PLATFORM_OPTIONS.map((option) => option.label)).toEqual([
+      'Anthropic', 'OpenAI', 'Gemini', 'Antigravity', 'Grok',
+      'Kimi', 'Zhipu GLM', 'DeepSeek', 'MiniMax', 'OpenCode', 'TypeSafe / Jev', 'Command Code', 'Cline', 'Ollama Cloud'
+    ])
     expect(platformLabel('zhipu')).toBe('Zhipu GLM')
     expect(platformLabel('composite')).toBe('Composite')
     expect(platformLabel('')).toBe('API')

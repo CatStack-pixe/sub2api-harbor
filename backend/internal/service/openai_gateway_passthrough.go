@@ -445,7 +445,7 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 		}
 
 		if reqStream {
-			result, handleErr := s.handleStreamingResponsePassthrough(ctx, resp, c, account, startTime, reqModel, upstreamPassthroughModel)
+			result, handleErr := s.handleStreamingResponsePassthrough(ctx, resp, c, account, startTime, reqModel, actualModel)
 			if handleErr != nil {
 				if retryBody, fallbackModel, retry := s.applyOpenAIPassthroughCompactFallbackFromSignal(
 					c, account, requestedModel, body, handleErr, compactModelFallbackRetried, resp,
@@ -472,7 +472,7 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 			imageCount = result.imageCount
 			imageOutputSizes = result.imageOutputSizes
 		} else {
-			result, handleErr := s.handleNonStreamingResponsePassthrough(ctx, resp, c, account, reqModel, upstreamPassthroughModel)
+			result, handleErr := s.handleNonStreamingResponsePassthrough(ctx, resp, c, account, reqModel, actualModel)
 			if handleErr != nil {
 				if retryBody, fallbackModel, retry := s.applyOpenAIPassthroughCompactFallbackFromSignal(
 					c, account, requestedModel, body, handleErr, compactModelFallbackRetried, resp,
@@ -528,8 +528,6 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 		UpstreamResponseModelConflict: observedUpstreamResponseModelConflict(c),
 		UpstreamResponseServiceTier:   observedUpstreamResponseServiceTier(c),
 		ServiceTier:                   resolvedOpenAIUpstreamServiceTier(c, serviceTier),
-		RequestedServiceTier:          serviceTier,
-		RequestedServiceTierKnown:     true,
 		ReasoningEffort:               reasoningEffort,
 		Stream:                        reqStream,
 		OpenAIWSMode:                  false,
@@ -572,12 +570,24 @@ func (s *OpenAIGatewayService) buildUpstreamRequestOpenAIPassthrough(
 				return nil, err
 			}
 			targetURL = buildOpenAIResponsesURLForPlatform(account.Platform, validatedURL)
+		} else if account.IsMultiProtocolAPIKey() {
+			// 多协议网关缺 base 时必须显式失败：targetURL 初值即官方域名，
+			// 回落它会把第三方 key 明文发到 api.openai.com。
+			return nil, fmt.Errorf("account %d has no openai responses base url", account.ID)
 		}
 	}
 	targetURL = appendOpenAIResponsesRequestPathSuffix(targetURL, openAIResponsesRequestPathSuffix(c))
 
-	// DeepSeek 原生 Responses 端点为无状态实现（见 normalizeDeepSeekResponsesRequestBody）。
-	body = normalizeDeepSeekResponsesRequestBody(account, body)
+	// DeepSeek / Kimi / Ollama Cloud 原生 Responses 端点为无状态实现
+	// （见 normalizeDeepSeekResponsesRequestBody）；conversation 显式 400。
+	body, normalizeErr := normalizeDeepSeekResponsesRequestBody(account, body)
+	if normalizeErr != nil {
+		var statelessErr *openAIResponsesStatelessFieldError
+		if errors.As(normalizeErr, &statelessErr) {
+			respondOpenAIStatelessFieldError(c, statelessErr)
+		}
+		return nil, normalizeErr
+	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, targetURL, bytes.NewReader(body))
 	if err != nil {
@@ -740,25 +750,6 @@ func stripOpenAILegacyResponsesBeta(headers http.Header) {
 	}
 }
 
-// isDeepSeekDeterministicPassthroughError identifies DeepSeek responses that
-// describe the request/model rather than a transient upstream condition. They
-// must not be retried on the same account (or needlessly replayed) even when a
-// pool has a broad custom retry-status list.
-func isDeepSeekDeterministicPassthroughError(account *Account, statusCode int, _ []byte) bool {
-	if account == nil || account.Platform != PlatformDeepSeek {
-		return false
-	}
-	if statusCode == http.StatusTooManyRequests || statusCode == http.StatusBadRequest ||
-		statusCode == http.StatusNotFound || statusCode == http.StatusUnprocessableEntity ||
-		statusCode == http.StatusConflict {
-		return true
-	}
-	// Other 4xx responses are deterministic unless they are account access
-	// failures (401/403), which remain eligible for credential failover.
-	return statusCode >= http.StatusBadRequest && statusCode < http.StatusInternalServerError &&
-		statusCode != http.StatusUnauthorized && statusCode != http.StatusForbidden
-}
-
 func shouldFailoverOpenAIPassthroughResponse(account *Account, statusCode int, responseBody []byte) bool {
 	if hit, _, _ := detectOpenAICyberPolicy(responseBody); hit {
 		return false
@@ -771,12 +762,6 @@ func shouldFailoverOpenAIPassthroughResponse(account *Account, statusCode int, r
 	}
 	if isOpenAIRequestBodyTooLargeError(statusCode, "", responseBody) {
 		return true
-	}
-	if isOpenAIProxyFramingError(statusCode, "", responseBody) {
-		return true
-	}
-	if isDeepSeekDeterministicPassthroughError(account, statusCode, responseBody) {
-		return false
 	}
 	if account != nil && account.IsPoolMode() && account.IsPoolModeRetryableStatus(statusCode) {
 		return true
@@ -1081,8 +1066,7 @@ func (s *OpenAIGatewayService) handleFailoverErrorResponsePassthrough(
 		body,
 		upstreamMsg,
 		shouldDisable,
-		!shouldDisable && account.IsPoolMode() && account.IsPoolModeRetryableStatus(resp.StatusCode) &&
-			!isDeepSeekDeterministicPassthroughError(account, resp.StatusCode, body),
+		!shouldDisable && account.IsPoolMode() && account.IsPoolModeRetryableStatus(resp.StatusCode),
 	)
 }
 
@@ -1478,10 +1462,8 @@ func openAIStreamDataStartsVisibleOutput(data, eventType string) bool {
 	return false
 }
 
-// openAIStreamFailedEventErrorCode 提取流内 failed 事件的错误码（小写），
-// 兼容 response.failed 的嵌套形态与裸 error 形态。
-// openAIStreamDataStartsSemanticTTFT reports the first meaningful Responses
-// event for semantic TTFT accounting.
+// openAIStreamDataStartsSemanticTTFT 保留 900194fab 之前的 first_token_ms
+// 口径：跳过 Responses preamble 后，首个语义 SSE 事件即视为首 token。
 func openAIStreamDataStartsSemanticTTFT(data, eventType string) bool {
 	trimmed := strings.TrimSpace(data)
 	if trimmed == "" || trimmed == "[DONE]" {
@@ -1521,6 +1503,8 @@ func openAIStreamDataStartsTTFT(data, eventType string, forceOutput bool, mode s
 	return forceOutput || openAIStreamDataStartsSemanticTTFT(data, eventType)
 }
 
+// openAIStreamFailedEventErrorCode 提取流内 failed 事件的错误码（小写），
+// 兼容 response.failed 的嵌套形态与裸 error 形态。
 func openAIStreamFailedEventErrorCode(payload []byte) string {
 	code := strings.ToLower(strings.TrimSpace(gjson.GetBytes(payload, "response.error.code").String()))
 	if code == "" {
@@ -1573,14 +1557,37 @@ func logOpenAICapacityFailoverSuppressed(
 // 客户端内置的退避重试。
 const openAICapacityShedRetryableClientCode = "server_error"
 
+// openAICapacityShedRetryDelayFieldNames 是容量降载事件转发给客户端前需要剥离的
+// 重试延时字段。OpenAI 上游在容量降载事件中常附带 error.headers.retry-after /
+// retry-after-ms（例如 326s），客户端（如 Codex CLI）一旦解析到这些字段就会用上游
+// 给出的数分钟等待覆盖客户端内置的毫秒级指数退避，导致客户端长时间挂起在
+// Reconnecting 状态。rate_limit_exceeded 不经过本函数，其配额重置时间不受影响。
+var openAICapacityShedRetryDelayFieldNames = []string{
+	"retry_after",
+	"retry_after_ms",
+	"resets_at",
+	"resets_in_seconds",
+}
+
+func isOpenAICapacityShedRetryAfterHeaderKey(key string) bool {
+	switch strings.ToLower(strings.TrimSpace(key)) {
+	case "retry-after", "retry-after-ms", "retry_after", "retry_after_ms":
+		return true
+	default:
+		return false
+	}
+}
+
 // sanitizeOpenAICapacityShedErrorCodeForClient 把即将写给下游客户端的
-// error / response.failed 事件中的容量降载错误码改写为客户端可重试的错误码。
+// error / response.failed 事件中的容量降载错误码改写为客户端可重试的错误码，
+// 并剥离上游附带的 retry-after 重试延时字段。
 // 走到转发这一步说明网关侧 failover 已不可用（流中途）或已用尽；保留原始降载码
-// 只会让客户端就地终止会话。错误消息原样保留；监控与账号状态判定都基于改写前
+// 只会让客户端就地终止会话，而保留数分钟级的 retry-after 则会让客户端跳过内置的
+// 毫秒级退避、长时间卡在重连倒计时。错误消息原样保留；监控与账号状态判定都基于改写前
 // 的原始 payload，不受影响。rate_limit 等其他错误码一律不动（客户端依赖
 // rate_limit_exceeded 原码解析重试延时）。
 func sanitizeOpenAICapacityShedErrorCodeForClient(payload []byte) ([]byte, bool) {
-	if len(payload) == 0 || !gjson.ValidBytes(payload) || !isOpenAIUpstreamCapacityShedEvent(payload) {
+	if len(payload) == 0 || !bytes.Contains(payload, []byte(`"error"`)) || !gjson.ValidBytes(payload) || !isOpenAIUpstreamCapacityShedEvent(payload) {
 		return payload, false
 	}
 	updated := payload
@@ -1591,15 +1598,61 @@ func sanitizeOpenAICapacityShedErrorCodeForClient(payload []byte) ([]byte, bool)
 			continue
 		}
 		code := strings.ToLower(strings.TrimSpace(gjson.GetBytes(updated, path).String()))
-		if code != "" && code != "server_is_overloaded" && code != "slow_down" {
+		if code != "" && code != "server_is_overloaded" && code != "slow_down" && code != openAICapacityShedRetryableClientCode {
 			continue
 		}
-		next, err := sjson.SetBytes(updated, path, openAICapacityShedRetryableClientCode)
-		if err != nil {
-			return payload, false
+		if code != openAICapacityShedRetryableClientCode {
+			next, err := sjson.SetBytes(updated, path, openAICapacityShedRetryableClientCode)
+			if err != nil {
+				return payload, false
+			}
+			updated = next
+			changed = true
 		}
-		updated = next
-		changed = true
+		headersPath := parent + ".headers"
+		if headersResult := gjson.GetBytes(updated, headersPath); headersResult.IsObject() {
+			var removeKeys []string
+			remainingKeys := 0
+			headersResult.ForEach(func(k, _ gjson.Result) bool {
+				key := k.String()
+				if isOpenAICapacityShedRetryAfterHeaderKey(key) {
+					removeKeys = append(removeKeys, key)
+				} else {
+					remainingKeys++
+				}
+				return true
+			})
+			if len(removeKeys) > 0 {
+				if remainingKeys == 0 {
+					next, err := sjson.DeleteBytes(updated, headersPath)
+					if err != nil {
+						return payload, false
+					}
+					updated = next
+				} else {
+					for _, key := range removeKeys {
+						next, err := sjson.DeleteBytes(updated, headersPath+"."+key)
+						if err != nil {
+							return payload, false
+						}
+						updated = next
+					}
+				}
+				changed = true
+			}
+		}
+		for _, field := range openAICapacityShedRetryDelayFieldNames {
+			fieldPath := parent + "." + field
+			if !gjson.GetBytes(updated, fieldPath).Exists() {
+				continue
+			}
+			next, err := sjson.DeleteBytes(updated, fieldPath)
+			if err != nil {
+				return payload, false
+			}
+			updated = next
+			changed = true
+		}
 	}
 	return updated, changed
 }
@@ -1939,7 +1992,8 @@ func (s *OpenAIGatewayService) handleOpenAIStreamTerminalAccountSideEffects(
 		}
 		accountHeaders := headers
 		if statusCode == http.StatusTooManyRequests {
-			// Preserve only quota headers that belong to the semantic 429.
+			// 普通模型的流式 429 不能继承外层 HTTP 200 的全局 quota 快照；
+			// 只有 OAuth/SetupToken 的 Spark 配额 429 才需要保留 headers 读取明确的 5h/7d reset。
 			accountHeaders = openAIWSSemantic429Headers(account, model, headers)
 		}
 		return statusCode, s.handleOpenAIAccountUpstreamError(ctx, account, statusCode, accountHeaders, payload, model)
@@ -1949,18 +2003,20 @@ func (s *OpenAIGatewayService) handleOpenAIStreamTerminalAccountSideEffects(
 }
 
 func openAIStreamFailedEventRetryableOnSameAccount(account *Account, payload []byte, message string) bool {
+	return openAIStreamFailedEventRetryableOnSameAccountWithHeaders(account, nil, payload, message)
+}
+
+func openAIStreamFailedEventRetryableOnSameAccountWithHeaders(account *Account, headers http.Header, payload []byte, message string) bool {
 	if account == nil {
 		return false
 	}
-	// 容量降载是请求级信号，不是账号级故障：上游只是让本次请求稍后再试。
-	// 换账号并不改变被降载的因素（客户端身份、模型容量都与账号无关），
-	// 只会让单个请求把整池账号逐个消耗掉，最终仍以同一个错误告终。
-	// 因此先在同一账号上做有界重试，用尽后才按常规流程切号。
+	// 容量降载是请求级信号，不是账号级故障：短时过载先在同一账号上做有界重试；
+	// 若上游明确建议等待时长超过单次同号重试预算上限，非池模式单凭据账号不再盲目原地重放，直接优先尝试其他可用账号。
 	if isOpenAIUpstreamCapacityShedEvent(payload) {
-		return true
-	}
-	if isDeepSeekDeterministicPassthroughError(account, openAIStreamFailedEventSemanticStatus(payload, message), payload) {
-		return false
+		upstreamRetryAfter, _ := parseUpstreamRetryAfterDelay(headers, payload)
+		if openAICapacityShedAllowsSameAccountRetry(upstreamRetryAfter) {
+			return true
+		}
 	}
 	if !account.IsPoolMode() {
 		return false
@@ -1969,6 +2025,12 @@ func openAIStreamFailedEventRetryableOnSameAccount(account *Account, payload []b
 	return account.IsPoolModeRetryableStatus(semanticStatus) ||
 		isOpenAITransientProcessingError(http.StatusBadRequest, message, payload)
 }
+
+// openAIStreamFailedAfterOutputKind is the ops upstream-error kind for failures
+// that arrive once semantic output has already been committed downstream. The
+// stream cannot be replayed at that point, so these events are diagnostics-only
+// and must stay distinguishable from pre-output failover attempts.
+const openAIStreamFailedAfterOutputKind = "stream_failed_after_output"
 
 func (s *OpenAIGatewayService) recordOpenAIStreamUpstreamError(
 	c *gin.Context,
@@ -2059,7 +2121,7 @@ func (s *OpenAIGatewayService) newOpenAIStreamFailoverErrorWithModel(
 			"message": message,
 		},
 	})
-	retryableOnSameAccount := openAIStreamFailedEventRetryableOnSameAccount(account, payload, message)
+	retryableOnSameAccount := openAIStreamFailedEventRetryableOnSameAccountWithHeaders(account, headers, payload, message)
 	// 流终止事件承载在 HTTP 200 内，外层响应头描述的是成功流状态，而不是语义上的
 	// 429 事件。仅在配额分类时忽略这些头；故障转移错误仍保留它们，使 Retry-After
 	// 和请求 ID 能继续传递给后续处理。
@@ -2080,7 +2142,47 @@ func (s *OpenAIGatewayService) newOpenAIStreamFailoverErrorWithModel(
 	return failoverErr
 }
 
-func (s *OpenAIGatewayService) nonStreamingTerminalFailureFailover(c *gin.Context, resp *http.Response, account *Account, passthrough bool, terminalType string, payload []byte, message string, canonicalModel ...string) *UpstreamFailoverError {
+// nonStreamingTerminalFailureFailover applies the streaming path's terminal-event
+// verdict to a stream=false request whose upstream answered with SSE anyway
+// (other sub2api instances and several OpenAI-compatible upstreams do this).
+//
+// Both handleSSEToJSON and handlePassthroughSSEToJSON collapsed every terminal
+// `response.failed` / `error` frame into writeOpenAINonStreamingProtocolError, a
+// fixed 502. The streaming readers sitting a few hundred lines away classify the
+// very same frame with openAIStreamFailedEventShouldFailover /
+// openAIStreamErrorEventShouldFailover and return an UpstreamFailoverError, so an
+// upstream capacity error switched accounts when stream=true and was handed to the
+// caller verbatim when stream=false — with other schedulable accounts still in the
+// pool. Same event, same upstream, opposite outcome, decided only by a request flag
+// the upstream never saw.
+//
+// Dispatching on terminalType keeps the two verdicts distinct exactly as the
+// streaming readers do: a bare `error` frame goes through the conservative
+// classifier that fails over only on positively transient markers, while
+// `response.failed` uses the fuller one.
+//
+// Replay is safe here because the body was fully buffered by
+// ReadUpstreamResponseBody and this runs before any semantic byte is written.
+// Whether a failover actually happens stays the handler's call:
+// openAIForwardMayFailover compares OpenAICompactKeepaliveAdjustedWrittenSize
+// against its pre-Forward snapshot, so a request that already emitted output is
+// refused there (#3887). This function only declines to propose failover once the
+// service has explicitly committed a response, and never re-implements the
+// keepalive accounting — a second copy of that rule would drift from the handler's.
+//
+// A nil account means there is nothing to fail over from: newOpenAIStreamFailoverError
+// records ops attribution and account health against it, so those callers keep the
+// protocol-error behaviour.
+func (s *OpenAIGatewayService) nonStreamingTerminalFailureFailover(
+	c *gin.Context,
+	resp *http.Response,
+	account *Account,
+	passthrough bool,
+	terminalType string,
+	payload []byte,
+	message string,
+	canonicalModel ...string,
+) *UpstreamFailoverError {
 	if account == nil || IsResponseCommitted(c) {
 		return nil
 	}
@@ -2088,19 +2190,16 @@ func (s *OpenAIGatewayService) nonStreamingTerminalFailureFailover(c *gin.Contex
 	if terminalType == "error" {
 		shouldFailover = openAIStreamErrorEventShouldFailover(payload, message)
 	}
-	if isDeepSeekDeterministicPassthroughError(account, openAIStreamFailedEventSemanticStatus(payload, message), payload) {
-		shouldFailover = false
-	}
 	if !shouldFailover {
 		return nil
 	}
 	var headers http.Header
-	requestID := ""
+	upstreamRequestID := ""
 	if resp != nil {
 		headers = resp.Header
-		requestID = strings.TrimSpace(resp.Header.Get("x-request-id"))
+		upstreamRequestID = strings.TrimSpace(resp.Header.Get("x-request-id"))
 	}
-	return s.newOpenAIStreamFailoverErrorWithModel(c, account, passthrough, requestID, payload, message, firstNonEmpty(canonicalModel...), headers)
+	return s.newOpenAIStreamFailoverErrorWithModel(c, account, passthrough, upstreamRequestID, payload, message, firstNonEmpty(canonicalModel...), headers)
 }
 
 func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
@@ -2155,6 +2254,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 	responseFailedPending := false
 	var bareErrorPayload []byte
 	bareErrorAccountSideEffectsPending := false
+	afterOutputFailureRecorded := false
 	// Passthrough leaves upstream events untouched; the tracker only learns the
 	// upstream created_at so a synthesized response.failed matches the stream.
 	var createdAtTracker responsesCreatedAtStamper
@@ -2228,6 +2328,13 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 		if bareErrorAccountSideEffectsPending {
 			s.handleOpenAIStreamTerminalAccountSideEffects(c, account, bareErrorPayload, failedMessage, resp.Header, mappedModel)
 			bareErrorAccountSideEffectsPending = false
+			if !afterOutputFailureRecorded {
+				// The bare error is the only failure signal when the upstream ends
+				// the stream without an authoritative response.failed. Record the
+				// original payload so the post-output failure stays queryable.
+				s.recordOpenAIStreamUpstreamError(c, account, true, upstreamRequestID, openAIStreamFailedAfterOutputKind, bareErrorPayload, failedMessage)
+				afterOutputFailureRecorded = true
+			}
 		}
 		if clientDisconnected || !writePendingLines() {
 			return
@@ -2363,11 +2470,12 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 					} else {
 						s.handleOpenAIStreamTerminalAccountSideEffects(c, account, dataBytes, failedMessage, resp.Header, mappedModel)
 						bareErrorAccountSideEffectsPending = false
-					}
-					if eventType == "response.failed" {
-						// The stream cannot be replayed after semantic output. Preserve the
-						// terminal event, while making the upstream failure queryable.
-						s.recordOpenAIStreamUpstreamError(c, account, true, upstreamRequestID, "stream_failed", dataBytes, failedMessage)
+						if !afterOutputFailureRecorded {
+							// The stream cannot be replayed after semantic output. Preserve the
+							// terminal event, while making the upstream failure queryable.
+							s.recordOpenAIStreamUpstreamError(c, account, true, upstreamRequestID, openAIStreamFailedAfterOutputKind, dataBytes, failedMessage)
+							afterOutputFailureRecorded = true
+						}
 					}
 				}
 				if !outputStarted {
@@ -2377,9 +2485,6 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 							shouldFailover = openAIStreamErrorEventShouldFailover(dataBytes, failedMessage)
 						} else {
 							shouldFailover = openAIStreamFailedEventShouldFailover(dataBytes, failedMessage)
-						}
-						if isDeepSeekDeterministicPassthroughError(account, openAIStreamFailedEventSemanticStatus(dataBytes, failedMessage), dataBytes) {
-							shouldFailover = false
 						}
 					}
 					if shouldFailover {
@@ -2585,7 +2690,18 @@ func (s *OpenAIGatewayService) handleNonStreamingResponsePassthrough(
 	// The ChatGPT OAuth upstream may omit Content-Type while still sending SSE,
 	// so OAuth accounts also fall back to the body framing (same rule as
 	// handleNonStreamingResponse).
-	if isEventStreamResponse(resp.Header) || (account != nil && account.Type == AccountTypeOAuth && bodyHasSSEFraming(body)) {
+	bodyLooksLikeSSE := bodyHasSSEFraming(body)
+	if isEventStreamResponse(resp.Header) {
+		// A complete JSON document can arrive with text/event-stream; keep the
+		// JSON path when the body carries usage so the request is not recorded
+		// with zero usage through the SSE bridge (#9267).
+		if bodyLooksLikeSSE {
+			return s.handlePassthroughSSEToJSON(resp, c, account, body, originalModel, mappedModel)
+		}
+		if _, usageOK := extractOpenAIUsageFromJSONBytes(body); !usageOK {
+			return s.handlePassthroughSSEToJSON(resp, c, account, body, originalModel, mappedModel)
+		}
+	} else if account != nil && account.Type == AccountTypeOAuth && bodyLooksLikeSSE {
 		return s.handlePassthroughSSEToJSON(resp, c, account, body, originalModel, mappedModel)
 	}
 
@@ -2608,6 +2724,14 @@ func (s *OpenAIGatewayService) handleNonStreamingResponsePassthrough(
 	contentType := resp.Header.Get("Content-Type")
 	if contentType == "" {
 		contentType = "application/json"
+	}
+	// The body was accepted as JSON above, so a text/event-stream declaration
+	// on the upstream response would make clients parse the JSON as SSE.
+	// Set the header explicitly: c.Data keeps an existing Content-Type that
+	// writeOpenAIPassthroughResponseHeaders copied from the upstream.
+	if isEventStreamResponse(resp.Header) {
+		contentType = "application/json"
+		c.Writer.Header().Set("Content-Type", contentType)
 	}
 	if originalModel != "" && mappedModel != "" && originalModel != mappedModel {
 		body = s.replaceModelInResponseBody(body, mappedModel, originalModel)

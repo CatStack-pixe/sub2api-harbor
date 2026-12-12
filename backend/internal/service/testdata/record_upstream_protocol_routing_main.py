@@ -45,10 +45,6 @@ func TestRecordUpstreamProtocolRoutingMainGolden(t *testing.T) {
         output = root / "routing_main_golden.json"
         environment = dict(os.environ, ROUTING_MATRIX_RECORD_OUTPUT=str(output))
         subprocess.run(
-            ["go", "generate", "./ent"],
-            cwd=root / "backend", env=environment, check=True,
-        )
-        subprocess.run(
             ["go", "test", "-tags", "unit", "./internal/service/", "-run", "^TestRecordUpstreamProtocolRoutingMainGolden$", "-count=1"],
             cwd=root / "backend", env=environment, check=True,
         )

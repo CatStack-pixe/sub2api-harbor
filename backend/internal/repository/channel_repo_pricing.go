@@ -60,48 +60,34 @@ func (r *channelRepository) UpdateModelPricing(ctx context.Context, pricing *ser
 	if err != nil {
 		return err
 	}
-	return r.runInTx(ctx, func(tx *sql.Tx) error {
-		modelsJSON, err := json.Marshal(pricing.Models)
-		if err != nil {
-			return fmt.Errorf("marshal models: %w", err)
-		}
-		timePricingJSON, err := marshalChannelTimePricing(pricing.TimePricing)
-		if err != nil {
-			return err
-		}
-		billingMode := pricing.BillingMode
-		if billingMode == "" {
-			billingMode = service.BillingModeToken
-		}
-		result, err := tx.ExecContext(ctx,
-			`UPDATE channel_model_pricing
-			 SET models = $1, billing_mode = $2, input_price = $3, output_price = $4, cache_write_price = $5, cache_write_1h_price = $6, cache_write_12h_price = $7, cache_read_price = $8, fast_multiplier = $9, flex_multiplier = $10, ultrafast_multiplier = $11, reasoning_effort_multipliers = $12, image_input_price = $13, image_output_price = $14, per_request_price = $15, time_pricing = $16, platform = $17, updated_at = NOW()
-			 WHERE id = $18`,
-			modelsJSON, billingMode, pricing.InputPrice, pricing.OutputPrice, pricing.CacheWritePrice, pricing.CacheWrite1hPrice, pricing.CacheWrite12hPrice, pricing.CacheReadPrice,
-			pricing.FastMultiplier, pricing.FlexMultiplier, pricing.UltrafastMultiplier, reasoningEffortMultipliersJSON, pricing.ImageInputPrice, pricing.ImageOutputPrice, pricing.PerRequestPrice,
-			timePricingJSON, pricing.Platform, pricing.ID,
-		)
-		if err != nil {
-			return fmt.Errorf("update model pricing: %w", err)
-		}
-		rows, err := result.RowsAffected()
-		if err != nil {
-			return fmt.Errorf("check updated model pricing rows: %w", err)
-		}
-		if rows == 0 {
-			return fmt.Errorf("pricing entry not found: %d", pricing.ID)
-		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM channel_pricing_time_windows WHERE pricing_id = $1`, pricing.ID); err != nil {
-			return fmt.Errorf("delete pricing time windows: %w", err)
-		}
-		for i := range pricing.TimeWindows {
-			pricing.TimeWindows[i].PricingID = pricing.ID
-			if err := createTimeWindowExec(ctx, tx, &pricing.TimeWindows[i]); err != nil {
-				return fmt.Errorf("insert pricing time window: %w", err)
-			}
-		}
-		return nil
-	})
+	reasoningEffortMultipliersJSON, err := marshalReasoningEffortMultipliers(pricing.ReasoningEffortMultipliers)
+	if err != nil {
+		return err
+	}
+	timePricingJSON, err := marshalChannelTimePricing(pricing.TimePricing)
+	if err != nil {
+		return err
+	}
+	billingMode := pricing.BillingMode
+	if billingMode == "" {
+		billingMode = service.BillingModeToken
+	}
+	result, err := r.db.ExecContext(ctx,
+		`UPDATE channel_model_pricing
+		 SET models = $1, billing_mode = $2, input_price = $3, output_price = $4, cache_write_price = $5, cache_write_1h_price = $6, cache_write_12h_price = $7, cache_read_price = $8, fast_multiplier = $9, flex_multiplier = $10, ultrafast_multiplier = $11, reasoning_effort_multipliers = $12, image_input_price = $13, image_output_price = $14, per_request_price = $15, time_pricing = $16, platform = $17, updated_at = NOW()
+		 WHERE id = $18`,
+		modelsJSON, billingMode, pricing.InputPrice, pricing.OutputPrice, pricing.CacheWritePrice, pricing.CacheWrite1hPrice, pricing.CacheWrite12hPrice, pricing.CacheReadPrice,
+		pricing.FastMultiplier, pricing.FlexMultiplier, pricing.UltrafastMultiplier, reasoningEffortMultipliersJSON, pricing.ImageInputPrice, pricing.ImageOutputPrice, pricing.PerRequestPrice,
+		timePricingJSON, pricing.Platform, pricing.ID,
+	)
+	if err != nil {
+		return fmt.Errorf("update model pricing: %w", err)
+	}
+	rows, _ := result.RowsAffected()
+	if rows == 0 {
+		return fmt.Errorf("pricing entry not found: %d", pricing.ID)
+	}
+	return nil
 }
 
 func (r *channelRepository) DeleteModelPricing(ctx context.Context, id int64) error {

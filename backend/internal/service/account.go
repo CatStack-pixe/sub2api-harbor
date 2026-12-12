@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"math"
 	"net/url"
 	"reflect"
 	"slices"
@@ -148,6 +149,25 @@ type TempUnschedulableRule struct {
 	Scope string `json:"scope,omitempty"`
 }
 
+// matchesSchedulingGroup accepts both the full account and the scheduler projection.
+func (a *Account) matchesSchedulingGroup(groupID *int64) bool {
+	if a == nil {
+		return false
+	}
+	if groupID == nil {
+		return len(a.GroupIDs) == 0 && len(a.AccountGroups) == 0
+	}
+	if slices.Contains(a.GroupIDs, *groupID) {
+		return true
+	}
+	for _, binding := range a.AccountGroups {
+		if binding.GroupID == *groupID {
+			return true
+		}
+	}
+	return false
+}
+
 func (a *Account) IsActive() bool {
 	return a.Status == StatusActive
 }
@@ -281,104 +301,62 @@ func (a *Account) IsGrok() bool {
 	return a.Platform == PlatformGrok
 }
 
-func (a *Account) IsAgnes() bool {
-	return a != nil && a.Platform == PlatformAgnes
-}
-
-func (a *Account) IsDeepSeek() bool {
-	return a != nil && a.Platform == PlatformDeepSeek
-}
-
-func (a *Account) IsNvidia() bool {
-	return a != nil && a.Platform == PlatformNvidia
-}
-
-func (a *Account) IsTokenRhythm() bool {
-	return a != nil && a.Platform == PlatformTokenRhythm
-}
-
-func (a *Account) IsKimi() bool {
-	return a != nil && a.Platform == PlatformKimi
-}
-
-func (a *Account) IsChatAnywhere() bool {
-	return a != nil && a.Platform == PlatformChatAnywhere
-}
-
-func (a *Account) IsGLM() bool {
-	return a != nil && a.Platform == PlatformGLM
-}
-
-func (a *Account) IsModelScope() bool {
-	return a != nil && a.Platform == PlatformModelScope
-}
-
-func (a *Account) IsDashScope() bool {
-	return a != nil && a.Platform == PlatformDashScope
-}
-
-func (a *Account) IsMiniMax() bool {
-	return a != nil && a.Platform == PlatformMiniMax
-}
-
 func (a *Account) IsTypeSafe() bool {
 	return a != nil && a.Platform == PlatformTypeSafe
-}
-
-func (a *Account) IsVolcengine() bool {
-	return a != nil && a.Platform == PlatformVolcengine
-}
-
-func (a *Account) IsTierflow() bool {
-	return a != nil && a.Platform == PlatformTierflow
-}
-
-func (a *Account) IsSenseNova() bool {
-	return a != nil && a.Platform == PlatformSenseNova
-}
-
-func (a *Account) IsSenseAudio() bool {
-	return a != nil && a.Platform == PlatformSenseAudio
 }
 
 func (a *Account) IsGrokOAuth() bool {
 	return a.IsGrok() && a.Type == AccountTypeOAuth
 }
 
+// IsKimi / IsZhipu / IsDeepseek 标识国产 OpenAI 兼容供应商账号。
+func (a *Account) IsKimi() bool {
+	return a.Platform == PlatformKimi
+}
+
 func (a *Account) IsZhipu() bool {
-	return a != nil && a.Platform == PlatformZhipu
+	return a.Platform == PlatformZhipu
 }
 
 func (a *Account) IsDeepseek() bool {
-	return a != nil && a.Platform == PlatformDeepseek
+	return a.Platform == PlatformDeepseek
 }
 
-// IsCNProvider 报告是否为国产 OpenAI 兼容供应商（kimi/zhipu/deepseek/sensenova）。
+func (a *Account) IsMiniMax() bool {
+	return a.Platform == PlatformMiniMax
+}
+
+// IsCNProvider 报告是否为国产 OpenAI 兼容供应商（kimi/zhipu/deepseek/minimax）。
 func (a *Account) IsCNProvider() bool {
 	return a != nil && IsCNProvider(a.Platform)
 }
 
-// IsOpenAICompatible 报告账号是否走 OpenAI 网关（OpenAI 协议族）。
-// openai/grok 原生走 OpenAI 网关；kimi/zhipu/deepseek/sensenova 同为 OpenAI Chat Completions
-// 兼容上游，也经 OpenAI 网关转发。
-func (a *Account) IsOpenAICompatible() bool {
-	return a != nil && domain.UsesOpenAIGateway(a.Platform)
+// IsOllamaCloud 报告账号平台是否为 Ollama Cloud。
+func (a *Account) IsOllamaCloud() bool {
+	return a != nil && IsOllamaCloud(a.Platform)
 }
 
-// ShouldUseOpenAIResponsesAPI reports whether this OpenAI-compatible account
-// accepts native Responses requests. Chat-only providers use the compatibility
-// bridge so every upstream request is sent to /v1/chat/completions.
-func (a *Account) ShouldUseOpenAIResponsesAPI() bool {
-	if a == nil {
-		return false
+// GetOllamaCloudAccountMode 返回 Ollama Cloud 账号的额度模式
+// （AccountModeOllamaLegacy / AccountModeOllamaCredits）。非 ollama_cloud 平台
+// 或非 apikey 类型返回空串；credentials 未设置或值不认识时默认 legacy
+// （保守：legacy 有 5h/7d 滚动窗口 → 受阈值停调保护，默认 credits 会让存量
+// legacy 账号失去保护）。与 GetAccountMode（国产 payg/coding 白名单）互不影响。
+func (a *Account) GetOllamaCloudAccountMode() string {
+	if a == nil || !a.IsOllamaCloud() || a.Type != AccountTypeAPIKey {
+		return ""
 	}
-	if a.IsMultiProtocolAPIKey() {
-		return a.UsesNativeCNResponses()
+	if strings.TrimSpace(a.GetCredential("account_mode")) == AccountModeOllamaCredits {
+		return AccountModeOllamaCredits
 	}
-	return !a.IsAgnes() && !a.IsDeepSeek() && !a.IsNvidia() && !a.IsTokenRhythm() &&
-		!a.IsKimi() && !a.IsChatAnywhere() && !a.IsGLM() && !a.IsModelScope() &&
-		!a.IsDashScope() && !a.IsMiniMax() && !a.IsVolcengine() && !a.IsSenseNova() && !a.IsSenseAudio() && !a.IsTierflow() && !a.IsCline() &&
-		openai_compat.ShouldUseResponsesAPI(a.Extra)
+	return AccountModeOllamaLegacy
+}
+
+// IsOpenAICompatible 报告账号是否走 OpenAI 网关（OpenAI 协议族）。
+// openai/grok 原生走 OpenAI 网关；国产供应商同为 OpenAI Chat Completions
+// 兼容上游，也经 OpenAI 网关转发。OpenCode 与 Ollama Cloud 同样经 OpenAI
+// 网关按模型/协议分流。
+func (a *Account) IsOpenAICompatible() bool {
+	return a != nil && domain.UsesOpenAIGateway(a.Platform)
 }
 
 func (a *Account) GeminiOAuthType() string {
@@ -499,6 +477,44 @@ func (a *Account) GetCredentialAsInt64(key string) int64 {
 	case string:
 		if i, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64); err == nil {
 			return i
+		}
+	}
+	return 0
+}
+
+// GetCredentialAsFloat64 返回浮点型凭据值，缺失、无法解析或非有限值（NaN/±Inf，
+// strconv.ParseFloat 接受 "Inf"/"NaN"）时返回 0。与 GetCredentialAsInt64 同样的类型
+// 容忍（JSONB 数字为 float64/json.Number，运营也可能手写成字符串），供 Ollama Cloud
+// monthly_credit_usd 等金额键读取；非有限值进入 DTO 会让 JSON 序列化失败。
+func (a *Account) GetCredentialAsFloat64(key string) float64 {
+	if f := a.getCredentialAsFloat64(key); !math.IsNaN(f) && !math.IsInf(f, 0) {
+		return f
+	}
+	return 0
+}
+
+func (a *Account) getCredentialAsFloat64(key string) float64 {
+	if a == nil || a.Credentials == nil {
+		return 0
+	}
+	val, ok := a.Credentials[key]
+	if !ok || val == nil {
+		return 0
+	}
+	switch v := val.(type) {
+	case float64:
+		return v
+	case int64:
+		return float64(v)
+	case int:
+		return float64(v)
+	case json.Number:
+		if f, err := v.Float64(); err == nil {
+			return f
+		}
+	case string:
+		if f, err := strconv.ParseFloat(strings.TrimSpace(v), 64); err == nil {
+			return f
 		}
 	}
 	return 0
@@ -1061,7 +1077,31 @@ func (a *Account) isModelMappingSupported(requestedModel string) bool {
 		if a.Platform == PlatformDeepseek {
 			return isDeepseekServableModel(requestedModel)
 		}
+		// ollama_cloud 运行时白名单：空映射时 extra.allowed_models 清单就是
+		// 唯一可出站白名单；既无映射也无清单则 deny-all（不支持任何模型）。
+		// 与保存期门禁 validateOllamaCloudAccountModelPricingGate 的「mapping
+		// 或清单至少其一」语义对齐。空映射下请求的公开模型名即出站名
+		// （ResolveMappedModel 原样透传），清单项又是按出站名断言过定价的，
+		// 因此对公开名做精确匹配即可；保存期门禁已确保清单不含通配符
+		// （通配符串无法解析到定价，保存即被拒）。
+		if a.IsOllamaCloud() {
+			allowed := ollamaCloudOutboundModelNames(a)
+			if len(allowed) == 0 {
+				return false
+			}
+			trimmed := strings.TrimSpace(requestedModel)
+			for _, model := range allowed {
+				if model == trimmed {
+					return true
+				}
+			}
+			return false
+		}
 		return true // 无映射 = 允许所有
+	}
+	if a.IsOllamaCloud() {
+		mapped, matched := a.ResolveMappedModel(requestedModel)
+		return matched && strings.TrimSpace(mapped) != ""
 	}
 	if mappingSupportsRequestedModel(mapping, requestedModel) {
 		return true
@@ -1598,78 +1638,21 @@ func (a *Account) IsOpenAIApiKey() bool {
 }
 
 // GetOpenAIBaseURL 解析 OpenAI 协议族账号的上游 base_url。
-// 适用 openai 与国产 OpenAI 兼容供应商（kimi/zhipu/deepseek/sensenova）；grok 走 GetGrokBaseURL，
-// 此处对 grok 返回 "" 以保持原有行为。
+// 适用 openai、国产 OpenAI 兼容供应商（kimi/zhipu/deepseek）、OpenCode Go 与
+// Ollama Cloud；grok 走 GetGrokBaseURL，此处对 grok 返回 "" 以保持原有行为。
 func (a *Account) GetOpenAIBaseURL() string {
-	if a == nil || a.IsGrok() || (!a.IsOpenAICompatible() && !a.IsMultiProtocolAPIKey()) {
+	if !a.IsOpenAI() && !a.IsMultiProtocolAPIKey() {
 		return ""
 	}
-	if a.IsChatAnywhere() {
-		baseURL := strings.TrimRight(strings.TrimSpace(a.GetCredential("base_url")), "/")
-		if baseURL == ChatAnywhereGlobalBaseURL || baseURL == ChatAnywhereChinaBaseURL {
-			return baseURL
-		}
-		return ChatAnywhereChinaBaseURL
-	}
-	if a.IsGLM() {
-		baseURL := strings.TrimRight(strings.TrimSpace(a.GetCredential("base_url")), "/")
-		if baseURL == GLMDefaultBaseURL {
-			return baseURL
-		}
-		return GLMDefaultBaseURL
-	}
-	if a.IsMultiProtocolAPIKey() {
-		if a.IsKimi() {
-			_, hasMode := a.Credentials["account_mode"]
-			_, hasProtocol := a.Credentials["api_protocol"]
-			_, hasProtocolURLs := a.Credentials["api_base_urls"]
-			if !hasMode && !hasProtocol && !hasProtocolURLs {
-				if baseURL := strings.TrimRight(strings.TrimSpace(a.GetCredential("base_url")), "/"); isKimiBaseURL(baseURL) {
-					return baseURL
-				}
-				return KimiDefaultBaseURL
+	if a.IsMultiProtocolAPIKey() && a.IsAdaptiveAPIProtocol() {
+		if baseURLs, ok := a.Credentials["api_base_urls"].(map[string]any); ok {
+			if baseURL, ok := baseURLs[APIProtocolChatCompletions].(string); ok && strings.TrimSpace(baseURL) != "" {
+				return strings.TrimSpace(baseURL)
 			}
-			if a.GetAccountMode() == AccountModeCoding {
-				baseURL := strings.TrimRight(strings.TrimSpace(a.GetCredential("base_url")), "/")
-				if isKimiCodingBaseURL(baseURL) {
-					return baseURL
-				}
-			}
-		}
-		if a.IsAdaptiveAPIProtocol() {
-			if baseURLs, ok := a.Credentials["api_base_urls"].(map[string]any); ok {
-				if baseURL, ok := baseURLs[APIProtocolChatCompletions].(string); ok && strings.TrimSpace(baseURL) != "" {
-					return strings.TrimRight(strings.TrimSpace(baseURL), "/")
-				}
-			}
-		}
-		if !a.IsKimi() && (a.Type == AccountTypeAPIKey || a.Type == AccountTypeUpstream) {
-			if baseURL := strings.TrimRight(strings.TrimSpace(a.GetCredential("base_url")), "/"); baseURL != "" {
-				return baseURL
-			}
-		}
-		// 平台默认 base_url：CN 供应商按 account_mode 选择 payg / coding 默认值。
-		switch a.Platform {
-		case PlatformKimi:
-			if a.GetAccountMode() == AccountModeCoding {
-				return DefaultKimiCodingBaseURL
-			}
-			return DefaultKimiPayGBaseURL
-		case PlatformZhipu:
-			if a.GetAccountMode() == AccountModeCoding {
-				return DefaultZhipuCodingBaseURL
-			}
-			return DefaultZhipuPayGBaseURL
-		case PlatformDeepSeek:
-			return DefaultDeepseekBaseURL
-		case PlatformSenseNova:
-			return SenseNovaDefaultBaseURL
-		case PlatformSenseAudio:
-			return SenseAudioDefaultBaseURL
 		}
 	}
 	if a.Type == AccountTypeAPIKey || a.Type == AccountTypeUpstream {
-		if baseURL := strings.TrimRight(strings.TrimSpace(a.GetCredential("base_url")), "/"); baseURL != "" {
+		if baseURL := strings.TrimSpace(a.GetCredential("base_url")); baseURL != "" {
 			return baseURL
 		}
 	}
@@ -1677,31 +1660,10 @@ func (a *Account) GetOpenAIBaseURL() string {
 	if baseURL := a.defaultProviderBaseURL(APIProtocolChatCompletions); baseURL != "" {
 		return baseURL
 	}
-	switch a.Platform {
-	case PlatformAgnes:
-		return AgnesDefaultBaseURL
-	case PlatformDeepSeek:
-		return DeepSeekDefaultBaseURL
-	case PlatformNvidia:
-		return NvidiaDefaultBaseURL
-	case PlatformTokenRhythm:
-		return TokenRhythmDefaultBaseURL
-	case PlatformModelScope:
-		return ModelScopeDefaultBaseURL
-	case PlatformDashScope:
-		return DashScopeDefaultBaseURL
-	case PlatformMiniMax:
-		return MiniMaxDefaultBaseURL
-	case PlatformVolcengine:
-		return VolcengineDefaultBaseURL
-	case PlatformSenseNova:
-		return SenseNovaDefaultBaseURL
-	case PlatformSenseAudio:
-		return SenseAudioDefaultBaseURL
-	case PlatformTierflow:
-		return TierflowDefaultBaseURL
-	case PlatformCline:
-		return DefaultClineBaseURL
+	if a.IsMultiProtocolAPIKey() {
+		// 多协议网关的缺省端点必须由 provider profile 给出：回落官方域名会把第三方
+		// key 明文发到 api.openai.com。
+		return ""
 	}
 	return "https://api.openai.com"
 }
@@ -1724,10 +1686,11 @@ func (a *Account) IsCodingPlan() bool {
 	return a.GetAccountMode() == AccountModeCoding
 }
 
-// GetAPIProtocol 返回国产供应商账号的上游 API 协议。存储于
+// GetAPIProtocol 返回多协议 API Key 账号的上游 API 协议。存储于
 // credentials["api_protocol"]；缺失或与平台不匹配时回退 chat_completions
-// （与既有行为完全一致）。responses 协议仅 deepseek / kimi / minimax 支持（官方原生
-// Responses 端点，适配 Codex）；zhipu 无此端点。
+// （与既有行为完全一致），opencode_go / ollama_cloud 例外：缺省为 adaptive
+// （按入站协议选择供应商原生端点）。responses 协议仅 deepseek / kimi / minimax 支持
+// （官方原生 Responses 端点，适配 Codex）；zhipu 无此端点。
 func (a *Account) GetAPIProtocol() string {
 	if a == nil || !a.IsMultiProtocolAPIKey() {
 		return APIProtocolChatCompletions
@@ -1744,6 +1707,9 @@ func (a *Account) GetAPIProtocol() string {
 	case APIProtocolChatCompletions:
 		return APIProtocolChatCompletions
 	}
+	if profile := a.providerProfile(); profile != nil && profile.DefaultAPIProtocol != "" {
+		return profile.DefaultAPIProtocol
+	}
 	// 按模型分流的供应商（多模型聚合平台）未显式配置时默认 adaptive。
 	if a.routesByModel() {
 		return APIProtocolAdaptive
@@ -1753,34 +1719,27 @@ func (a *Account) GetAPIProtocol() string {
 
 // SupportsNativeCNResponses 报告该国产供应商是否提供原生 Responses 端点。
 // DeepSeek 官方为 /responses（无 /v1）；Kimi 按量付费与 Coding Plan 均为
-// /v1/responses（moonshot.cn / kimi.com/coding）；MiniMax 为 /v1/responses。
+// /v1/responses（moonshot.cn / kimi.com/coding）；MiniMax 为 /v1/responses；
+// Ollama Cloud 为 /v1/responses（non-stateful，见 normalizeDeepSeekResponsesRequestBody）。
 func (a *Account) SupportsNativeCNResponses() bool {
 	return a.providerSupportsProtocol(APIProtocolResponses)
 }
 
-// UsesNativeCNResponses reports whether this account is configured to use its
-// provider's native Responses protocol.
+// UsesNativeCNResponses 报告当前账号是否应按原生 Responses 协议转发
+// （显式 responses，或 adaptive 且平台具备原生端点）。
 func (a *Account) UsesNativeCNResponses() bool {
 	if a == nil || !a.SupportsNativeCNResponses() {
 		return false
 	}
 	switch a.GetAPIProtocol() {
-	case APIProtocolResponses:
-		return true
-	case APIProtocolAdaptive:
-		if a.IsKimi() {
-			// Existing adaptive Kimi accounts bridge Responses through their
-			// configured chat endpoint unless native Responses is opted into.
-			baseURLs, _ := a.Credentials["api_base_urls"].(map[string]any)
-			baseURL, _ := baseURLs[APIProtocolResponses].(string)
-			return strings.TrimSpace(baseURL) != ""
-		}
+	case APIProtocolResponses, APIProtocolAdaptive:
 		return true
 	default:
 		return false
 	}
 }
 
+// IsAdaptiveAPIProtocol 报告账号是否按入站协议动态选择供应商原生端点。
 func (a *Account) IsAdaptiveAPIProtocol() bool {
 	return a.GetAPIProtocol() == APIProtocolAdaptive
 }
@@ -1802,11 +1761,6 @@ func (a *Account) GetCNProtocolBaseURL(protocol string) string {
 			if baseURL := strings.TrimSpace(a.GetCredential("base_url")); baseURL != "" {
 				return baseURL
 			}
-		}
-	}
-	if !a.IsAdaptiveAPIProtocol() && !a.IsKimi() && (a.Type == AccountTypeAPIKey || a.Type == AccountTypeUpstream) {
-		if baseURL := strings.TrimRight(strings.TrimSpace(a.GetCredential("base_url")), "/"); baseURL != "" {
-			return baseURL
 		}
 	}
 	return a.defaultProviderBaseURL(protocol)
@@ -1851,10 +1805,10 @@ func (a *Account) GetOpenAIFormatBaseURL() string {
 	return a.GetOpenAIBaseURL()
 }
 
-// GetCNAPIKey 返回国产 OpenAI 兼容供应商账号的 api_key 凭据（kimi/zhipu/deepseek/sensenova）。
+// GetCNAPIKey 返回国产 OpenAI 兼容供应商账号的 api_key 凭据（kimi/zhipu/deepseek）。
 // 与 openai 的 GetOpenAIApiKey 区分：后者仅对 openai 平台返回。
 func (a *Account) GetCNAPIKey() string {
-	if a == nil || (!a.IsMultiProtocolAPIKey() && !a.IsCline()) {
+	if a == nil || !a.IsMultiProtocolAPIKey() {
 		return ""
 	}
 	return a.GetCredential("api_key")
@@ -1887,21 +1841,9 @@ func (a *Account) GetCodingPlanProvider() string {
 		return ""
 	}
 	baseURL := strings.ToLower(a.GetOpenAIBaseURL())
-	// Kimi's general OpenAI base resolver intentionally falls back to the
-	// official endpoint for unsupported custom domains. Quota routing must
-	// inspect an explicit base_url before that fallback so those domains are
-	// rejected by the outbound URL policy instead of probing the official host.
-	if a.Platform == PlatformKimi {
-		quotaBaseURL := a.GetOpenAIBaseURL()
-		if configured := strings.TrimRight(strings.TrimSpace(a.GetCredential("base_url")), "/"); configured != "" {
-			quotaBaseURL = configured
-		}
-		if isKimiCodingBaseURL(quotaBaseURL) {
-			return PlatformKimi
-		}
-		return ""
-	}
 	switch {
+	case isKimiCodingBaseURL(a.GetOpenAIBaseURL()):
+		return PlatformKimi
 	case strings.Contains(baseURL, "bigmodel.cn"), strings.Contains(baseURL, "api.z.ai"):
 		return PlatformZhipu
 	case strings.Contains(baseURL, "minimax.io"),
@@ -2050,7 +1992,7 @@ func (a *Account) GetOpenAIProtocolAPIKey() string {
 	if a == nil {
 		return ""
 	}
-	if a.IsMultiProtocolAPIKey() || a.IsCline() || a.IsModelScope() || a.IsDashScope() || a.IsMiniMax() || a.IsVolcengine() || a.IsSenseNova() {
+	if a.IsMultiProtocolAPIKey() {
 		if a.Type != AccountTypeAPIKey {
 			return ""
 		}
@@ -2693,6 +2635,18 @@ func (a *Account) IsCodexCLIOnlyEnabled() bool {
 		return false
 	}
 	enabled, ok := a.Extra["codex_cli_only"].(bool)
+	return ok && enabled
+}
+
+// IsCodexRequestCompressionEnabled reports whether HTTP requests sent from this
+// account to the ChatGPT Codex Responses endpoint are compressed with zstd.
+// Field: accounts.extra.codex_request_compression. Missing or non-boolean
+// values are treated as false.
+func (a *Account) IsCodexRequestCompressionEnabled() bool {
+	if !a.IsOpenAIOAuthLike() || a.Extra == nil {
+		return false
+	}
+	enabled, ok := a.Extra["codex_request_compression"].(bool)
 	return ok && enabled
 }
 

@@ -19,7 +19,7 @@ vi.mock('@/api/admin', () => ({
       batchRefresh: vi.fn(),
       toggleSchedulable: vi.fn()
     },
-    proxies: { getAll: vi.fn().mockResolvedValue([]) },
+    proxies: { getAllWithCount: vi.fn().mockResolvedValue([]) },
     groups: { getAll: vi.fn().mockResolvedValue([]) }
   }
 }))
@@ -125,7 +125,7 @@ describe('admin AccountsView priority column preferences', () => {
 
   it('preserves an existing preference that explicitly hides priority', async () => {
     localStorage.setItem('account-hidden-columns', JSON.stringify(['priority', 'today_stats']))
-    localStorage.setItem('account-hidden-columns-version', 'tierflow-balance-visible-v2')
+    localStorage.setItem('account-hidden-columns-version', 'scheduler-score-hidden-by-default')
 
     const wrapper = mountView()
     await flushPromises()

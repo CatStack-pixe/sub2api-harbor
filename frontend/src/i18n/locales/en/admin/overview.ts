@@ -613,7 +613,7 @@ export default {
       today: 'Today',
       total: 'Last 30d',
       sortBy: 'Sort By',
-      sortCurrentPageOnly: 'Sorts current page only',
+      sortAllMatchingUsers: 'Sorts all matching users',
       noSubscription: 'No subscription',
       publicGroupCount: '+{count} public',
       exclusiveLabel: 'exclusive',
@@ -1054,23 +1054,13 @@ export default {
         gemini: 'Gemini',
         antigravity: 'Antigravity',
         grok: 'Grok',
-        agnes: 'Agnes',
-        deepseek: 'DeepSeek',
         kimi: 'Kimi',
-        nvidia: 'NVIDIA',
-        tokenrhythm: 'TokenRhythm',
-        tierflow: 'Tierflow',
-        senseaudio: 'SenseAudio',
-        chatanywhere: 'ChatAnywhere',
-        glm: 'GLM',
         zhipu: 'Zhipu GLM',
-        modelscope: 'ModelScope',
-        dashscope: 'DashScope',
+        deepseek: 'DeepSeek',
         minimax: 'MiniMax',
-        volcengine: 'Volcengine Ark',
-        sensenova: 'SenseNova',
         opencode_go: 'OpenCode',
         typesafe: 'TypeSafe / Jev',
+        ollama_cloud: 'Ollama Cloud',
         composite: 'Composite',
       },
       deleteConfirm:
@@ -1169,14 +1159,37 @@ export default {
         bufferRangeError: 'Safety buffer must be between 0 and 99.99',
         sumTooHigh: 'Min gross margin plus safety buffer must be less than 100%, otherwise every account would be excluded'
       },
-      modelsList: {
-        title: 'Custom /v1/models Model List',
-        hint: 'Only changes the /v1/models response. Whitelist model calls and account routing are unchanged.',
-        loading: 'Loading model list...',
-        empty: 'No displayable models',
+      modelAllowlist: {
+        title: 'Model Allowlist',
+        hint: 'When enabled, models outside the allowlist are rejected with 404 model_not_found, and model listing endpoints only show allowlisted models. Entries support exact model IDs and * wildcards anywhere (e.g., gpt-*-codex). Note: Claude Code probes with haiku-family models for titles/summaries and /messages/count_tokens is also allowlist-controlled, so make sure the small models you need are selected too.',
+        loading: 'Loading candidate models...',
+        empty: 'No candidate models; add custom entries below',
         selectedSummary: 'Selected {selected} / {total}',
         selectAll: 'Select all',
-        invertSelection: 'Invert'
+        invertSelection: 'Invert',
+        wildcardTag: 'wildcard',
+        customPlaceholder: 'Custom entry, e.g. gpt-*-codex or claude-*',
+        addCustom: 'Add',
+        emptySelectionError: 'The model allowlist is enabled; select or add at least one model entry',
+        errors: {
+          empty: 'Please enter a model entry',
+          duplicate: 'This entry already exists'
+        }
+      },
+      codexModelsManifest: {
+        title: 'Pinned Accounts for Model Lists',
+        hint: 'When enabled, ordinary model lists and Codex Model Manifest are discovered from the pinned accounts first, then merged and filtered using account mappings and the group model list. Rate-limited or overloaded pinned accounts are still used.',
+        enable: 'Fetch model lists with specific accounts',
+        enabledHint: 'Accounts are limited to OpenAI accounts bound to this group, at most 10.',
+        disabledHint: 'Disabled: ordinary lists use local mappings or defaults; Codex uses a local catalog when configured, otherwise scheduler discovery.',
+        accounts: 'Pinned accounts',
+        searchPlaceholder: 'Search accounts (OpenAI accounts in this group)',
+        searchEmpty: 'No matching accounts',
+        fallback: 'Fall back to the scheduler when all pinned accounts are unavailable',
+        fallbackHint: 'Off: return 503 / the upstream error. On: fall back to the existing scheduler path.',
+        selectAtLeastOne: 'Select at least one account after enabling pinned accounts',
+        keepHiddenAutoModes: 'Keep upstream-hidden Codex automatic modes',
+        keepHiddenAutoModesHint: 'Keep automatic modes such as codex-auto-review that upstream already hides from the model picker instead of removing them. Codex then reviews approvals with its dedicated reviewer model, and an otherwise unchanged upstream manifest keeps its ETag. Off by default.'
       },
       modelAllowlist: {
         title: 'Model Allowlist',
@@ -1233,6 +1246,7 @@ export default {
         matchType: 'Match',
         endpoint: 'Endpoint',
         targetPlatform: 'Target Platform',
+        candidatePlatforms: 'Candidate Platforms',
         upstreamModel: 'Upstream Model',
         upstreamModelHint: 'Leave empty to pass the original requested model through: under prefix match each matched model forwards verbatim (e.g. deepseek-v4-flash and deepseek-v4-pro each forwarded as-is); set a value to forward every matched request to that fixed model.',
         notes: 'Notes',
@@ -1265,6 +1279,8 @@ export default {
         },
         sources: {
           route: 'Route',
+          accountModel: 'Account Mapping',
+          accountPool: 'Account Pool',
           detector: 'Detector'
         }
       },

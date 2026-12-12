@@ -743,6 +743,12 @@ func matchModelsDevProviderByKnownHost(registry map[string]modelsDevProvider, ac
 		providerID = "openai"
 	case "opencode.ai":
 		providerID = "opencode-go"
+	case "ollama.com", "www.ollama.com":
+		// 实测 models.dev registry（api.json）：provider ID 是 `ollama-cloud`
+		// （不是 "ollama"），且其 api 字段为 https://ollama.com/v1 —— 常规
+		// base 走上方 API-URL 匹配即可命中；本 case 兜底 registry 形态漂移
+		// （api 字段缺失/变更）或非常规路径形式，避免官方 host 静默丢元数据。
+		providerID = "ollama-cloud"
 	default:
 		return modelsDevProvider{}, false
 	}
@@ -999,10 +1005,8 @@ func (s *AccountTestService) buildUpstreamModelsRequest(ctx context.Context, acc
 		return s.buildAntigravityAPIKeyModelsRequest(ctx, account)
 	case account.IsGrok():
 		return s.buildGrokUpstreamModelsRequest(ctx, account)
-	case account.IsDeepSeek():
-		return s.buildDeepSeekUpstreamModelsRequest(ctx, account)
-	case account.IsOpenAICompatible() || account.IsMultiProtocolAPIKey():
-		// OpenAI-compatible fork and CN providers reuse the OpenAI /v1/models probe.
+	case account.IsOpenAI() || account.IsMultiProtocolAPIKey():
+		// 多协议 API Key 供应商（国产厂商与聚合平台）复用 OpenAI /v1/models 探测。
 		return s.buildOpenAIUpstreamModelsRequest(ctx, account)
 	case account.IsGemini():
 		return s.buildGeminiUpstreamModelsRequest(ctx, account)
@@ -1093,33 +1097,6 @@ func (s *AccountTestService) buildGrokUpstreamModelsRequest(ctx context.Context,
 			}
 		}
 	}
-	account.ApplyHeaderOverrides(withoutHeaderOverrideRequestScope(req.Context()), req.Header)
-	return req, nil
-}
-
-func (s *AccountTestService) buildDeepSeekUpstreamModelsRequest(ctx context.Context, account *Account) (*http.Request, error) {
-	if account.Type != AccountTypeAPIKey {
-		return nil, newUpstreamModelSyncUnsupportedError(
-			fmt.Sprintf("Unsupported DeepSeek account type for upstream model sync: %s", account.Type), nil,
-		)
-	}
-	apiKey := strings.TrimSpace(account.GetOpenAIApiKey())
-	if apiKey == "" {
-		return nil, newUpstreamModelSyncConfigError("No DeepSeek API key is available", nil)
-	}
-
-	baseURL := account.GetOpenAIBaseURL()
-	normalizedBaseURL, err := s.validateUpstreamBaseURL(baseURL)
-	if err != nil {
-		return nil, newUpstreamModelSyncConfigError("Invalid DeepSeek base URL", err)
-	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, buildDeepSeekModelsURL(normalizedBaseURL), nil)
-	if err != nil {
-		return nil, newUpstreamModelSyncConfigError("Invalid DeepSeek model list URL", err)
-	}
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("Authorization", "Bearer "+apiKey)
 	account.ApplyHeaderOverrides(withoutHeaderOverrideRequestScope(req.Context()), req.Header)
 	return req, nil
 }
@@ -1259,6 +1236,9 @@ func buildOpenAIAPIKeyModelsRequest(ctx context.Context, account *Account, valid
 	// 列表同步需使用 OpenAI 格式 base（供应商 × 模式默认）。
 	baseURL := account.GetOpenAIFormatBaseURL()
 	if strings.TrimSpace(baseURL) == "" {
+		if account.IsMultiProtocolAPIKey() {
+			return nil, newUpstreamModelSyncConfigError("No OpenAI base URL is configured for this account", nil)
+		}
 		baseURL = "https://api.openai.com"
 	}
 	normalizedBaseURL, err := validateBaseURL(baseURL)
@@ -1465,14 +1445,6 @@ func buildOpenAIModelsURL(base string) string {
 		return strings.TrimRight(strings.TrimSpace(base), "/") + "/models"
 	}
 	return buildOpenAIEndpointURL(base, "/v1/models")
-}
-
-func buildDeepSeekModelsURL(base string) string {
-	normalized := strings.TrimRight(strings.TrimSpace(base), "/")
-	if strings.HasSuffix(normalized, "/models") {
-		return normalized
-	}
-	return normalized + "/models"
 }
 
 // buildVertexPublisherModelsURL 构造 Google 发布方模型列表地址。该接口只有 v1beta1 版本，pageSize 上限 300。

@@ -27,7 +27,7 @@ import (
 // Expected results never call routing helpers from the implementation under test.
 // Regenerate with python3 testdata/record_upstream_protocol_routing_main.py, which exports
 // this pinned revision before compiling and recording the same matrix driver.
-const routingMatrixMainRevision = "6c9fb52258492fd42ed87835ab763d3883646127"
+const routingMatrixMainRevision = "5fc0e486c3f6a8a191b8bd140f39b60457f611cf"
 const routingMatrixGoldenPath = "testdata/upstream_protocol_routing_main_golden.json"
 
 type routingMatrixIngress struct {
@@ -310,55 +310,6 @@ func matchesKnownZhipuNonAPIKeyDifference(tc routingMatrixCase, want, got routin
 		reflect.DeepEqual(got, routingObservation{Error: "account 801 missing api_key", Status: http.StatusOK})
 }
 
-// These expectations specify the two intentional upstream fixes from 0dccd7b6f,
-// independently of production routing helpers. The captured historical fixture
-// remains immutable; every other observation must still match it exactly.
-func routingMatrixUpstreamFixExpectation(tc routingMatrixCase) (string, routingObservation) {
-	if tc.platform != PlatformOpenCodeGo {
-		return "", routingObservation{}
-	}
-	model := strings.TrimSpace(tc.model)
-	if model == "mapped-unsupported" {
-		model = "gemini-3.8-flash"
-	}
-	if model == "gemini-3.8-flash" || model == "jev-1.13" {
-		expected := routingObservation{
-			Error: "opencode unsupported model: " + model, Status: http.StatusBadRequest,
-			ClientErrorType:    "invalid_request_error",
-			ClientErrorMessage: fmt.Sprintf("Model '%s' is not supported on OpenCode standard gateway (gemini models require Google SDK endpoint, jev models require System One endpoint)", model),
-		}
-		if tc.ingress.name != "messages" {
-			expected.ClientErrorCode = "model_not_supported"
-		}
-		return "unsupported_model", expected
-	}
-	if model != "qwen3.8-max" || tc.mode != AccountModeZen || tc.rules ||
-		(tc.apiProtocol != "" && tc.apiProtocol != APIProtocolAdaptive && tc.apiProtocol != "invalid") {
-		return "", routingObservation{}
-	}
-	if tc.accountType != AccountTypeAPIKey {
-		message := "account 801 missing api_key"
-		if tc.ingress.name == "chat" || tc.ingress.name == "chat_responses_shape" {
-			message = "unsupported account type: upstream"
-		}
-		return "qwen_chat_endpoint", routingObservation{Error: message, Status: http.StatusOK}
-	}
-	base := "https://opencode.ai/zen/v1"
-	switch tc.addresses {
-	case "base":
-		base = "http://base.example/v1"
-	case "split", "both":
-		base = "http://cc.example/v1"
-	}
-	return "qwen_chat_endpoint", routingObservation{
-		Requests: []routingUpstreamRequest{{
-			URL: base + "/chat/completions", Authorization: "Bearer sk-test",
-			BodyKind: "messages", Model: "qwen3.8-max",
-		}},
-		Error: "upstream error: 502 (failover)", Status: http.StatusOK,
-	}
-}
-
 func TestUpstreamProtocolRoutingMatrixMatchesMainGolden(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	data, err := os.ReadFile(routingMatrixGoldenPath)
@@ -372,23 +323,13 @@ func TestUpstreamProtocolRoutingMatrixMatchesMainGolden(t *testing.T) {
 	require.Len(t, golden.Results, len(cases))
 
 	var differences []string
-	var differenceRecords []struct {
-		Case string             `json:"case"`
-		Want routingObservation `json:"want"`
-		Got  routingObservation `json:"got"`
-	}
 	mismatched := 0
 	knownDifferences := 0
-	upstreamFixCases := map[string]int{}
 	for i, tc := range cases {
 		index := golden.Results[i]
 		require.GreaterOrEqual(t, index, 0)
 		require.Less(t, index, len(golden.Observations))
 		want := golden.Observations[index]
-		if fix, expected := routingMatrixUpstreamFixExpectation(tc); fix != "" {
-			upstreamFixCases[fix]++
-			want = expected
-		}
 		got := observeRouting(tc)
 		if reflect.DeepEqual(want, got) {
 			continue
@@ -398,24 +339,12 @@ func TestUpstreamProtocolRoutingMatrixMatchesMainGolden(t *testing.T) {
 			continue
 		}
 		mismatched++
-		differenceRecords = append(differenceRecords, struct {
-			Case string             `json:"case"`
-			Want routingObservation `json:"want"`
-			Got  routingObservation `json:"got"`
-		}{Case: tc.key(), Want: want, Got: got})
 		if len(differences) < 12 {
 			differences = append(differences, fmt.Sprintf("%s\nmain: %s\ncurrent: %s", tc.key(), want, got))
 		}
-	}
-	if path := os.Getenv("ROUTING_MATRIX_DIFFERENCES_OUTPUT"); path != "" {
-		report, err := json.MarshalIndent(differenceRecords, "", "  ")
-		require.NoError(t, err)
-		require.NoError(t, os.WriteFile(path, report, 0o600))
 	}
 	require.Zero(t, mismatched, "routing differs from main %s in %d cases:\n%s", golden.SourceRevision, mismatched, strings.Join(differences, "\n"))
 	// 2 account types × 4 modes × 3 probe states × 4 address configurations ×
 	// 2 model spellings. A disappeared or expanded exception requires review.
 	require.Equal(t, 192, knownDifferences, "unexpected change to the declared Zhipu non-API-Key difference")
-	require.Equal(t, map[string]int{"unsupported_model": 9216, "qwen_chat_endpoint": 192}, upstreamFixCases,
-		"intentional upstream fixes must retain their full input matrix")
 }

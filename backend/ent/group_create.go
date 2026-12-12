@@ -600,34 +600,6 @@ func (_c *GroupCreate) SetModelPricing(v jsontext.Value) *GroupCreate {
 	return _c
 }
 
-// SetGlobalPromptEnabled sets the "global_prompt_enabled" field.
-func (_c *GroupCreate) SetGlobalPromptEnabled(v bool) *GroupCreate {
-	_c.mutation.SetGlobalPromptEnabled(v)
-	return _c
-}
-
-// SetNillableGlobalPromptEnabled sets the "global_prompt_enabled" field if the given value is not nil.
-func (_c *GroupCreate) SetNillableGlobalPromptEnabled(v *bool) *GroupCreate {
-	if v != nil {
-		_c.SetGlobalPromptEnabled(*v)
-	}
-	return _c
-}
-
-// SetGlobalPrompt sets the "global_prompt" field.
-func (_c *GroupCreate) SetGlobalPrompt(v string) *GroupCreate {
-	_c.mutation.SetGlobalPrompt(v)
-	return _c
-}
-
-// SetNillableGlobalPrompt sets the "global_prompt" field if the given value is not nil.
-func (_c *GroupCreate) SetNillableGlobalPrompt(v *string) *GroupCreate {
-	if v != nil {
-		_c.SetGlobalPrompt(*v)
-	}
-	return _c
-}
-
 // SetClaudeCodeOnly sets the "claude_code_only" field.
 func (_c *GroupCreate) SetClaudeCodeOnly(v bool) *GroupCreate {
 	_c.mutation.SetClaudeCodeOnly(v)
@@ -850,16 +822,30 @@ func (_c *GroupCreate) SetNillableMessagesDispatchModelConfig(v *domain.OpenAIMe
 	return _c
 }
 
-// SetModelsListConfig sets the "models_list_config" field.
-func (_c *GroupCreate) SetModelsListConfig(v domain.GroupModelsListConfig) *GroupCreate {
-	_c.mutation.SetModelsListConfig(v)
+// SetModelAllowlist sets the "model_allowlist" field.
+func (_c *GroupCreate) SetModelAllowlist(v domain.GroupModelAllowlist) *GroupCreate {
+	_c.mutation.SetModelAllowlist(v)
 	return _c
 }
 
-// SetNillableModelsListConfig sets the "models_list_config" field if the given value is not nil.
-func (_c *GroupCreate) SetNillableModelsListConfig(v *domain.GroupModelsListConfig) *GroupCreate {
+// SetNillableModelAllowlist sets the "model_allowlist" field if the given value is not nil.
+func (_c *GroupCreate) SetNillableModelAllowlist(v *domain.GroupModelAllowlist) *GroupCreate {
 	if v != nil {
-		_c.SetModelsListConfig(*v)
+		_c.SetModelAllowlist(*v)
+	}
+	return _c
+}
+
+// SetCodexModelsManifestConfig sets the "codex_models_manifest_config" field.
+func (_c *GroupCreate) SetCodexModelsManifestConfig(v domain.GroupCodexModelsManifestConfig) *GroupCreate {
+	_c.mutation.SetCodexModelsManifestConfig(v)
+	return _c
+}
+
+// SetNillableCodexModelsManifestConfig sets the "codex_models_manifest_config" field if the given value is not nil.
+func (_c *GroupCreate) SetNillableCodexModelsManifestConfig(v *domain.GroupCodexModelsManifestConfig) *GroupCreate {
+	if v != nil {
+		_c.SetCodexModelsManifestConfig(*v)
 	}
 	return _c
 }
@@ -1207,14 +1193,6 @@ func (_c *GroupCreate) defaults() error {
 		v := group.DefaultLongContextPricingEnabled
 		_c.mutation.SetLongContextPricingEnabled(v)
 	}
-	if _, ok := _c.mutation.GlobalPromptEnabled(); !ok {
-		v := group.DefaultGlobalPromptEnabled
-		_c.mutation.SetGlobalPromptEnabled(v)
-	}
-	if _, ok := _c.mutation.GlobalPrompt(); !ok {
-		v := group.DefaultGlobalPrompt
-		_c.mutation.SetGlobalPrompt(v)
-	}
 	if _, ok := _c.mutation.ClaudeCodeOnly(); !ok {
 		v := group.DefaultClaudeCodeOnly
 		_c.mutation.SetClaudeCodeOnly(v)
@@ -1271,9 +1249,13 @@ func (_c *GroupCreate) defaults() error {
 		v := group.DefaultMessagesDispatchModelConfig
 		_c.mutation.SetMessagesDispatchModelConfig(v)
 	}
-	if _, ok := _c.mutation.ModelsListConfig(); !ok {
-		v := group.DefaultModelsListConfig
-		_c.mutation.SetModelsListConfig(v)
+	if _, ok := _c.mutation.ModelAllowlist(); !ok {
+		v := group.DefaultModelAllowlist
+		_c.mutation.SetModelAllowlist(v)
+	}
+	if _, ok := _c.mutation.CodexModelsManifestConfig(); !ok {
+		v := group.DefaultCodexModelsManifestConfig
+		_c.mutation.SetCodexModelsManifestConfig(v)
 	}
 	if _, ok := _c.mutation.ModelAllowlist(); !ok {
 		v := group.DefaultModelAllowlist
@@ -1443,17 +1425,6 @@ func (_c *GroupCreate) check() error {
 	if _, ok := _c.mutation.LongContextPricingEnabled(); !ok {
 		return &ValidationError{Name: "long_context_pricing_enabled", err: errors.New(`ent: missing required field "Group.long_context_pricing_enabled"`)}
 	}
-	if _, ok := _c.mutation.GlobalPromptEnabled(); !ok {
-		return &ValidationError{Name: "global_prompt_enabled", err: errors.New(`ent: missing required field "Group.global_prompt_enabled"`)}
-	}
-	if _, ok := _c.mutation.GlobalPrompt(); !ok {
-		return &ValidationError{Name: "global_prompt", err: errors.New(`ent: missing required field "Group.global_prompt"`)}
-	}
-	if v, ok := _c.mutation.GlobalPrompt(); ok {
-		if err := group.GlobalPromptValidator(v); err != nil {
-			return &ValidationError{Name: "global_prompt", err: fmt.Errorf(`ent: validator failed for field "Group.global_prompt": %w`, err)}
-		}
-	}
 	if _, ok := _c.mutation.ClaudeCodeOnly(); !ok {
 		return &ValidationError{Name: "claude_code_only", err: errors.New(`ent: missing required field "Group.claude_code_only"`)}
 	}
@@ -1501,8 +1472,11 @@ func (_c *GroupCreate) check() error {
 	if _, ok := _c.mutation.MessagesDispatchModelConfig(); !ok {
 		return &ValidationError{Name: "messages_dispatch_model_config", err: errors.New(`ent: missing required field "Group.messages_dispatch_model_config"`)}
 	}
-	if _, ok := _c.mutation.ModelsListConfig(); !ok {
-		return &ValidationError{Name: "models_list_config", err: errors.New(`ent: missing required field "Group.models_list_config"`)}
+	if _, ok := _c.mutation.ModelAllowlist(); !ok {
+		return &ValidationError{Name: "model_allowlist", err: errors.New(`ent: missing required field "Group.model_allowlist"`)}
+	}
+	if _, ok := _c.mutation.CodexModelsManifestConfig(); !ok {
+		return &ValidationError{Name: "codex_models_manifest_config", err: errors.New(`ent: missing required field "Group.codex_models_manifest_config"`)}
 	}
 	if _, ok := _c.mutation.ModelAllowlist(); !ok {
 		return &ValidationError{Name: "model_allowlist", err: errors.New(`ent: missing required field "Group.model_allowlist"`)}
@@ -1740,14 +1714,6 @@ func (_c *GroupCreate) createSpec() (*Group, *sqlgraph.CreateSpec) {
 		_spec.SetField(group.FieldModelPricing, field.TypeJSON, value)
 		_node.ModelPricing = value
 	}
-	if value, ok := _c.mutation.GlobalPromptEnabled(); ok {
-		_spec.SetField(group.FieldGlobalPromptEnabled, field.TypeBool, value)
-		_node.GlobalPromptEnabled = value
-	}
-	if value, ok := _c.mutation.GlobalPrompt(); ok {
-		_spec.SetField(group.FieldGlobalPrompt, field.TypeString, value)
-		_node.GlobalPrompt = value
-	}
 	if value, ok := _c.mutation.ClaudeCodeOnly(); ok {
 		_spec.SetField(group.FieldClaudeCodeOnly, field.TypeBool, value)
 		_node.ClaudeCodeOnly = value
@@ -1816,9 +1782,13 @@ func (_c *GroupCreate) createSpec() (*Group, *sqlgraph.CreateSpec) {
 		_spec.SetField(group.FieldMessagesDispatchModelConfig, field.TypeJSON, value)
 		_node.MessagesDispatchModelConfig = value
 	}
-	if value, ok := _c.mutation.ModelsListConfig(); ok {
-		_spec.SetField(group.FieldModelsListConfig, field.TypeJSON, value)
-		_node.ModelsListConfig = value
+	if value, ok := _c.mutation.ModelAllowlist(); ok {
+		_spec.SetField(group.FieldModelAllowlist, field.TypeJSON, value)
+		_node.ModelAllowlist = value
+	}
+	if value, ok := _c.mutation.CodexModelsManifestConfig(); ok {
+		_spec.SetField(group.FieldCodexModelsManifestConfig, field.TypeJSON, value)
+		_node.CodexModelsManifestConfig = value
 	}
 	if value, ok := _c.mutation.ModelAllowlist(); ok {
 		_spec.SetField(group.FieldModelAllowlist, field.TypeJSON, value)
@@ -2738,30 +2708,6 @@ func (u *GroupUpsert) ClearModelPricing() *GroupUpsert {
 	return u
 }
 
-// SetGlobalPromptEnabled sets the "global_prompt_enabled" field.
-func (u *GroupUpsert) SetGlobalPromptEnabled(v bool) *GroupUpsert {
-	u.Set(group.FieldGlobalPromptEnabled, v)
-	return u
-}
-
-// UpdateGlobalPromptEnabled sets the "global_prompt_enabled" field to the value that was provided on create.
-func (u *GroupUpsert) UpdateGlobalPromptEnabled() *GroupUpsert {
-	u.SetExcluded(group.FieldGlobalPromptEnabled)
-	return u
-}
-
-// SetGlobalPrompt sets the "global_prompt" field.
-func (u *GroupUpsert) SetGlobalPrompt(v string) *GroupUpsert {
-	u.Set(group.FieldGlobalPrompt, v)
-	return u
-}
-
-// UpdateGlobalPrompt sets the "global_prompt" field to the value that was provided on create.
-func (u *GroupUpsert) UpdateGlobalPrompt() *GroupUpsert {
-	u.SetExcluded(group.FieldGlobalPrompt)
-	return u
-}
-
 // SetClaudeCodeOnly sets the "claude_code_only" field.
 func (u *GroupUpsert) SetClaudeCodeOnly(v bool) *GroupUpsert {
 	u.Set(group.FieldClaudeCodeOnly, v)
@@ -3002,15 +2948,27 @@ func (u *GroupUpsert) UpdateMessagesDispatchModelConfig() *GroupUpsert {
 	return u
 }
 
-// SetModelsListConfig sets the "models_list_config" field.
-func (u *GroupUpsert) SetModelsListConfig(v domain.GroupModelsListConfig) *GroupUpsert {
-	u.Set(group.FieldModelsListConfig, v)
+// SetModelAllowlist sets the "model_allowlist" field.
+func (u *GroupUpsert) SetModelAllowlist(v domain.GroupModelAllowlist) *GroupUpsert {
+	u.Set(group.FieldModelAllowlist, v)
 	return u
 }
 
-// UpdateModelsListConfig sets the "models_list_config" field to the value that was provided on create.
-func (u *GroupUpsert) UpdateModelsListConfig() *GroupUpsert {
-	u.SetExcluded(group.FieldModelsListConfig)
+// UpdateModelAllowlist sets the "model_allowlist" field to the value that was provided on create.
+func (u *GroupUpsert) UpdateModelAllowlist() *GroupUpsert {
+	u.SetExcluded(group.FieldModelAllowlist)
+	return u
+}
+
+// SetCodexModelsManifestConfig sets the "codex_models_manifest_config" field.
+func (u *GroupUpsert) SetCodexModelsManifestConfig(v domain.GroupCodexModelsManifestConfig) *GroupUpsert {
+	u.Set(group.FieldCodexModelsManifestConfig, v)
+	return u
+}
+
+// UpdateCodexModelsManifestConfig sets the "codex_models_manifest_config" field to the value that was provided on create.
+func (u *GroupUpsert) UpdateCodexModelsManifestConfig() *GroupUpsert {
+	u.SetExcluded(group.FieldCodexModelsManifestConfig)
 	return u
 }
 
@@ -4035,34 +3993,6 @@ func (u *GroupUpsertOne) ClearModelPricing() *GroupUpsertOne {
 	})
 }
 
-// SetGlobalPromptEnabled sets the "global_prompt_enabled" field.
-func (u *GroupUpsertOne) SetGlobalPromptEnabled(v bool) *GroupUpsertOne {
-	return u.Update(func(s *GroupUpsert) {
-		s.SetGlobalPromptEnabled(v)
-	})
-}
-
-// UpdateGlobalPromptEnabled sets the "global_prompt_enabled" field to the value that was provided on create.
-func (u *GroupUpsertOne) UpdateGlobalPromptEnabled() *GroupUpsertOne {
-	return u.Update(func(s *GroupUpsert) {
-		s.UpdateGlobalPromptEnabled()
-	})
-}
-
-// SetGlobalPrompt sets the "global_prompt" field.
-func (u *GroupUpsertOne) SetGlobalPrompt(v string) *GroupUpsertOne {
-	return u.Update(func(s *GroupUpsert) {
-		s.SetGlobalPrompt(v)
-	})
-}
-
-// UpdateGlobalPrompt sets the "global_prompt" field to the value that was provided on create.
-func (u *GroupUpsertOne) UpdateGlobalPrompt() *GroupUpsertOne {
-	return u.Update(func(s *GroupUpsert) {
-		s.UpdateGlobalPrompt()
-	})
-}
-
 // SetClaudeCodeOnly sets the "claude_code_only" field.
 func (u *GroupUpsertOne) SetClaudeCodeOnly(v bool) *GroupUpsertOne {
 	return u.Update(func(s *GroupUpsert) {
@@ -4343,17 +4273,31 @@ func (u *GroupUpsertOne) UpdateMessagesDispatchModelConfig() *GroupUpsertOne {
 	})
 }
 
-// SetModelsListConfig sets the "models_list_config" field.
-func (u *GroupUpsertOne) SetModelsListConfig(v domain.GroupModelsListConfig) *GroupUpsertOne {
+// SetModelAllowlist sets the "model_allowlist" field.
+func (u *GroupUpsertOne) SetModelAllowlist(v domain.GroupModelAllowlist) *GroupUpsertOne {
 	return u.Update(func(s *GroupUpsert) {
-		s.SetModelsListConfig(v)
+		s.SetModelAllowlist(v)
 	})
 }
 
-// UpdateModelsListConfig sets the "models_list_config" field to the value that was provided on create.
-func (u *GroupUpsertOne) UpdateModelsListConfig() *GroupUpsertOne {
+// UpdateModelAllowlist sets the "model_allowlist" field to the value that was provided on create.
+func (u *GroupUpsertOne) UpdateModelAllowlist() *GroupUpsertOne {
 	return u.Update(func(s *GroupUpsert) {
-		s.UpdateModelsListConfig()
+		s.UpdateModelAllowlist()
+	})
+}
+
+// SetCodexModelsManifestConfig sets the "codex_models_manifest_config" field.
+func (u *GroupUpsertOne) SetCodexModelsManifestConfig(v domain.GroupCodexModelsManifestConfig) *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetCodexModelsManifestConfig(v)
+	})
+}
+
+// UpdateCodexModelsManifestConfig sets the "codex_models_manifest_config" field to the value that was provided on create.
+func (u *GroupUpsertOne) UpdateCodexModelsManifestConfig() *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateCodexModelsManifestConfig()
 	})
 }
 
@@ -5565,34 +5509,6 @@ func (u *GroupUpsertBulk) ClearModelPricing() *GroupUpsertBulk {
 	})
 }
 
-// SetGlobalPromptEnabled sets the "global_prompt_enabled" field.
-func (u *GroupUpsertBulk) SetGlobalPromptEnabled(v bool) *GroupUpsertBulk {
-	return u.Update(func(s *GroupUpsert) {
-		s.SetGlobalPromptEnabled(v)
-	})
-}
-
-// UpdateGlobalPromptEnabled sets the "global_prompt_enabled" field to the value that was provided on create.
-func (u *GroupUpsertBulk) UpdateGlobalPromptEnabled() *GroupUpsertBulk {
-	return u.Update(func(s *GroupUpsert) {
-		s.UpdateGlobalPromptEnabled()
-	})
-}
-
-// SetGlobalPrompt sets the "global_prompt" field.
-func (u *GroupUpsertBulk) SetGlobalPrompt(v string) *GroupUpsertBulk {
-	return u.Update(func(s *GroupUpsert) {
-		s.SetGlobalPrompt(v)
-	})
-}
-
-// UpdateGlobalPrompt sets the "global_prompt" field to the value that was provided on create.
-func (u *GroupUpsertBulk) UpdateGlobalPrompt() *GroupUpsertBulk {
-	return u.Update(func(s *GroupUpsert) {
-		s.UpdateGlobalPrompt()
-	})
-}
-
 // SetClaudeCodeOnly sets the "claude_code_only" field.
 func (u *GroupUpsertBulk) SetClaudeCodeOnly(v bool) *GroupUpsertBulk {
 	return u.Update(func(s *GroupUpsert) {
@@ -5873,17 +5789,31 @@ func (u *GroupUpsertBulk) UpdateMessagesDispatchModelConfig() *GroupUpsertBulk {
 	})
 }
 
-// SetModelsListConfig sets the "models_list_config" field.
-func (u *GroupUpsertBulk) SetModelsListConfig(v domain.GroupModelsListConfig) *GroupUpsertBulk {
+// SetModelAllowlist sets the "model_allowlist" field.
+func (u *GroupUpsertBulk) SetModelAllowlist(v domain.GroupModelAllowlist) *GroupUpsertBulk {
 	return u.Update(func(s *GroupUpsert) {
-		s.SetModelsListConfig(v)
+		s.SetModelAllowlist(v)
 	})
 }
 
-// UpdateModelsListConfig sets the "models_list_config" field to the value that was provided on create.
-func (u *GroupUpsertBulk) UpdateModelsListConfig() *GroupUpsertBulk {
+// UpdateModelAllowlist sets the "model_allowlist" field to the value that was provided on create.
+func (u *GroupUpsertBulk) UpdateModelAllowlist() *GroupUpsertBulk {
 	return u.Update(func(s *GroupUpsert) {
-		s.UpdateModelsListConfig()
+		s.UpdateModelAllowlist()
+	})
+}
+
+// SetCodexModelsManifestConfig sets the "codex_models_manifest_config" field.
+func (u *GroupUpsertBulk) SetCodexModelsManifestConfig(v domain.GroupCodexModelsManifestConfig) *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetCodexModelsManifestConfig(v)
+	})
+}
+
+// UpdateCodexModelsManifestConfig sets the "codex_models_manifest_config" field to the value that was provided on create.
+func (u *GroupUpsertBulk) UpdateCodexModelsManifestConfig() *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateCodexModelsManifestConfig()
 	})
 }
 

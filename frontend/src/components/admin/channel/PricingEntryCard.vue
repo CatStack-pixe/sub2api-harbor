@@ -167,31 +167,6 @@
             </div>
           </div>
 
-          <div v-if="!hideTimeWindows" class="mt-3">
-            <div class="flex items-center justify-between">
-              <div>
-                <label class="text-xs font-medium text-gray-500 dark:text-gray-400">
-                  {{ t('admin.channels.form.timeWindows') }}
-                </label>
-                <p class="mt-0.5 text-xs text-gray-400">{{ t('admin.channels.form.timeWindowsHint') }}</p>
-              </div>
-              <button type="button" @click="addTimeWindow" class="text-xs text-primary-600 hover:text-primary-700">
-                + {{ t('admin.channels.form.addTimeWindow') }}
-              </button>
-            </div>
-            <div v-if="entry.time_windows?.length" class="mt-2 space-y-2">
-              <div v-for="(window, idx) in entry.time_windows" :key="idx" class="grid grid-cols-2 items-end gap-2 rounded border border-gray-200 p-2 dark:border-dark-600 sm:grid-cols-7">
-                <div><label class="text-xs text-gray-400">{{ t('admin.channels.form.startTime') }}</label><input :value="window.start_time" type="text" inputmode="numeric" placeholder="HH:mm" class="input mt-0.5 text-sm" @input="updateTimeWindowField(idx, 'start_time', ($event.target as HTMLInputElement).value)" /></div>
-                <div><label class="text-xs text-gray-400">{{ t('admin.channels.form.endTime') }}</label><input :value="window.end_time" type="text" inputmode="numeric" placeholder="HH:mm" class="input mt-0.5 text-sm" @input="updateTimeWindowField(idx, 'end_time', ($event.target as HTMLInputElement).value)" /></div>
-                <div><label class="text-xs text-gray-400">{{ t('admin.channels.form.inputPrice') }}</label><input :value="window.input_price" type="number" step="any" min="0" class="input mt-0.5 text-sm" @input="updateTimeWindowField(idx, 'input_price', ($event.target as HTMLInputElement).value)" /></div>
-                <div><label class="text-xs text-gray-400">{{ t('admin.channels.form.outputPrice') }}</label><input :value="window.output_price" type="number" step="any" min="0" class="input mt-0.5 text-sm" @input="updateTimeWindowField(idx, 'output_price', ($event.target as HTMLInputElement).value)" /></div>
-                <div><label class="text-xs text-gray-400">{{ t('admin.channels.form.cacheWritePrice') }}</label><input :value="window.cache_write_price" type="number" step="any" min="0" class="input mt-0.5 text-sm" @input="updateTimeWindowField(idx, 'cache_write_price', ($event.target as HTMLInputElement).value)" /></div>
-                <div><label class="text-xs text-gray-400">{{ t('admin.channels.form.cacheReadPrice') }}</label><input :value="window.cache_read_price" type="number" step="any" min="0" class="input mt-0.5 text-sm" @input="updateTimeWindowField(idx, 'cache_read_price', ($event.target as HTMLInputElement).value)" /></div>
-                <button type="button" class="mb-0.5 h-9 w-9 justify-self-end rounded p-1 text-gray-400 hover:text-red-500" @click="removeTimeWindow(idx)"><Icon name="trash" size="sm" /></button>
-              </div>
-            </div>
-          </div>
-
           <!-- Channel token intervals; the group long-context toggle controls whether tiers apply. -->
           <div v-if="!hideTokenIntervals" class="mt-3">
             <div class="flex items-center justify-between">
@@ -354,12 +329,10 @@ const props = withDefaults(defineProps<{
   entry: PricingFormEntry
   platform?: string
   hideTokenIntervals?: boolean
-  hideTimeWindows?: boolean
   enableTimePricing?: boolean
   enableTierMultipliers?: boolean
 }>(), {
   hideTokenIntervals: false,
-  hideTimeWindows: false,
   enableTimePricing: false,
   enableTierMultipliers: false,
 })
@@ -481,35 +454,16 @@ function addTimeWindow() {
   emit('update', { ...props.entry, time_windows })
 }
 
-function updateTimeWindowField(idx: number, field: string, value: string) {
-  const time_windows = [...(props.entry.time_windows || [])]
-  time_windows[idx] = { ...time_windows[idx], [field]: value === '' ? null : value }
-  emit('update', { ...props.entry, time_windows })
-}
-
-function removeTimeWindow(idx: number) {
-  const time_windows = [...(props.entry.time_windows || [])]
-  time_windows.splice(idx, 1)
-  emit('update', { ...props.entry, time_windows })
-}
-
-async function onModelsUpdate(newModels: string[]) {
-  invalidateDefaultPriceLookup()
-  const version = defaultPriceVersion
-  const context = defaultPriceContext.value
-  const entry = props.entry
-  const oldModels = [...entry.models]
-  const models = [...newModels]
-  emit('update', { ...entry, models })
-
   // 仅在「空条目首次加入单个模型」时自动填充默认价：
   // 条目已有模型时（即使价格留空、按各模型的官方默认价回退）追加模型不应改写整条价格，
   // 一次加入多个模型也不应把第一个模型的价格套用到整条，否则条目内所有模型都会被静默改价。
-  const addedModels = models.filter(m => !oldModels.includes(m))
+  const addedModels = newModels.filter(m => !oldModels.includes(m))
   if (oldModels.length !== 0 || addedModels.length !== 1) return
 
   // 检查是否所有价格字段都为空
-  const hasPrice = defaultPriceFields.some(field => entry[field] != null)
+  const e = props.entry
+  const hasPrice = e.input_price != null || e.output_price != null ||
+                   e.cache_write_price != null || e.cache_write_1h_price != null || e.cache_write_12h_price != null || e.cache_read_price != null
   if (hasPrice) return
   const expectedModels = JSON.stringify(models)
   pendingDefaultPriceModels = expectedModels

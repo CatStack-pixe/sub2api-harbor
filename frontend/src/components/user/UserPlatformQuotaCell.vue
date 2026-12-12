@@ -35,6 +35,7 @@ import { listPlatformIds } from '@/constants/platformCatalog'
 const props = defineProps<{ quotas?: PlatformQuotaItem[] }>()
 const { t } = useI18n()
 
+// 按平台清单顺序展示；未登记的平台排在最后。
 function platformRank(platform: string): number {
   const index = listPlatformIds().indexOf(platform)
   return index === -1 ? Number.MAX_SAFE_INTEGER : index

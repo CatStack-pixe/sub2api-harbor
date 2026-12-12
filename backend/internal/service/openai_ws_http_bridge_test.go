@@ -61,13 +61,13 @@ func TestPrepareOpenAIWSHTTPBridgeBodyStripsNoneReasoningForCompatibleEndpoint(t
 	require.Equal(t, "none", gjson.GetBytes(officialBody, "reasoning.effort").String())
 }
 
-func TestProxyOpenAIWSHTTPBridgeTurn_UpstreamDefaultServiceTierWinsOverRequest(t *testing.T) {
+func TestProxyOpenAIWSHTTPBridgeTurn_KeepsOutboundAndObservedServiceTiersSeparate(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	// proxyOpenAIWSHTTPBridgeTurn 是 client WS→HTTP bridge，本身不 canonicalize
 	// fast→priority；生产入口的归一化在 openai_ws_forwarder_ingress.go 的 fast
-	// policy。本测试只覆盖局部 observer：canonical 请求 priority 被上游
-	// response.completed service_tier=default 覆盖。
+	// policy. This test covers the local observer while preserving the canonical
+	// outbound priority tier independently.
 	sse := strings.Join([]string{
 		`data: {"type":"response.completed","response":{"id":"resp_tier","model":"gpt-5.5","status":"completed","service_tier":"default","usage":{"input_tokens":1,"output_tokens":1}}}`,
 		``,
@@ -90,6 +90,7 @@ func TestProxyOpenAIWSHTTPBridgeTurn_UpstreamDefaultServiceTierWinsOverRequest(t
 	result, err := svc.proxyOpenAIWSHTTPBridgeTurn(
 		context.Background(), c, account, "test-token", payload, len(payload),
 		"gpt-5.5", "", "", "", "", 1,
+		nil,
 		func([]byte) error { return nil },
 	)
 
@@ -97,14 +98,15 @@ func TestProxyOpenAIWSHTTPBridgeTurn_UpstreamDefaultServiceTierWinsOverRequest(t
 	require.NotNil(t, result)
 	require.Equal(t, "priority", gjson.GetBytes(upstream.lastBody, "service_tier").String())
 	require.NotNil(t, result.ServiceTier)
-	require.Equal(t, "default", *result.ServiceTier)
+	require.Equal(t, "priority", *result.ServiceTier)
+	require.Equal(t, "default", result.UpstreamResponseServiceTier)
 }
 
-func TestProxyOpenAIWSHTTPBridgeTurn_UpstreamDefaultWinsOverFastAlias(t *testing.T) {
+func TestProxyOpenAIWSHTTPBridgeTurn_NormalizesFastWithoutLosingObservedDefault(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
-	// 客户端别名 fast 同样被上游回显的 default 覆盖：局部 observer 的
-	// ServiceTier() 是唯一计费依据，绝不回退到请求侧 fast。
+	// The client alias fast is canonicalized to priority while the local observer
+	// independently captures the upstream default declaration.
 	sse := strings.Join([]string{
 		`data: {"type":"response.completed","response":{"id":"resp_tier2","model":"gpt-5.5","status":"completed","service_tier":"default","usage":{"input_tokens":1,"output_tokens":1}}}`,
 		``,
@@ -127,17 +129,18 @@ func TestProxyOpenAIWSHTTPBridgeTurn_UpstreamDefaultWinsOverFastAlias(t *testing
 	result, err := svc.proxyOpenAIWSHTTPBridgeTurn(
 		context.Background(), c, account, "test-token", payload, len(payload),
 		"gpt-5.5", "", "", "", "", 1,
+		nil,
 		func([]byte) error { return nil },
 	)
 
 	require.NoError(t, err)
 	require.NotNil(t, result)
 	require.NotNil(t, result.ServiceTier)
-	require.Equal(t, "default", *result.ServiceTier,
-		"local observer's upstream-echoed default must win over the fast alias")
+	require.Equal(t, "priority", *result.ServiceTier)
+	require.Equal(t, "default", result.UpstreamResponseServiceTier)
 }
 
-func TestProxyOpenAIWSHTTPBridgeTurnAPIKeyAdaptsClientToolsLegacy(t *testing.T) {
+func TestProxyOpenAIWSHTTPBridgeTurnAPIKeyAdaptsClientTools(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	sse := strings.Join([]string{
@@ -176,6 +179,7 @@ func TestProxyOpenAIWSHTTPBridgeTurnAPIKeyAdaptsClientToolsLegacy(t *testing.T) 
 	result, err := svc.proxyOpenAIWSHTTPBridgeTurn(
 		context.Background(), c, account, "test-token", payload, len(payload),
 		"gpt-5", "", "", "", "", 2,
+		nil,
 		func(message []byte) error {
 			events = append(events, append([]byte(nil), message...))
 			return nil
@@ -212,7 +216,7 @@ func TestProxyOpenAIWSHTTPBridgeTurnAPIKeyAdaptsClientToolsLegacy(t *testing.T) 
 	require.Equal(t, "pwd", gjson.GetBytes(result.wsReplayInput[0], "input").String())
 }
 
-func TestProxyOpenAIWSHTTPBridgeTurnAPIKeyRestoresClientToolsInResponseDoneLegacy(t *testing.T) {
+func TestProxyOpenAIWSHTTPBridgeTurnAPIKeyRestoresClientToolsInResponseDone(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	sse := strings.Join([]string{
@@ -246,6 +250,7 @@ func TestProxyOpenAIWSHTTPBridgeTurnAPIKeyRestoresClientToolsInResponseDoneLegac
 	result, err := svc.proxyOpenAIWSHTTPBridgeTurn(
 		context.Background(), c, account, "test-token", payload, len(payload),
 		"gpt-5", "", "", "", "", 1,
+		nil,
 		func(message []byte) error {
 			events = append(events, append([]byte(nil), message...))
 			return nil
@@ -266,7 +271,7 @@ func TestProxyOpenAIWSHTTPBridgeTurnAPIKeyRestoresClientToolsInResponseDoneLegac
 	require.Equal(t, "custom_tool_call", gjson.GetBytes(result.wsReplayInput[0], "type").String())
 }
 
-func TestProxyOpenAIWSHTTPBridgeTurnGrokPromotesDiscoveryAndRestoresNamespaceSSELegacy(t *testing.T) {
+func TestProxyOpenAIWSHTTPBridgeTurnGrokPromotesDiscoveryAndRestoresNamespaceSSE(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	sse := strings.Join([]string{
@@ -310,6 +315,7 @@ func TestProxyOpenAIWSHTTPBridgeTurnGrokPromotesDiscoveryAndRestoresNamespaceSSE
 	result, err := svc.proxyOpenAIWSHTTPBridgeTurn(
 		context.Background(), c, account, "access-token", payload, len(payload),
 		"grok-4.5", "", "", "", "", 1,
+		nil,
 		func(message []byte) error {
 			events = append(events, append([]byte(nil), message...))
 			return nil
@@ -335,7 +341,7 @@ func TestProxyOpenAIWSHTTPBridgeTurnGrokPromotesDiscoveryAndRestoresNamespaceSSE
 	require.Equal(t, "multi_agent_v1", gjson.GetBytes(events[3], "response.output.0.namespace").String())
 }
 
-func TestProxyOpenAIWSHTTPBridgeTurnGrokInheritsToolSearchAndPromotesFollowupDiscoveryLegacy(t *testing.T) {
+func TestProxyOpenAIWSHTTPBridgeTurnGrokInheritsToolSearchAndPromotesFollowupDiscovery(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	firstSSE := "data: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_first\",\"output\":[],\"usage\":{\"input_tokens\":1,\"output_tokens\":1}}}\n\n"
@@ -359,7 +365,7 @@ func TestProxyOpenAIWSHTTPBridgeTurnGrokInheritsToolSearchAndPromotesFollowupDis
 	first := []byte(`{"type":"response.create","model":"grok-4.5","stream":true,"tools":[{"type":"tool_search"}],"input":"discover tools"}`)
 	_, err := svc.proxyOpenAIWSHTTPBridgeTurn(
 		context.Background(), c, account, "access-token", first, len(first),
-		"grok-4.5", "", "", "", "grok-ws-cache", 1, func([]byte) error { return nil },
+		"grok-4.5", "", "", "", "grok-ws-cache", 1, nil, func([]byte) error { return nil },
 	)
 	require.NoError(t, err)
 
@@ -373,6 +379,7 @@ func TestProxyOpenAIWSHTTPBridgeTurnGrokInheritsToolSearchAndPromotesFollowupDis
 	_, err = svc.proxyOpenAIWSHTTPBridgeTurn(
 		context.Background(), c, account, "access-token", second, len(second),
 		"grok-4.5", "", "", "", "grok-ws-cache", 2,
+		nil,
 		func(message []byte) error {
 			events = append(events, append([]byte(nil), message...))
 			return nil
@@ -391,7 +398,7 @@ func TestProxyOpenAIWSHTTPBridgeTurnGrokInheritsToolSearchAndPromotesFollowupDis
 	require.Equal(t, "multi_agent_v1", gjson.GetBytes(events[0], "response.output.0.namespace").String())
 }
 
-func TestOpenAIWSHTTPBridgeAPIKeyReusesClientToolMappingWhenFollowupOmitsToolsLegacy(t *testing.T) {
+func TestOpenAIWSHTTPBridgeAPIKeyReusesClientToolMappingWhenFollowupOmitsTools(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	firstSSEBody := strings.Join([]string{
@@ -700,378 +707,6 @@ func TestOpenAIWSHTTPBridgeObjectToolOutputWithoutPreviousResponseIDReplaysMatch
 	require.Equal(t, "call_1", secondInput[2].Get("call_id").String())
 }
 
-func TestProxyOpenAIWSHTTPBridgeTurnAPIKeyAdaptsClientTools(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-
-	sse := strings.Join([]string{
-		`data: {"type":"response.output_item.added","sequence_number":0,"output_index":0,"item":{"type":"function_call","id":"item_exec","call_id":"call_exec","name":"exec","status":"in_progress"}}`,
-		``,
-		`data: {"type":"response.function_call_arguments.done","sequence_number":1,"output_index":0,"item_id":"item_exec","call_id":"call_exec","name":"exec","arguments":"{\"input\":\"pwd\"}"}`,
-		``,
-		`data: {"type":"response.output_item.done","sequence_number":2,"output_index":0,"item":{"type":"function_call","id":"item_exec","call_id":"call_exec","name":"exec","arguments":"{\"input\":\"pwd\"}","status":"completed"}}`,
-		``,
-		`data: {"type":"response.completed","sequence_number":3,"response":{"id":"resp_tools","status":"completed","output":[{"type":"function_call","id":"item_exec","call_id":"call_exec","name":"exec","arguments":"{\"input\":\"pwd\"}","status":"completed"}],"usage":{"input_tokens":1,"output_tokens":1}}}`,
-		``,
-	}, "\n")
-	upstream := &httpUpstreamRecorder{resp: &http.Response{
-		StatusCode: http.StatusOK,
-		Header:     http.Header{"Content-Type": []string{"text/event-stream"}},
-		Body:       io.NopCloser(strings.NewReader(sse)),
-	}}
-	svc := &OpenAIGatewayService{
-		cfg:          &config.Config{Gateway: config.GatewayConfig{MaxLineSize: defaultMaxLineSize}},
-		httpUpstream: upstream,
-	}
-	account := &Account{ID: 5659, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Concurrency: 1}
-	payload := []byte(`{
-		"type":"response.create","model":"gpt-5","stream":true,
-		"tools":[{"type":"custom","name":"exec","description":"Run a command"}],
-		"input":[
-			{"type":"custom_tool_call","id":"previous_item","call_id":"previous_call","name":"exec","input":"echo ready"},
-			{"type":"custom_tool_call_output","call_id":"previous_call","output":"ready"}
-		]
-	}`)
-	recorder := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(recorder)
-	c.Request = httptest.NewRequest(http.MethodGet, "/v1/responses", nil)
-	var events [][]byte
-
-	result, err := svc.proxyOpenAIWSHTTPBridgeTurn(
-		context.Background(), c, account, "test-token", payload, len(payload),
-		"gpt-5", "", "", "", "", 2,
-		func(message []byte) error {
-			events = append(events, append([]byte(nil), message...))
-			return nil
-		},
-	)
-
-	require.NoError(t, err)
-	require.NotNil(t, result)
-	require.Equal(t, "function", gjson.GetBytes(upstream.lastBody, "tools.0.type").String())
-	require.Equal(t, "function_call", gjson.GetBytes(upstream.lastBody, "input.0.type").String())
-	require.JSONEq(t, `{"input":"echo ready"}`, gjson.GetBytes(upstream.lastBody, "input.0.arguments").String())
-	require.False(t, gjson.GetBytes(upstream.lastBody, "input.0.input").Exists())
-	require.Equal(t, "function_call_output", gjson.GetBytes(upstream.lastBody, "input.1.type").String())
-
-	var outputDone, completed []byte
-	for _, event := range events {
-		switch gjson.GetBytes(event, "type").String() {
-		case "response.output_item.done":
-			outputDone = event
-		case "response.completed":
-			completed = event
-		}
-	}
-	require.NotEmpty(t, outputDone)
-	require.Equal(t, "custom_tool_call", gjson.GetBytes(outputDone, "item.type").String())
-	require.Equal(t, "pwd", gjson.GetBytes(outputDone, "item.input").String())
-	require.False(t, gjson.GetBytes(outputDone, "item.arguments").Exists())
-	require.NotEmpty(t, completed)
-	require.Equal(t, "custom_tool_call", gjson.GetBytes(completed, "response.output.0.type").String())
-	require.Equal(t, "pwd", gjson.GetBytes(completed, "response.output.0.input").String())
-	require.True(t, result.wsReplayInputExists)
-	require.Len(t, result.wsReplayInput, 1)
-	require.Equal(t, "custom_tool_call", gjson.GetBytes(result.wsReplayInput[0], "type").String())
-	require.Equal(t, "pwd", gjson.GetBytes(result.wsReplayInput[0], "input").String())
-}
-
-func TestProxyOpenAIWSHTTPBridgeTurnAPIKeyRestoresClientToolsInResponseDone(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-
-	sse := strings.Join([]string{
-		`data: {"type":"response.output_item.added","sequence_number":0,"output_index":0,"item":{"type":"function_call","id":"item_exec","call_id":"call_exec","name":"exec","status":"in_progress"}}`,
-		``,
-		`data: {"type":"response.function_call_arguments.done","sequence_number":1,"output_index":0,"item_id":"item_exec","call_id":"call_exec","name":"exec","arguments":"{\"input\":\"pwd\"}"}`,
-		``,
-		`data: {"type":"response.done","sequence_number":2,"response":{"id":"resp_tools","status":"completed","output":[{"type":"function_call","id":"item_exec","call_id":"call_exec","name":"exec","arguments":"{\"input\":\"pwd\"}","status":"completed"}],"usage":{"input_tokens":1,"output_tokens":1}}}`,
-		``,
-	}, "\n")
-	upstream := &httpUpstreamRecorder{resp: &http.Response{
-		StatusCode: http.StatusOK,
-		Header:     http.Header{"Content-Type": []string{"text/event-stream"}},
-		Body:       io.NopCloser(strings.NewReader(sse)),
-	}}
-	svc := &OpenAIGatewayService{
-		cfg:          &config.Config{Gateway: config.GatewayConfig{MaxLineSize: defaultMaxLineSize}},
-		httpUpstream: upstream,
-	}
-	account := &Account{ID: 5764, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Concurrency: 1}
-	payload := []byte(`{
-		"type":"response.create","model":"gpt-5","stream":true,
-		"tools":[{"type":"custom","name":"exec","description":"Run a command"}],
-		"input":"run pwd"
-	}`)
-	recorder := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(recorder)
-	c.Request = httptest.NewRequest(http.MethodGet, "/v1/responses", nil)
-	var events [][]byte
-
-	result, err := svc.proxyOpenAIWSHTTPBridgeTurn(
-		context.Background(), c, account, "test-token", payload, len(payload),
-		"gpt-5", "", "", "", "", 1,
-		func(message []byte) error {
-			events = append(events, append([]byte(nil), message...))
-			return nil
-		},
-	)
-
-	require.NoError(t, err)
-	require.NotNil(t, result)
-	require.Len(t, events, 4)
-	terminal := events[len(events)-1]
-	require.Equal(t, "response.done", gjson.GetBytes(terminal, "type").String())
-	require.Equal(t, int64(3), gjson.GetBytes(terminal, "sequence_number").Int())
-	require.Equal(t, "custom_tool_call", gjson.GetBytes(terminal, "response.output.0.type").String())
-	require.Equal(t, "pwd", gjson.GetBytes(terminal, "response.output.0.input").String())
-	require.False(t, gjson.GetBytes(terminal, "response.output.0.arguments").Exists())
-	require.True(t, result.wsReplayInputExists)
-	require.Len(t, result.wsReplayInput, 1)
-	require.Equal(t, "custom_tool_call", gjson.GetBytes(result.wsReplayInput[0], "type").String())
-}
-
-func TestProxyOpenAIWSHTTPBridgeTurnGrokPromotesDiscoveryAndRestoresNamespaceSSE(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-
-	sse := strings.Join([]string{
-		`data: {"type":"response.output_item.added","sequence_number":0,"output_index":0,"item":{"type":"function_call","id":"item_spawn","call_id":"call_spawn","name":"multi_agent_v1__spawn_agent","status":"in_progress"}}`,
-		"",
-		`data: {"type":"response.function_call_arguments.done","sequence_number":1,"output_index":0,"item_id":"item_spawn","call_id":"call_spawn","name":"multi_agent_v1__spawn_agent","arguments":"{\"message\":\"work\"}"}`,
-		"",
-		`data: {"type":"response.output_item.done","sequence_number":2,"output_index":0,"item":{"type":"function_call","id":"item_spawn","call_id":"call_spawn","name":"multi_agent_v1__spawn_agent","arguments":"{\"message\":\"work\"}","status":"completed"}}`,
-		"",
-		`data: {"type":"response.completed","sequence_number":3,"response":{"id":"resp_spawn","status":"completed","output":[{"type":"function_call","id":"item_spawn","call_id":"call_spawn","name":"multi_agent_v1__spawn_agent","arguments":"{\"message\":\"work\"}","status":"completed"}],"usage":{"input_tokens":1,"output_tokens":1}}}`,
-		"",
-	}, "\n")
-	upstream := &httpUpstreamRecorder{resp: &http.Response{
-		StatusCode: http.StatusOK,
-		Header:     http.Header{"Content-Type": []string{"text/event-stream"}},
-		Body:       io.NopCloser(strings.NewReader(sse)),
-	}}
-	svc := &OpenAIGatewayService{
-		cfg:          &config.Config{Gateway: config.GatewayConfig{MaxLineSize: defaultMaxLineSize}},
-		httpUpstream: upstream,
-	}
-	account := &Account{
-		ID: 5765, Platform: PlatformGrok, Type: AccountTypeOAuth, Concurrency: 1,
-		Credentials: map[string]any{"base_url": xai.DefaultCLIBaseURL},
-	}
-	payload := []byte(`{
-		"type":"response.create","model":"grok-4.5","stream":true,
-		"tools":[{"type":"tool_search"}],
-		"input":[
-			{"type":"tool_search_call","call_id":"call_search","arguments":{"query":"subagent"},"status":"completed"},
-			{"type":"tool_search_output","call_id":"call_search","execution":"client","status":"completed","tools":[
-				{"type":"namespace","name":"multi_agent_v1","tools":[{"type":"function","name":"spawn_agent","parameters":{"type":"object"}}]}
-			]}
-		]
-	}`)
-	recorder := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(recorder)
-	c.Request = httptest.NewRequest(http.MethodGet, "/v1/responses", nil)
-	var events [][]byte
-
-	result, err := svc.proxyOpenAIWSHTTPBridgeTurn(
-		context.Background(), c, account, "access-token", payload, len(payload),
-		"grok-4.5", "", "", "", "", 1,
-		func(message []byte) error {
-			events = append(events, append([]byte(nil), message...))
-			return nil
-		},
-	)
-
-	require.NoError(t, err)
-	require.NotNil(t, result)
-	require.Equal(t, "multi_agent_v1__spawn_agent", gjson.GetBytes(upstream.lastBody, "tools.1.name").String())
-	require.Equal(t, "function_call_output", gjson.GetBytes(upstream.lastBody, "input.1.type").String())
-	require.False(t, gjson.GetBytes(upstream.lastBody, "input.1.tools").Exists())
-	require.False(t, gjson.GetBytes(upstream.lastBody, "input.1.status").Exists())
-	require.False(t, gjson.GetBytes(upstream.lastBody, "input.1.execution").Exists())
-	state, ok := openAIWSHTTPBridgeToolStateFromContext(c)
-	require.True(t, ok)
-	require.Equal(t, "multi_agent_v1", state.ClientMapping.NamespaceTools["multi_agent_v1__spawn_agent"].Namespace)
-	require.Len(t, events, 4)
-	require.Equal(t, "spawn_agent", gjson.GetBytes(events[0], "item.name").String())
-	require.Equal(t, "multi_agent_v1", gjson.GetBytes(events[0], "item.namespace").String())
-	require.Equal(t, "spawn_agent", gjson.GetBytes(events[2], "item.name").String())
-	require.Equal(t, "multi_agent_v1", gjson.GetBytes(events[2], "item.namespace").String())
-	require.Equal(t, "spawn_agent", gjson.GetBytes(events[3], "response.output.0.name").String())
-	require.Equal(t, "multi_agent_v1", gjson.GetBytes(events[3], "response.output.0.namespace").String())
-}
-
-func TestProxyOpenAIWSHTTPBridgeTurnGrokInheritsToolSearchAndPromotesFollowupDiscovery(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-
-	firstSSE := "data: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_first\",\"output\":[],\"usage\":{\"input_tokens\":1,\"output_tokens\":1}}}\n\n"
-	secondSSE := "data: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_second\",\"output\":[{\"type\":\"function_call\",\"id\":\"item_spawn\",\"call_id\":\"call_spawn\",\"name\":\"multi_agent_v1__spawn_agent\",\"arguments\":\"{}\"}],\"usage\":{\"input_tokens\":1,\"output_tokens\":1}}}\n\n"
-	upstream := &httpUpstreamRecorder{responses: []*http.Response{
-		{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{"text/event-stream"}}, Body: io.NopCloser(strings.NewReader(firstSSE))},
-		{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{"text/event-stream"}}, Body: io.NopCloser(strings.NewReader(secondSSE))},
-	}}
-	svc := &OpenAIGatewayService{
-		cfg:          &config.Config{Gateway: config.GatewayConfig{MaxLineSize: defaultMaxLineSize}},
-		httpUpstream: upstream,
-	}
-	account := &Account{
-		ID: 5766, Platform: PlatformGrok, Type: AccountTypeOAuth, Concurrency: 1,
-		Credentials: map[string]any{"base_url": xai.DefaultCLIBaseURL, "subscription_tier": "free"},
-	}
-	recorder := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(recorder)
-	c.Request = httptest.NewRequest(http.MethodGet, "/v1/responses", nil)
-
-	first := []byte(`{"type":"response.create","model":"grok-4.5","stream":true,"tools":[{"type":"tool_search"}],"input":"discover tools"}`)
-	_, err := svc.proxyOpenAIWSHTTPBridgeTurn(
-		context.Background(), c, account, "access-token", first, len(first),
-		"grok-4.5", "", "", "", "grok-ws-cache", 1, func([]byte) error { return nil },
-	)
-	require.NoError(t, err)
-
-	second := []byte(`{
-		"type":"response.create","model":"grok-4.5","stream":true,
-		"input":[{"type":"tool_search_output","call_id":"call_search","status":"completed","tools":[
-			{"type":"namespace","name":"multi_agent_v1","tools":[{"type":"function","name":"spawn_agent","parameters":{"type":"object"}}]}
-		]}]
-	}`)
-	var events [][]byte
-	_, err = svc.proxyOpenAIWSHTTPBridgeTurn(
-		context.Background(), c, account, "access-token", second, len(second),
-		"grok-4.5", "", "", "", "grok-ws-cache", 2,
-		func(message []byte) error {
-			events = append(events, append([]byte(nil), message...))
-			return nil
-		},
-	)
-
-	require.NoError(t, err)
-	require.Len(t, upstream.bodies, 2)
-	require.Equal(t, "tool_search", gjson.GetBytes(upstream.bodies[1], "tools.0.name").String())
-	require.Equal(t, "multi_agent_v1__spawn_agent", gjson.GetBytes(upstream.bodies[1], "tools.1.name").String())
-	require.NotEqual(t, grokFreeCacheDisabledToolChoice, gjson.GetBytes(upstream.bodies[1], "tool_choice").String())
-	require.Equal(t, "grok-ws-cache", gjson.GetBytes(upstream.bodies[1], "prompt_cache_key").String())
-	require.Equal(t, "function_call_output", gjson.GetBytes(upstream.bodies[1], "input.0.type").String())
-	require.Len(t, events, 1)
-	require.Equal(t, "spawn_agent", gjson.GetBytes(events[0], "response.output.0.name").String())
-	require.Equal(t, "multi_agent_v1", gjson.GetBytes(events[0], "response.output.0.namespace").String())
-}
-
-func TestOpenAIWSHTTPBridgeAPIKeyReusesClientToolMappingWhenFollowupOmitsTools(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-
-	firstSSEBody := strings.Join([]string{
-		`data: {"type":"response.completed","response":{"id":"resp_custom_first","model":"gpt-5.6-sol","output":[{"type":"function_call","id":"fc_custom_1","call_id":"call_custom_1","name":"exec","arguments":"{\"input\":\"pwd\"}"}],"usage":{"input_tokens":9,"output_tokens":1}}}`,
-		"",
-	}, "\n")
-	secondSSEBody := strings.Join([]string{
-		`data: {"type":"response.completed","response":{"id":"resp_custom_second","model":"gpt-5.6-sol","output":[],"usage":{"input_tokens":1,"output_tokens":1}}}`,
-		"",
-	}, "\n")
-	upstream := &httpUpstreamRecorder{responses: []*http.Response{
-		{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{"text/event-stream"}}, Body: io.NopCloser(strings.NewReader(firstSSEBody))},
-		{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{"text/event-stream"}}, Body: io.NopCloser(strings.NewReader(secondSSEBody))},
-	}}
-	cfg := &config.Config{}
-	cfg.Security.URLAllowlist.Enabled = false
-	cfg.Security.URLAllowlist.AllowInsecureHTTP = true
-	cfg.Gateway.OpenAIWS.Enabled = true
-	cfg.Gateway.OpenAIWS.APIKeyEnabled = true
-	cfg.Gateway.OpenAIWS.ResponsesWebsocketsV2 = true
-	cfg.Gateway.OpenAIWS.HTTPBridgeEnabled = true
-	cfg.Gateway.OpenAIWS.HTTPBridgeThresholdBytes = 1
-	cfg.Gateway.OpenAIWS.MaxConnsPerAccount = 1
-	cfg.Gateway.OpenAIWS.QueueLimitPerConn = 8
-	cfg.Gateway.OpenAIWS.DialTimeoutSeconds = 3
-	cfg.Gateway.OpenAIWS.ReadTimeoutSeconds = 3
-	cfg.Gateway.OpenAIWS.WriteTimeoutSeconds = 3
-
-	svc := &OpenAIGatewayService{
-		cfg: cfg, httpUpstream: upstream, cache: &stubGatewayCache{},
-		openaiWSResolver: NewOpenAIWSProtocolResolver(cfg), toolCorrector: NewCodexToolCorrector(),
-	}
-	account := &Account{
-		ID: 9001, Name: "api-key-custom-followup", Platform: PlatformOpenAI, Type: AccountTypeAPIKey,
-		Credentials: map[string]any{"api_key": "sk-upstream"}, Extra: map[string]any{"responses_websockets_v2_enabled": true},
-		Concurrency: 1, Status: StatusActive, Schedulable: true,
-	}
-
-	errCh := make(chan error, 1)
-	wsServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		conn, err := coderws.Accept(w, r, nil)
-		if err != nil {
-			errCh <- err
-			return
-		}
-		defer func() { _ = conn.CloseNow() }()
-		readCtx, cancelRead := context.WithTimeout(r.Context(), 3*time.Second)
-		_, firstMessage, err := conn.Read(readCtx)
-		cancelRead()
-		if err != nil {
-			errCh <- err
-			return
-		}
-		rec := httptest.NewRecorder()
-		ginCtx, _ := gin.CreateTestContext(rec)
-		ginCtx.Request = r.Clone(r.Context())
-		errCh <- svc.ProxyResponsesWebSocketFromClient(r.Context(), ginCtx, conn, account, "sk-test", firstMessage, nil)
-	}))
-	defer wsServer.Close()
-
-	dialCtx, cancelDial := context.WithTimeout(context.Background(), 3*time.Second)
-	clientConn, _, err := coderws.Dial(dialCtx, "ws"+strings.TrimPrefix(wsServer.URL, "http"), nil)
-	cancelDial()
-	require.NoError(t, err)
-	defer func() { _ = clientConn.CloseNow() }()
-
-	writeMessage := func(payload string) {
-		writeCtx, cancelWrite := context.WithTimeout(context.Background(), 3*time.Second)
-		defer cancelWrite()
-		require.NoError(t, clientConn.Write(writeCtx, coderws.MessageText, []byte(payload)))
-	}
-	readMessage := func() []byte {
-		readCtx, cancelRead := context.WithTimeout(context.Background(), 3*time.Second)
-		defer cancelRead()
-		messageType, event, readErr := clientConn.Read(readCtx)
-		require.NoError(t, readErr)
-		require.Equal(t, coderws.MessageText, messageType)
-		return event
-	}
-
-	writeMessage(`{"type":"response.create","model":"gpt-5.6-sol","stream":true,"tools":[{"type":"custom","name":"exec"}],"input":"run pwd"}`)
-	firstEvent := readMessage()
-	require.Equal(t, "response.completed", gjson.GetBytes(firstEvent, "type").String())
-	require.Equal(t, "custom_tool_call", gjson.GetBytes(firstEvent, "response.output.0.type").String())
-	require.Equal(t, "pwd", gjson.GetBytes(firstEvent, "response.output.0.input").String())
-
-	writeMessage(`{"type":"response.create","model":"gpt-5.6-sol","stream":true,"previous_response_id":"resp_custom_first","input":[{"type":"custom_tool_call_output","id":"ctco_client_output_1","call_id":"call_custom_1","output":"ok"}]}`)
-	secondEvent := readMessage()
-	require.Equal(t, "response.completed", gjson.GetBytes(secondEvent, "type").String())
-
-	require.NoError(t, clientConn.Close(coderws.StatusNormalClosure, "done"))
-	select {
-	case proxyErr := <-errCh:
-		require.NoError(t, proxyErr)
-	case <-time.After(5 * time.Second):
-		t.Fatal("timed out waiting for websocket bridge proxy to finish")
-	}
-
-	require.Len(t, upstream.bodies, 2)
-	firstTools := gjson.GetBytes(upstream.bodies[0], "tools").Array()
-	require.Len(t, firstTools, 1)
-	require.Equal(t, "function", firstTools[0].Get("type").String())
-	secondTools := gjson.GetBytes(upstream.bodies[1], "tools").Array()
-	require.Len(t, secondTools, 1)
-	require.Equal(t, "function", secondTools[0].Get("type").String())
-	require.Equal(t, "exec", secondTools[0].Get("name").String())
-	secondInput := gjson.GetBytes(upstream.bodies[1], "input").Array()
-	require.Len(t, secondInput, 3)
-	require.Equal(t, "run pwd", secondInput[0].String())
-	require.Equal(t, "function_call", secondInput[1].Get("type").String())
-	require.Equal(t, "fc_custom_1", secondInput[1].Get("id").String())
-	require.JSONEq(t, `{"input":"pwd"}`, secondInput[1].Get("arguments").String())
-	require.False(t, secondInput[1].Get("input").Exists())
-	require.Equal(t, "function_call_output", secondInput[2].Get("type").String())
-	require.False(t, secondInput[2].Get("id").Exists())
-}
-
 func TestOpenAIWSHTTPBridgeDecisionKeepsSmallFramesOnWS(t *testing.T) {
 	svc := &OpenAIGatewayService{
 		cfg: &config.Config{
@@ -1165,6 +800,7 @@ func TestProxyOpenAIWSHTTPBridgeTurnTransportErrorFailoverSafety(t *testing.T) {
 			result, err := svc.proxyOpenAIWSHTTPBridgeTurn(
 				context.Background(), c, account, "sk-test", payload, len(payload),
 				"gpt-5", "", "", "", "", tt.turn,
+				nil,
 				func(message []byte) error {
 					writes = append(writes, append([]byte(nil), message...))
 					return nil
@@ -1223,6 +859,7 @@ func TestProxyOpenAIWSHTTPBridgeTurnHTTPStatusFailoverSafety(t *testing.T) {
 			result, err := svc.proxyOpenAIWSHTTPBridgeTurn(
 				context.Background(), c, account, "sk-test", payload, len(payload),
 				"gpt-5", "", "", "", "", tt.turn,
+				nil,
 				func(message []byte) error {
 					writes = append(writes, append([]byte(nil), message...))
 					return nil
@@ -1273,6 +910,7 @@ func TestProxyOpenAIWSHTTPBridgeTurnRetriesRejectedFieldBeforeClientOutput(t *te
 	result, err := svc.proxyOpenAIWSHTTPBridgeTurn(
 		context.Background(), c, account, "sk-test", payload, len(payload),
 		"gpt-5", "", "", "", "", 1,
+		nil,
 		func(message []byte) error {
 			writes = append(writes, append([]byte(nil), message...))
 			return nil
@@ -1312,6 +950,7 @@ func TestProxyOpenAIWSHTTPBridgeTurnSSEErrorFailoverSafety(t *testing.T) {
 			result, err := svc.proxyOpenAIWSHTTPBridgeTurn(
 				context.Background(), c, account, "sk-test", payload, len(payload),
 				"gpt-5", "", "", "", "", turn,
+				nil,
 				func(message []byte) error {
 					writes = append(writes, append([]byte(nil), message...))
 					return nil
@@ -1370,6 +1009,7 @@ func TestProxyOpenAIWSHTTPBridgeTurnRewritesCapacityShedCodeForClient(t *testing
 			_, err := svc.proxyOpenAIWSHTTPBridgeTurn(
 				context.Background(), c, account, "sk-test", payload, len(payload),
 				"gpt-5", "", "", "", "", tt.turn,
+				nil,
 				func(message []byte) error {
 					writes = append(writes, append([]byte(nil), message...))
 					return nil
@@ -1409,7 +1049,7 @@ func TestProxyOpenAIWSHTTPBridgeTurnBareErrorUsesAuthoritativeFailed(t *testing.
 	payload := []byte(`{"type":"response.create","model":"gpt-5","input":"hi"}`)
 	var writes [][]byte
 
-	result, err := svc.proxyOpenAIWSHTTPBridgeTurn(context.Background(), c, account, "sk-test", payload, len(payload), "gpt-5", "", "", "", "", 2, func(message []byte) error {
+	result, err := svc.proxyOpenAIWSHTTPBridgeTurn(context.Background(), c, account, "sk-test", payload, len(payload), "gpt-5", "", "", "", "", 2, nil, func(message []byte) error {
 		writes = append(writes, append([]byte(nil), message...))
 		return nil
 	})
@@ -1481,7 +1121,7 @@ func TestProxyOpenAIWSHTTPBridgeTurnMarksCyberPolicyForFailureShapes(t *testing.
 
 			result, err := svc.proxyOpenAIWSHTTPBridgeTurn(
 				context.Background(), c, account, "sk-test", payload, len(payload),
-				"gpt-5", "", "", "", "", 1, func([]byte) error { return nil },
+				"gpt-5", "", "", "", "", 1, nil, func([]byte) error { return nil },
 			)
 
 			require.Equal(t, tt.wantResult, result != nil)
@@ -1510,7 +1150,7 @@ func TestProxyOpenAIWSHTTPBridgeTurnBareErrorEOFSynthesizesFailed(t *testing.T) 
 	payload := []byte(`{"type":"response.create","model":"gpt-5","input":"hi"}`)
 	var writes [][]byte
 
-	result, err := svc.proxyOpenAIWSHTTPBridgeTurn(context.Background(), c, account, "sk-test", payload, len(payload), "gpt-5", "", "", "", "", 2, func(message []byte) error {
+	result, err := svc.proxyOpenAIWSHTTPBridgeTurn(context.Background(), c, account, "sk-test", payload, len(payload), "gpt-5", "", "", "", "", 2, nil, func(message []byte) error {
 		writes = append(writes, append([]byte(nil), message...))
 		return nil
 	})
@@ -1543,7 +1183,7 @@ func TestProxyOpenAIWSHTTPBridgeTurnBareErrorFollowedByCompletedUsesCompleted(t 
 	payload := []byte(`{"type":"response.create","model":"gpt-5","input":"hi"}`)
 	var writes [][]byte
 
-	result, err := svc.proxyOpenAIWSHTTPBridgeTurn(context.Background(), c, account, "sk-test", payload, len(payload), "gpt-5", "", "", "", "", 2, func(message []byte) error {
+	result, err := svc.proxyOpenAIWSHTTPBridgeTurn(context.Background(), c, account, "sk-test", payload, len(payload), "gpt-5", "", "", "", "", 2, nil, func(message []byte) error {
 		writes = append(writes, append([]byte(nil), message...))
 		return nil
 	})
@@ -1609,6 +1249,7 @@ func TestProxyOpenAIWSHTTPBridgeTurnStagesMetadataAndRelaysKeepaliveBeforeCapaci
 	result, err := svc.proxyOpenAIWSHTTPBridgeTurn(
 		context.Background(), c, account, "sk-test", payload, len(payload),
 		"gpt-5", "", "", "", "", 1,
+		nil,
 		func(message []byte) error {
 			writes = append(writes, append([]byte(nil), message...))
 			if gjson.GetBytes(message, "type").String() == "keepalive" {
@@ -1660,6 +1301,7 @@ func TestProxyOpenAIWSHTTPBridgeTurnDoesNotReplayCapacityAfterSemanticOutput(t *
 	result, err := svc.proxyOpenAIWSHTTPBridgeTurn(
 		context.Background(), c, account, "sk-test", payload, len(payload),
 		"gpt-5", "", "", "", "", 1,
+		nil,
 		func(message []byte) error {
 			writes = append(writes, append([]byte(nil), message...))
 			return nil
@@ -1716,6 +1358,7 @@ func TestProxyOpenAIWSHTTPBridgeTurnKeepaliveWriteFailure(t *testing.T) {
 			result, err := svc.proxyOpenAIWSHTTPBridgeTurn(
 				context.Background(), c, account, "sk-test", payload, len(payload),
 				"gpt-5", "", "", "", "", 1,
+				nil,
 				func(message []byte) error {
 					writes = append(writes, append([]byte(nil), message...))
 					return tc.writeErr
@@ -1784,6 +1427,7 @@ func TestProxyOpenAIWSHTTPBridgeTurnDisconnectedBeforeOutputDoesNotFailOver(t *t
 			result, err := svc.proxyOpenAIWSHTTPBridgeTurn(
 				context.Background(), c, account, "sk-test", payload, len(payload),
 				"gpt-5", "", "", "", "", 1,
+				nil,
 				func(message []byte) error {
 					writes = append(writes, append([]byte(nil), message...))
 					if len(writes) == 1 {
@@ -1851,6 +1495,7 @@ func TestProxyOpenAIWSHTTPBridgeTurnRequiresTerminalEvent(t *testing.T) {
 			result, err := svc.proxyOpenAIWSHTTPBridgeTurn(
 				context.Background(), c, account, "sk-test", payload, len(payload),
 				"gpt-5", "", "", "", "", 1,
+				nil,
 				func(message []byte) error {
 					writes = append(writes, append([]byte(nil), message...))
 					return nil
@@ -1950,6 +1595,7 @@ func TestOpenAIWSHTTPBridgeRelaysSSEFramesAsWebSocketMessages(t *testing.T) {
 			"",
 			"",
 			1,
+			nil,
 			writeClient,
 		)
 		resultCh <- bridgeResult{result: result, err: bridgeErr}
@@ -2034,6 +1680,7 @@ func TestProxyOpenAIWSHTTPBridgeTurnForGrokDefaultsEmptyModelTo45(t *testing.T) 
 	result, err := svc.proxyOpenAIWSHTTPBridgeTurn(
 		context.Background(), c, account, "access-token", payload, len(payload),
 		"", "", "", "", "", 1,
+		nil,
 		func(message []byte) error {
 			events = append(events, append([]byte(nil), message...))
 			return nil
@@ -2325,6 +1972,7 @@ func TestProxyOpenAIWSHTTPBridgeTurnPromotesCodexAdditionalToolsForMixedCache(t 
 	result, err := svc.proxyOpenAIWSHTTPBridgeTurn(
 		context.Background(), c, account, "access-token", payload, len(payload),
 		"grok", "", "", "", "isolated-ws-cache-id", 1,
+		nil,
 		func(message []byte) error {
 			events = append(events, append([]byte(nil), message...))
 			return nil
@@ -2988,6 +2636,7 @@ func TestProxyOpenAIWSHTTPBridgeTurn_StagesCodexFingerprint(t *testing.T) {
 		_, err := svc.proxyOpenAIWSHTTPBridgeTurn(
 			context.Background(), c, account, "test-token", payload, len(payload),
 			"gpt-5.5", "", "", "", "", 1,
+			nil,
 			func([]byte) error { return nil },
 		)
 		require.NoError(t, err)

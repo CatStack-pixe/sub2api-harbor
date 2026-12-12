@@ -22,9 +22,8 @@ var monitorProviders = map[string]struct{}{
 	MonitorProviderKimi:        {},
 	MonitorProviderZhipu:       {},
 	MonitorProviderDeepseek:    {},
-	MonitorProviderSenseNova:   {},
 	MonitorProviderMiniMax:     {},
-	MonitorProviderTierflow:    {},
+	MonitorProviderOllamaCloud: {},
 }
 
 // probeCapableProviders 支持探活（probe / quota_probe）的 provider。
@@ -39,9 +38,9 @@ var probeCapableProviders = map[string]struct{}{
 	MonitorProviderKimi:      {},
 	MonitorProviderZhipu:     {},
 	MonitorProviderDeepseek:  {},
-	MonitorProviderSenseNova: {},
 	MonitorProviderMiniMax:   {},
-	MonitorProviderTierflow:  {},
+	// ollama_cloud 官方提供 OpenAI 兼容 /v1/chat/completions，可真实探活。
+	MonitorProviderOllamaCloud: {},
 }
 
 // validateProvider 校验 provider 字符串。
@@ -223,6 +222,11 @@ func monitorAccountQuotaCapability(account *Account) error {
 	switch account.Platform {
 	case PlatformOpenCodeGo:
 		return nil
+	case PlatformOllamaCloud:
+		if ollamaCloudUsageEligibilityReason(account) != "" {
+			return ErrChannelMonitorAccountNotSupportable
+		}
+		return nil
 	case PlatformKimi, PlatformZhipu, PlatformDeepseek, PlatformMiniMax:
 		if account.IsCodingPlan() {
 			if p := account.GetCodingPlanProvider(); p != PlatformKimi && p != PlatformZhipu && p != PlatformMiniMax {
@@ -244,10 +248,6 @@ func monitorAccountQuotaCapability(account *Account) error {
 			return nil
 		}
 		return ErrChannelMonitorAccountNotSupportable
-	case PlatformSenseNova:
-		// The native quota endpoint uses the separate access_token credential;
-		// missing credentials are reported when the monitor actually probes.
-		return nil
 	default:
 		return nil
 	}

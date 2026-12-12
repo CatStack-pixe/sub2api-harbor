@@ -751,7 +751,7 @@ func normalizeGrokReasoningEffortValue(raw, model string) (string, bool) {
 	case "minimal":
 		return "low", true
 	case "xhigh", "extrahigh":
-		if grokSupportsXHighReasoningEffort(model) {
+		if GrokSupportsXHighReasoningEffort(model) {
 			return "xhigh", true
 		}
 		return "high", true
@@ -762,16 +762,12 @@ func normalizeGrokReasoningEffortValue(raw, model string) (string, bool) {
 	}
 }
 
-func grokSupportsXHighReasoningEffort(model string) bool {
+// GrokSupportsXHighReasoningEffort reports whether the model advertises and
+// forwards the xhigh reasoning effort (Grok 4.6/4.7 and their aliases).
+func GrokSupportsXHighReasoningEffort(model string) bool {
 	model = strings.ToLower(xai.StripGrokProviderPrefix(strings.TrimSpace(model)))
 	return model == "grok-4.7" || model == "grok-4.7-latest" ||
 		model == "grok-4.6" || model == "grok-4.6-latest"
-}
-
-// GrokSupportsXHighReasoningEffort reports whether a Grok model accepts the
-// xhigh reasoning effort value.
-func GrokSupportsXHighReasoningEffort(model string) bool {
-	return grokSupportsXHighReasoningEffort(model)
 }
 
 func grokSupportsReasoningEffort(model string) bool {
@@ -1203,7 +1199,11 @@ func grokFunctionParametersHaveInvalidUnionRoot(parameters gjson.Result) bool {
 		if !branches.IsArray() {
 			continue
 		}
-		for _, branch := range branches.Array() {
+		values := branches.Array()
+		if len(values) == 0 {
+			continue
+		}
+		for _, branch := range values {
 			if !strings.EqualFold(strings.TrimSpace(branch.Get("type").String()), "object") {
 				return true
 			}

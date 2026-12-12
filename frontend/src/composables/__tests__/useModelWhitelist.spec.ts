@@ -4,11 +4,62 @@ vi.mock('@/api/admin/accounts', () => ({
   getAntigravityDefaultModelMapping: vi.fn()
 }))
 
-import { buildModelMappingObject, getModelsByPlatform, getPresetMappingsByPlatform, splitModelMappingObject } from '../useModelWhitelist'
+import { buildModelMappingObject, claudeModels, getModelsByPlatform, getPresetMappingsByPlatform, splitModelMappingObject } from '../useModelWhitelist'
 import { BUILTIN_PLATFORM_CATALOG, resetPlatformCatalog, setPlatformCatalog } from '@/constants/platformCatalog'
 
 describe('useModelWhitelist', () => {
-  it('keeps catalog-only multi-protocol providers unrestricted without changing Bedrock presets', () => {
+  it('Kimi Coding Plan model options include exact K3.1 IDs', () => {
+    for (const platform of ['kimi', 'moonshot']) {
+      const models = getModelsByPlatform(platform)
+      expect(models).toContain('k3.1-pro')
+      expect(models).toContain('k3.1-pro-highspeed')
+      expect(models).not.toContain('k3.1')
+    }
+  })
+
+  // ollama_cloud 与后端同源静态表（backend/internal/service/ollama_cloud_models.go
+  // DefaultOllamaCloudModelIDs()，/v1/models 实测目录）——集合必须与后端一致，
+  // 两侧各有测试钉住（对侧：ollama_cloud_models_test.go），改任一侧须同步另一侧。
+  const ollamaCloudBackendCatalog = [
+    'nemotron-3-super',
+    'glm-5.3',
+    'gpt-oss:120b',
+    'glm-5.3-flash',
+    'kimi-k2.6',
+    'kimi-k3',
+    'deepseek-v4.1-flash',
+    'minimax-m2.7',
+    'mistral-large-3:675b',
+    'glm-5.1',
+    'glm-5.2',
+    'gpt-oss:20b',
+    'qwen3.5:397b',
+    'kimi-k2.7-code',
+    'nemotron-3-nano:30b',
+    'minimax-m3',
+    'gemma4:31b',
+    'nemotron-3-ultra',
+    'deepseek-v4-flash:0731',
+    'deepseek-v4-pro:0813'
+  ]
+
+  it('ollama_cloud 模型列表与后端 DefaultOllamaCloudModelIDs 同一集合', () => {
+    const models = getModelsByPlatform('ollama_cloud')
+
+    expect(models).toEqual(ollamaCloudBackendCatalog)
+  })
+
+  it('ollama_cloud 模型列表不是 Claude 列表且不含 claude 模型', () => {
+    const models = getModelsByPlatform('ollama_cloud')
+
+    expect(models).not.toBe(claudeModels)
+    expect(models).not.toEqual(claudeModels)
+    for (const model of models) {
+      expect(model).not.toContain('claude')
+    }
+  })
+
+  it('平台清单中没有内置模型列表的多协议供应商不预填白名单', () => {
     setPlatformCatalog({
       ...BUILTIN_PLATFORM_CATALOG,
       platforms: [
@@ -21,48 +72,19 @@ describe('useModelWhitelist', () => {
           multi_protocol: {
             default_mode: 'standard',
             routing: 'by_model',
-            modes: [{ mode: 'standard', base_urls: { chat_completions: 'https://router.example/v1' } }]
+            modes: [{ mode: 'standard', base_urls: { chat_completions: 'https://api.acme-router.example/v1' } }]
           }
         }
       ]
     })
     try {
       expect(getModelsByPlatform('acme_router')).toEqual([])
-      expect(getPresetMappingsByPlatform('acme_router')).toEqual([])
       expect(getModelsByPlatform('kimi').length).toBeGreaterThan(0)
+      // 非多协议供应商的未知平台维持原有回退。
       expect(getModelsByPlatform('bedrock')).toEqual(getModelsByPlatform('anthropic'))
     } finally {
       resetPlatformCatalog()
     }
-  })
-  it.each(['command_code', 'cline'])('keeps %s unrestricted before syncing its model catalog', (platform) => {
-    expect(getModelsByPlatform(platform)).toEqual([])
-    expect(getPresetMappingsByPlatform(platform)).toEqual([])
-  })
-  it('exposes only the documented Agnes model', () => {
-    expect(getModelsByPlatform('agnes')).toEqual(['agnes-2.0-flash'])
-  })
-
-  it('preserves DeepSeek V4 presets alongside upstream model additions', () => {
-    expect(getModelsByPlatform('deepseek')).toEqual(expect.arrayContaining(['deepseek-v4-pro', 'deepseek-v4-flash', 'deepseek-v4-flash-vision-exp']))
-    expect(getPresetMappingsByPlatform('deepseek')).toEqual([])
-  })
-
-  it('uses DeepSeek V4 models as the TokenRhythm built-in catalog', () => {
-    expect(getModelsByPlatform('tokenrhythm')).toEqual(['deepseek-v4-pro', 'deepseek-v4-flash'])
-  })
-
-  it('uses the synced reference catalogs for the official OpenAI-compatible platforms', () => {
-    expect(getModelsByPlatform('modelscope')).toContain('Qwen/Qwen3.5-397B-A17B')
-    expect(getModelsByPlatform('dashscope')).toContain('qwen3.5-plus')
-    expect(getModelsByPlatform('minimax')).toContain('MiniMax-M3')
-    expect(getModelsByPlatform('volcengine')).toContain('doubao-seed-2-1-pro-260628')
-    expect(getModelsByPlatform('sensenova')).toContain('SenseChat-5')
-    expect(getPresetMappingsByPlatform('modelscope')).toEqual([])
-    expect(getPresetMappingsByPlatform('dashscope')).toEqual([])
-    expect(getPresetMappingsByPlatform('minimax')).toEqual([])
-    expect(getPresetMappingsByPlatform('volcengine')).toEqual([])
-    expect(getPresetMappingsByPlatform('sensenova')).toEqual([])
   })
 
   it('openai 模型列表包含 GPT-5.4 官方快照', () => {
@@ -265,22 +287,6 @@ describe('useModelWhitelist', () => {
       expect.objectContaining({ from: 'gemini-4-argon-medium', to: 'gemini-4-argon-medium' }),
       expect.objectContaining({ from: 'gemini-4-argon-low', to: 'gemini-4-argon-low' })
     ]))
-  })
-
-  it('round-trips Argon whitelist and combined aliases without dropping Harbor provider models', () => {
-    for (const platform of ['gemini', 'antigravity', 'deepseek', 'tokenrhythm']) {
-      const models = getModelsByPlatform(platform)
-      const whitelist = buildModelMappingObject('whitelist', models, [])
-      expect(splitModelMappingObject(whitelist ?? {}).allowedModels).toEqual(models)
-    }
-    const aliases = getPresetMappingsByPlatform('antigravity').filter(mapping => mapping.from.startsWith('gemini-4-argon'))
-    expect(buildModelMappingObject('combined', getModelsByPlatform('antigravity'), aliases)).toMatchObject({
-      'gemini-4-argon': 'gemini-4-argon-high',
-      'gemini-4-argon-low': 'gemini-4-argon-low',
-      'gemini-4-argon-medium': 'gemini-4-argon-medium',
-      'gemini-4-argon-high': 'gemini-4-argon-high',
-    })
-    expect(BUILTIN_PLATFORM_CATALOG.platforms).toHaveLength(24)
   })
 
   it('whitelist 模式会忽略通配符条目', () => {

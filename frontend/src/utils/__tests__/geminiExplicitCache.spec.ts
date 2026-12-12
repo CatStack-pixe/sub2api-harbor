@@ -19,22 +19,6 @@ describe('isOfficialGeminiBaseUrl', () => {
     expect(isOfficialGeminiBaseUrl('http://generativelanguage.googleapis.com')).toBe(false)
     expect(isOfficialGeminiBaseUrl('not a url')).toBe(false)
   })
-
-  it.each([
-    'https://generativelanguage.googleapis.com:443',
-    'https://generativelanguage.googleapis.com/gw/..',
-    'https://generativelanguage.googleapis.com/%2e',
-    'https://generativelanguage.googleapis.com/%',
-    'https:generativelanguage.googleapis.com',
-    'https://generativelanguage.googleapis.com\\gateway',
-  ])('preserves backend custom-address classification for %s', (url) => {
-    expect(isOfficialGeminiBaseUrl(url)).toBe(false)
-  })
-
-  it('matches the backend decoded root path and empty port handling', () => {
-    expect(isOfficialGeminiBaseUrl('https://generativelanguage.googleapis.com/%2F')).toBe(true)
-    expect(isOfficialGeminiBaseUrl('https://generativelanguage.googleapis.com:')).toBe(true)
-  })
 })
 
 describe('applyExplicitCacheUpstreamCredentials', () => {

@@ -26,10 +26,8 @@ jobs:
           check-latest: false
           cache-dependency-path: backend/go.sum
       - name: Verify Go version
-        run: test "$(go env GOVERSION)" = "go1.27.4"
-      - name: Generate Ent and Wire
-        working-directory: backend
-        run: go generate ./ent ./cmd/server
+        run: |
+          go version | grep -q 'go1.27.5'
       - name: Run govulncheck
         working-directory: backend
         run: |

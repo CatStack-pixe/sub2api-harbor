@@ -36,77 +36,6 @@
       "litellm_provider": "xai"
     },
     {
-      "id": "agnes",
-      "display_name": "Agnes",
-      "gateway": "openai",
-      "cn_provider": false,
-      "litellm_provider": "agnes"
-    },
-    {
-      "id": "deepseek",
-      "display_name": "DeepSeek",
-      "gateway": "openai",
-      "cn_provider": true,
-      "litellm_provider": "deepseek",
-      "multi_protocol": {
-        "default_mode": "payg",
-        "routing": "by_inbound",
-        "responses_path": "/responses",
-        "modes": [
-          {
-            "mode": "payg",
-            "base_urls": {
-              "anthropic": "https://api.deepseek.com/anthropic",
-              "chat_completions": "https://api.deepseek.com",
-              "responses": "https://api.deepseek.com"
-            }
-          }
-        ]
-      }
-    },
-    {
-      "id": "nvidia",
-      "display_name": "NVIDIA",
-      "gateway": "openai",
-      "cn_provider": false,
-      "litellm_provider": "nvidia_nim"
-    },
-    {
-      "id": "tokenrhythm",
-      "display_name": "TokenRhythm",
-      "gateway": "openai",
-      "cn_provider": false,
-      "litellm_provider": "tokenrhythm"
-    },
-    {
-      "id": "tierflow",
-      "display_name": "Tierflow / 清枢智汇",
-      "gateway": "openai",
-      "cn_provider": false,
-      "litellm_provider": "tierflow"
-    },
-    {
-      "id": "senseaudio",
-      "display_name": "SenseAudio",
-      "gateway": "openai",
-      "cn_provider": true,
-      "multi_protocol": {
-        "default_mode": "payg",
-        "routing": "by_inbound",
-        "modes": [
-          {
-            "mode": "payg",
-            "base_urls": {
-              "anthropic": "https://api.senseaudio.cn/v1",
-              "chat_completions": "https://api.senseaudio.cn/v1",
-              "responses": "https://api.senseaudio.cn/v1"
-            }
-          }
-        ]
-      },
-      "litellm_provider": "senseaudio"
-    },
-    {
       "id": "kimi",
       "display_name": "Kimi",
       "gateway": "openai",
@@ -163,32 +92,26 @@
       }
     },
     {
-      "id": "chatanywhere",
-      "display_name": "ChatAnywhere",
+      "id": "deepseek",
+      "display_name": "DeepSeek",
       "gateway": "openai",
-      "cn_provider": false,
-      "litellm_provider": "chatanywhere"
-    },
-    {
-      "id": "glm",
-      "display_name": "GLM",
-      "gateway": "openai",
-      "cn_provider": false,
-      "litellm_provider": "zai"
-    },
-    {
-      "id": "modelscope",
-      "display_name": "ModelScope",
-      "gateway": "openai",
-      "cn_provider": false,
-      "litellm_provider": "modelscope"
-    },
-    {
-      "id": "dashscope",
-      "display_name": "DashScope",
-      "gateway": "openai",
-      "cn_provider": false,
-      "litellm_provider": "dashscope"
+      "cn_provider": true,
+      "litellm_provider": "deepseek",
+      "multi_protocol": {
+        "default_mode": "payg",
+        "routing": "by_inbound",
+        "responses_path": "/responses",
+        "modes": [
+          {
+            "mode": "payg",
+            "base_urls": {
+              "anthropic": "https://api.deepseek.com/anthropic",
+              "chat_completions": "https://api.deepseek.com",
+              "responses": "https://api.deepseek.com"
+            }
+          }
+        ]
+      }
     },
     {
       "id": "minimax",
@@ -218,32 +141,6 @@
           }
         ]
       }
-    },
-    {
-      "id": "volcengine",
-      "display_name": "Volcengine Ark",
-      "gateway": "openai",
-      "cn_provider": false,
-      "litellm_provider": "volcengine"
-    },
-    {
-      "id": "sensenova",
-      "display_name": "SenseNova",
-      "gateway": "openai",
-      "cn_provider": true,
-      "multi_protocol": {
-        "default_mode": "payg",
-        "routing": "by_inbound",
-        "modes": [
-          {
-            "mode": "payg",
-            "base_urls": {
-              "chat_completions": "https://token.sensenova.cn/v1"
-            }
-          }
-        ]
-      },
-      "litellm_provider": "sensenova"
     },
     {
       "id": "opencode_go",
@@ -381,6 +278,35 @@
           }
         ]
       }
+    },
+    {
+      "id": "ollama_cloud",
+      "display_name": "Ollama Cloud",
+      "gateway": "openai",
+      "cn_provider": false,
+      "multi_protocol": {
+        "default_mode": "ollama_legacy",
+        "default_api_protocol": "adaptive",
+        "routing": "by_inbound",
+        "modes": [
+          {
+            "mode": "ollama_legacy",
+            "base_urls": {
+              "anthropic": "https://ollama.com",
+              "chat_completions": "https://ollama.com/v1",
+              "responses": "https://ollama.com/v1"
+            }
+          },
+          {
+            "mode": "ollama_credits",
+            "base_urls": {
+              "anthropic": "https://ollama.com",
+              "chat_completions": "https://ollama.com/v1",
+              "responses": "https://ollama.com/v1"
+            }
+          }
+        ]
+      }
     }
   ],
   "composite_precedence": [
@@ -389,24 +315,14 @@
     "openai",
     "antigravity",
     "grok",
-    "agnes",
-    "deepseek",
-    "nvidia",
-    "tokenrhythm",
     "kimi",
     "zhipu",
-    "chatanywhere",
-    "glm",
-    "modelscope",
-    "dashscope",
+    "deepseek",
     "minimax",
-    "volcengine",
-    "sensenova",
-    "senseaudio",
-    "tierflow",
     "opencode_go",
     "typesafe",
     "command_code",
-    "cline"
+    "cline",
+    "ollama_cloud"
   ]
 }

@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	dbent "github.com/Wei-Shaw/sub2api/ent"
-	"github.com/Wei-Shaw/sub2api/internal/domain"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	dbmigrations "github.com/Wei-Shaw/sub2api/migrations"
 	"github.com/stretchr/testify/require"
@@ -35,11 +34,20 @@ func TestMigration242DropsPlatformCheckConstraints(t *testing.T) {
 	tx := testEntTx(t)
 	client := tx.Client()
 
-	// Restore the actual Harbor migration, including every existing fork platform.
-	previousSQL, err := dbmigrations.FS.ReadFile("241_add_typesafe_platform.sql")
-	require.NoError(t, err)
-	_, err = client.ExecContext(ctx, string(previousSQL))
-	require.NoError(t, err)
+	// 还原迁移 241_add_typesafe_platform 之后、242 之前的约束状态。
+	for _, stmt := range []string{
+		`ALTER TABLE user_platform_quotas DROP CONSTRAINT IF EXISTS user_platform_quotas_platform_check`,
+		`ALTER TABLE user_platform_quotas ADD CONSTRAINT user_platform_quotas_platform_check
+			CHECK (platform IN ('anthropic', 'openai', 'gemini', 'antigravity', 'grok',
+			                    'kimi', 'zhipu', 'deepseek', 'minimax', 'opencode_go', 'typesafe'))`,
+		`ALTER TABLE composite_model_routes DROP CONSTRAINT IF EXISTS composite_model_routes_target_platform_check`,
+		`ALTER TABLE composite_model_routes ADD CONSTRAINT composite_model_routes_target_platform_check
+			CHECK (target_platform IN ('anthropic', 'openai', 'gemini', 'antigravity', 'grok',
+			                           'kimi', 'zhipu', 'deepseek', 'minimax', 'opencode_go', 'typesafe'))`,
+	} {
+		_, err := client.ExecContext(ctx, stmt)
+		require.NoError(t, err)
+	}
 	require.True(t, platformConstraintExists(t, ctx, client, "user_platform_quotas", "user_platform_quotas_platform_check"))
 	require.True(t, platformConstraintExists(t, ctx, client, "composite_model_routes", "composite_model_routes_target_platform_check"))
 
@@ -66,45 +74,6 @@ VALUES ($1, 'future_platform', 1, 0, 0, 0, NOW(), NOW())`, userID)
 INSERT INTO composite_model_routes (group_id, public_model, target_platform)
 VALUES ($1, 'future-model', 'future_platform')`, group.ID)
 	require.NoError(t, err)
-}
-
-func TestPlatformCatalogProvidersPersistAfterConstraintDrop(t *testing.T) {
-	ctx := context.Background()
-	tx := testEntTx(t)
-	txCtx := dbent.NewTxContext(ctx, tx)
-	client := tx.Client()
-	userID := mustCreateUserForQuota(t, client)
-	group := mustCreateGroup(t, client, &service.Group{Name: "platform-catalog-retention", Platform: service.PlatformComposite})
-	quotaRepo := NewUserPlatformQuotaRepository(client)
-	routeRepo := NewCompositeModelRouteRepository(client)
-	daily := 5.0
-	records := make([]UserPlatformQuotaRecord, 0, len(domain.ConcretePlatformIDs()))
-	for _, platform := range domain.ConcretePlatformIDs() {
-		records = append(records, UserPlatformQuotaRecord{
-			UserID: userID, Platform: platform, DailyLimitUSD: &daily,
-		})
-		route := &service.CompositeModelRoute{
-			GroupID: group.ID, PublicModel: platform + "-catalog-model", MatchType: "exact",
-			TargetPlatform: platform, UpstreamModel: platform + "-model",
-			Endpoint: "any", Priority: 100, Enabled: true,
-		}
-		require.NoError(t, routeRepo.Create(txCtx, route), platform)
-	}
-	require.NoError(t, quotaRepo.UpsertForUser(txCtx, userID, records))
-	quotas, err := quotaRepo.ListByUser(txCtx, userID)
-	require.NoError(t, err)
-	quotaPlatforms := make([]string, 0, len(quotas))
-	for _, quota := range quotas {
-		quotaPlatforms = append(quotaPlatforms, quota.Platform)
-	}
-	require.ElementsMatch(t, domain.ConcretePlatformIDs(), quotaPlatforms)
-	routes, err := routeRepo.ListByGroup(txCtx, group.ID, true)
-	require.NoError(t, err)
-	routePlatforms := make([]string, 0, len(routes))
-	for _, route := range routes {
-		routePlatforms = append(routePlatforms, route.TargetPlatform)
-	}
-	require.ElementsMatch(t, domain.ConcretePlatformIDs(), routePlatforms)
 }
 
 // 删除 CHECK 约束后，平台合法性由应用层保证：原生 SQL 写入前的 repository 校验。

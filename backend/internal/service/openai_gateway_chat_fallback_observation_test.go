@@ -132,7 +132,11 @@ func TestChatFallbackResponseObservationReachesUsage(t *testing.T) {
 					require.Contains(t, rec.Body.String(), "observed response")
 				}
 				require.Equal(t, tt.model, observedUpstreamResponseModel(c), "the shared pipeline already saw the upstream model")
-				require.Equal(t, "default", result.UpstreamResponseServiceTier)
+				wantTier := "default"
+				if tt.model == "" {
+					wantTier = ""
+				}
+				require.Equal(t, wantTier, result.UpstreamResponseServiceTier)
 
 				usageRepo := &openAIRecordUsageLogRepoStub{inserted: true}
 				usageSvc := newOpenAIRecordUsageServiceForTest(usageRepo, &openAIRecordUsageUserRepoStub{}, &openAIRecordUsageSubRepoStub{}, nil)

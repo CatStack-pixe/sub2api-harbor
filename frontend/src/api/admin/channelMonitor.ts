@@ -14,10 +14,9 @@ export type Provider =
   | 'kimi'
   | 'zhipu'
   | 'deepseek'
-  | 'sensenova'
-  | 'tierflow'
   | 'minimax'
   | 'opencode_go'
+  | 'ollama_cloud'
 export type MonitorStatus = 'operational' | 'degraded' | 'failed' | 'error'
 export type BodyOverrideMode = 'off' | 'merge' | 'replace'
 export type APIMode = 'chat_completions' | 'responses'
@@ -47,7 +46,7 @@ export interface MonitorBalance {
 
 /** 归一化配额快照（与后端 domain.MonitorQuotaSnapshot 一致）。 */
 export interface MonitorQuotaSnapshot {
-  /** usage | cn_quota | cn_balance | sensenova_quota */
+  /** usage | cn_quota | cn_balance */
   source: string
   success: boolean
   tiers?: MonitorQuotaTier[]

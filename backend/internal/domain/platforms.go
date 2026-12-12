@@ -26,8 +26,8 @@ type PlatformSpec struct {
 	ID          string          `json:"id"`
 	DisplayName string          `json:"display_name"`
 	Gateway     PlatformGateway `json:"gateway"`
-	// CNProvider preserves the native CN protocol family, including SenseNova
-	// and SenseAudio. Chat-only compatible providers do not inherit its behavior.
+	// CNProvider 标识国产单一厂商（Kimi / 智谱 / DeepSeek / MiniMax），共享国产
+	// 供应商的余额 / Coding Plan 等能力。
 	CNProvider bool `json:"cn_provider"`
 	// LiteLLMProvider 是定价目录中的 provider 名；空表示不支持从定价目录同步模型。
 	LiteLLMProvider string `json:"litellm_provider,omitempty"`
@@ -40,25 +40,16 @@ var platformList = []PlatformSpec{
 	{ID: PlatformGemini, DisplayName: "Gemini", Gateway: PlatformGatewayGemini, LiteLLMProvider: "gemini"},
 	{ID: PlatformAntigravity, DisplayName: "Antigravity", Gateway: PlatformGatewayAntigravity, LiteLLMProvider: "anthropic"},
 	{ID: PlatformGrok, DisplayName: "Grok", Gateway: PlatformGatewayOpenAI, LiteLLMProvider: "xai"},
-	{ID: PlatformAgnes, DisplayName: "Agnes", Gateway: PlatformGatewayOpenAI, LiteLLMProvider: "agnes"},
-	{ID: PlatformDeepSeek, DisplayName: "DeepSeek", Gateway: PlatformGatewayOpenAI, CNProvider: true, LiteLLMProvider: "deepseek"},
-	{ID: PlatformNvidia, DisplayName: "NVIDIA", Gateway: PlatformGatewayOpenAI, LiteLLMProvider: "nvidia_nim"},
-	{ID: PlatformTokenRhythm, DisplayName: "TokenRhythm", Gateway: PlatformGatewayOpenAI, LiteLLMProvider: "tokenrhythm"},
-	{ID: PlatformTierflow, DisplayName: "Tierflow / 清枢智汇", Gateway: PlatformGatewayOpenAI, LiteLLMProvider: "tierflow"},
-	{ID: PlatformSenseAudio, DisplayName: "SenseAudio", Gateway: PlatformGatewayOpenAI, CNProvider: true, LiteLLMProvider: "senseaudio"},
 	{ID: PlatformKimi, DisplayName: "Kimi", Gateway: PlatformGatewayOpenAI, CNProvider: true, LiteLLMProvider: "moonshot"},
 	{ID: PlatformZhipu, DisplayName: "Zhipu GLM", Gateway: PlatformGatewayOpenAI, CNProvider: true, LiteLLMProvider: "zhipu"},
-	{ID: PlatformChatAnywhere, DisplayName: "ChatAnywhere", Gateway: PlatformGatewayOpenAI, LiteLLMProvider: "chatanywhere"},
-	{ID: PlatformGLM, DisplayName: "GLM", Gateway: PlatformGatewayOpenAI, LiteLLMProvider: "zai"},
-	{ID: PlatformModelScope, DisplayName: "ModelScope", Gateway: PlatformGatewayOpenAI, LiteLLMProvider: "modelscope"},
-	{ID: PlatformDashScope, DisplayName: "DashScope", Gateway: PlatformGatewayOpenAI, LiteLLMProvider: "dashscope"},
+	{ID: PlatformDeepseek, DisplayName: "DeepSeek", Gateway: PlatformGatewayOpenAI, CNProvider: true, LiteLLMProvider: "deepseek"},
 	{ID: PlatformMiniMax, DisplayName: "MiniMax", Gateway: PlatformGatewayOpenAI, CNProvider: true, LiteLLMProvider: "minimax"},
-	{ID: PlatformVolcengine, DisplayName: "Volcengine Ark", Gateway: PlatformGatewayOpenAI, LiteLLMProvider: "volcengine"},
-	{ID: PlatformSenseNova, DisplayName: "SenseNova", Gateway: PlatformGatewayOpenAI, CNProvider: true, LiteLLMProvider: "sensenova"},
 	{ID: PlatformOpenCodeGo, DisplayName: "OpenCode", Gateway: PlatformGatewayOpenAI, LiteLLMProvider: "opencode-go"},
 	{ID: PlatformTypeSafe, DisplayName: "TypeSafe / Jev", Gateway: PlatformGatewayAnthropic, LiteLLMProvider: "typesafe"},
 	{ID: PlatformCommandCode, DisplayName: "Command Code", Gateway: PlatformGatewayOpenAI},
 	{ID: PlatformCline, DisplayName: "Cline", Gateway: PlatformGatewayOpenAI},
+	// Ollama Cloud 定价目录没有 ollama 条目，LiteLLMProvider 留空（不支持从定价目录同步模型）。
+	{ID: PlatformOllamaCloud, DisplayName: "Ollama Cloud", Gateway: PlatformGatewayOpenAI},
 }
 
 var platformIndex = func() map[string]int {
@@ -112,20 +103,12 @@ func PlatformIDsWhere(match func(PlatformSpec) bool) []string {
 	return out
 }
 
-// Preserve the complete Harbor fallback order independently of display order:
-// both SenseAudio and Tierflow appear earlier in the frontend's display list.
-// Newly registered platforms follow these historical entries in display order.
-var compositePrecedenceHead = []string{
-	PlatformAnthropic, PlatformGemini, PlatformOpenAI, PlatformAntigravity, PlatformGrok,
-	PlatformAgnes, PlatformDeepSeek, PlatformNvidia, PlatformTokenRhythm, PlatformKimi,
-	PlatformZhipu, PlatformChatAnywhere, PlatformGLM, PlatformModelScope, PlatformDashScope,
-	PlatformMiniMax, PlatformVolcengine, PlatformSenseNova, PlatformSenseAudio, PlatformTierflow,
-	PlatformOpenCodeGo, PlatformTypeSafe,
-}
+// compositePrecedenceHead 是组合分组查找顺序的固定前缀（历史顺序：Gemini 先于 OpenAI）。
+var compositePrecedenceHead = []string{PlatformAnthropic, PlatformGemini, PlatformOpenAI}
 
 // CompositePrecedencePlatformIDs 返回按平台依次回退时的顺序：组合分组在请求目标
 // 解析前逐平台查找定价 / 模型映射（先命中者生效）、拼接默认模型列表，以及调度快照
-// 遍历。沿用 Harbor 的完整历史顺序，新登记的平台按展示顺序追加在末尾。
+// 遍历。沿用历史顺序 anthropic、gemini、openai，其余按展示顺序，新登记的平台追加在末尾。
 func CompositePrecedencePlatformIDs() []string {
 	out := make([]string, 0, len(platformList))
 	seen := make(map[string]struct{}, len(platformList))

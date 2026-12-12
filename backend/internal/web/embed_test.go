@@ -639,8 +639,6 @@ func TestFrontendServer_Middleware(t *testing.T) {
 			"/.well-known/oauth-authorization-server",
 			"/responses",
 			"/responses/compact",
-			"/web_search",
-			"/x_search",
 			"/chat/completions",
 			"/models/gpt-5.5",
 			"/v3/contents/generations/tasks/task-123",

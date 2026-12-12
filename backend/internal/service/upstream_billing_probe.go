@@ -633,9 +633,6 @@ func (s *UpstreamBillingProbeService) fetchBilling(ctx context.Context, account 
 	if s.accountTestService == nil || s.accountTestService.httpUpstream == nil {
 		return result, errors.New("transport_unavailable")
 	}
-	if account.IsTierflow() || account.IsTokenRhythm() {
-		return result, errBillingUnsupported
-	}
 	// 平台放宽后取数直读 credentials：所有 API-key 平台的密钥与自定义上游
 	// 统一存放在 credentials.api_key / credentials.base_url。
 	apiKey := account.GetCredential("api_key")
@@ -670,7 +667,55 @@ func (s *UpstreamBillingProbeService) fetchBilling(ctx context.Context, account 
 		if account.Proxy.ID != *account.ProxyID {
 			return result, ErrUpstreamBillingProbeIdentityChanged
 		}
-		proxyURL = account.Proxy.URL()
+		// Wallet observations never declare or synthesize a billing multiplier.
+		if err := s.updateSnapshot(ctx, account, snapshot, nil, BillingGroupInfo{}); err != nil {
+			return nil, err
+		}
+		return snapshot, nil
+	}
+	if account.IsTokenRhythm() {
+		result, err := s.accountTestService.FetchTokenRhythmBalance(ctx, account.ID)
+		if err != nil {
+			return s.persistProbeFailure(ctx, account, intervalMinutes, now, 0, "tokenrhythm_balance_failed", 0)
+		}
+		data := map[string]any{
+			"provider":              PlatformTokenRhythm,
+			"balance_cny":           result.BalanceCNY,
+			"available_balance_cny": result.AvailableBalanceCNY,
+			"frozen_balance_cny":    result.FrozenBalanceCNY,
+			"expiring_balance_cny":  result.ExpiringBalanceCNY,
+			"cost_cny":              result.CostCNY,
+			"currency":              result.Currency,
+			"calls":                 result.Calls,
+			"success_calls":         result.SuccessCalls,
+			"error_calls":           result.ErrorCalls,
+			"aborted_calls":         result.AbortedCalls,
+			"input_tokens":          result.InputTokens,
+			"output_tokens":         result.OutputTokens,
+			"fetched_at":            result.FetchedAt,
+		}
+		if result.NextExpiryAt != "" {
+			data["next_expiry_at"] = result.NextExpiryAt
+		}
+		snapshot := &UpstreamBillingProbeSnapshot{
+			Status:        UpstreamBillingProbeStatusOK,
+			Data:          data,
+			ReceivedAt:    probeTimePtr(now),
+			FreshUntil:    probeTimePtr(now.Add(2 * time.Duration(intervalMinutes) * time.Minute)),
+			LastAttemptAt: now,
+			NextProbeAt:   now.Add(nextProbeDelay(intervalMinutes, 0)),
+			HTTPStatus:    result.StatusCode,
+		}
+		if err := s.updateSnapshot(ctx, account, snapshot, nil, BillingGroupInfo{}); err != nil {
+			return nil, err
+		}
+		return snapshot, nil
+	}
+	groupSync, _ := account.Extra[UpstreamBillingGroupSyncEnabledExtraKey].(bool)
+	includeGroup := groupSync && upstreamBillingProbeEnabled(account)
+	reply, err := s.fetchBilling(ctx, account, includeGroup, now)
+	if errors.Is(err, ErrUpstreamBillingProbeIdentityChanged) {
+		return nil, err
 	}
 	probeURL := buildOpenAIEndpointURL(normalizedBaseURL, "/v1/sub2api/billing")
 	probeCtx, cancel := context.WithTimeout(ctx, upstreamBillingProbeRequestTimeout)
@@ -787,76 +832,6 @@ func upstreamBillingGroupInfo(body []byte) BillingGroupInfo {
 
 func (s *UpstreamBillingProbeService) probeLoadedAccount(ctx context.Context, account *Account, intervalMinutes int) (*UpstreamBillingProbeSnapshot, error) {
 	now := s.currentTime().UTC()
-	if s.accountTestService == nil || s.accountTestService.httpUpstream == nil {
-		return s.persistProbeFailure(ctx, account, intervalMinutes, now, 0, "transport_unavailable", 0)
-	}
-	if account.IsTierflow() {
-		result, err := s.accountTestService.FetchTierflowBalance(ctx, account.ID)
-		if err != nil {
-			return s.persistProbeFailure(ctx, account, intervalMinutes, now, infraerrors.Code(err), "tierflow_balance_failed", 0)
-		}
-		snapshot := &UpstreamBillingProbeSnapshot{
-			Status: UpstreamBillingProbeStatusOK,
-			Data: map[string]any{
-				"provider":          PlatformTierflow,
-				"is_available":      result.IsAvailable,
-				"remaining_balance": result.RemainingBalance,
-				"total_usage":       result.TotalUsage,
-				"currency":          result.Currency,
-				"quota_per_unit":    result.QuotaPerUnit,
-				"request_count":     result.RequestCount,
-				"fetched_at":        result.FetchedAt,
-			},
-			ReceivedAt:    probeTimePtr(now),
-			FreshUntil:    probeTimePtr(now.Add(2 * time.Duration(intervalMinutes) * time.Minute)),
-			LastAttemptAt: now,
-			NextProbeAt:   now.Add(nextProbeDelay(intervalMinutes, 0)),
-			HTTPStatus:    result.StatusCode,
-		}
-		// Wallet observations never declare or synthesize a billing multiplier.
-		if err := s.updateSnapshot(ctx, account, snapshot, nil, BillingGroupInfo{}); err != nil {
-			return nil, err
-		}
-		return snapshot, nil
-	}
-	if account.IsTokenRhythm() {
-		result, err := s.accountTestService.FetchTokenRhythmBalance(ctx, account.ID)
-		if err != nil {
-			return s.persistProbeFailure(ctx, account, intervalMinutes, now, 0, "tokenrhythm_balance_failed", 0)
-		}
-		data := map[string]any{
-			"provider":              PlatformTokenRhythm,
-			"balance_cny":           result.BalanceCNY,
-			"available_balance_cny": result.AvailableBalanceCNY,
-			"frozen_balance_cny":    result.FrozenBalanceCNY,
-			"expiring_balance_cny":  result.ExpiringBalanceCNY,
-			"cost_cny":              result.CostCNY,
-			"currency":              result.Currency,
-			"calls":                 result.Calls,
-			"success_calls":         result.SuccessCalls,
-			"error_calls":           result.ErrorCalls,
-			"aborted_calls":         result.AbortedCalls,
-			"input_tokens":          result.InputTokens,
-			"output_tokens":         result.OutputTokens,
-			"fetched_at":            result.FetchedAt,
-		}
-		if result.NextExpiryAt != "" {
-			data["next_expiry_at"] = result.NextExpiryAt
-		}
-		snapshot := &UpstreamBillingProbeSnapshot{
-			Status:        UpstreamBillingProbeStatusOK,
-			Data:          data,
-			ReceivedAt:    probeTimePtr(now),
-			FreshUntil:    probeTimePtr(now.Add(2 * time.Duration(intervalMinutes) * time.Minute)),
-			LastAttemptAt: now,
-			NextProbeAt:   now.Add(nextProbeDelay(intervalMinutes, 0)),
-			HTTPStatus:    result.StatusCode,
-		}
-		if err := s.updateSnapshot(ctx, account, snapshot, nil, BillingGroupInfo{}); err != nil {
-			return nil, err
-		}
-		return snapshot, nil
-	}
 	groupSync, _ := account.Extra[UpstreamBillingGroupSyncEnabledExtraKey].(bool)
 	includeGroup := groupSync && upstreamBillingProbeEnabled(account)
 	reply, err := s.fetchBilling(ctx, account, includeGroup, now)
@@ -1199,9 +1174,11 @@ func isUpstreamBillingProbeAccount(account *Account) bool {
 // relays (the only targets that can answer /v1/sub2api/billing) always do
 // probe. OpenAI-platform accounts never reach this check: they keep the
 // upstream-official behavior of probing api.openai.com.
-// ollama.com is a first-class configuration here (Ollama Cloud accounts are
-// platform openai/anthropic with base_url https://ollama.com/v1), and it is
-// an official provider API just like the rest, so it belongs on this list.
+// ollama.com is a first-class configuration here (it is the official Ollama
+// Cloud API base: platform ollama_cloud accounts use https://ollama.com/v1,
+// and legacy openai/anthropic-platform accounts may still point at the same
+// host), and it is an official provider API just like the rest, so it belongs
+// on this list.
 // CN provider domains (moonshot.cn / kimi.com / bigmodel.cn / deepseek.com)
 // serve the same role: official APIs that can never host /v1/sub2api/billing,
 // so their accounts short-circuit to "unsupported" without a request.
@@ -1212,7 +1189,6 @@ var upstreamBillingProbeOfficialAPIDomains = []string{
 	"grok.com",
 	"openai.com",
 	"ollama.com",
-	"nvidia.com",
 	"moonshot.cn",
 	"kimi.com",
 	"bigmodel.cn",
@@ -1250,37 +1226,6 @@ func upstreamBillingProbeEnabled(account *Account) bool {
 	}
 	enabled, ok := account.Extra[UpstreamBillingProbeEnabledExtraKey].(bool)
 	return ok && enabled
-}
-
-// tokenRhythmBalanceProbeAllowsScheduling is deliberately opt-in. Existing
-// TokenRhythm accounts keep their current behavior until the administrator
-// enables the upstream billing probe for them. Once enabled, a missing,
-// failed, stale, or zero-available-balance snapshot removes the account from
-// request scheduling until the next successful probe.
-func tokenRhythmBalanceProbeAllowsScheduling(account *Account, now time.Time) bool {
-	if account == nil || !account.IsTokenRhythm() || !upstreamBillingProbeEnabled(account) {
-		return true
-	}
-	snapshot := decodeUpstreamBillingProbeSnapshot(account.Extra)
-	if snapshot == nil || snapshot.Status != UpstreamBillingProbeStatusOK || snapshot.FreshUntil == nil || !snapshot.FreshUntil.After(now) {
-		return false
-	}
-	available, ok := resolveAccountExtraNumber(snapshot.Data, "available_balance_cny")
-	return ok && available > 0
-}
-
-// Tierflow API-key-only accounts retain their ordinary scheduling behavior.
-// Console-backed accounts with the probe enabled require a fresh positive wallet.
-func tierflowBalanceProbeAllowsScheduling(account *Account, now time.Time) bool {
-	if account == nil || !account.IsTierflow() || !upstreamBillingProbeEnabled(account) {
-		return true
-	}
-	snapshot := decodeUpstreamBillingProbeSnapshot(account.Extra)
-	if snapshot == nil || snapshot.Status != UpstreamBillingProbeStatusOK || snapshot.FreshUntil == nil || !snapshot.FreshUntil.After(now) {
-		return false
-	}
-	available, ok := resolveAccountExtraNumber(snapshot.Data, "remaining_balance")
-	return ok && available > 0 && !math.IsInf(available, 0) && !math.IsNaN(available)
 }
 
 // upstreamBillingRateSyncEnabled is the probe-side pre-filter deciding whether

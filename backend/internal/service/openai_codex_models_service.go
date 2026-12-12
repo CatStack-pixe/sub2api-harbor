@@ -18,7 +18,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Wei-Shaw/sub2api/internal/domain"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/claude"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/httpclient"
@@ -59,14 +58,6 @@ const (
 // expand against the catalog).
 func FilterCodexModelIDsForGroup(modelIDs []string, group *Group) []string {
 	explicitlyEnabled := make(map[string]struct{})
-	if group != nil && group.CustomModelsListEnabled() {
-		for _, modelID := range group.ModelsListConfig.Models {
-			modelID = strings.TrimSpace(modelID)
-			if strings.HasPrefix(modelID, codexAutoModelPrefix) {
-				explicitlyEnabled[modelID] = struct{}{}
-			}
-		}
-	}
 	if group != nil && group.ModelAllowlistEnabled() {
 		for _, modelID := range group.ModelAllowlist.Models {
 			modelID = strings.TrimSpace(modelID)
@@ -119,17 +110,16 @@ func codexProviderQualifiedModelID(modelID string) string {
 // OpenAIModelsResponse carries either an OpenAI model list or a Codex manifest
 // together with upstream and client caching metadata.
 type OpenAIModelsResponse struct {
-	Body                         []byte
-	ETag                         string
-	upstreamETag                 string
+	Body         []byte
+	ETag         string
+	upstreamETag string
+	// sourceETags lists the upstream catalog ETags of every manifest merged
+	// into this one; empty when the manifest comes from a single upstream.
+	sourceETags                  []string
 	upstreamSourceBody           []byte
 	convertedFromOpenAIModelList bool
 	NotModified                  bool
 }
-
-// CodexModelsManifest is retained as a source-compatible alias for gateway
-// callers while the shared OpenAI model response now also represents /models.
-type CodexModelsManifest = OpenAIModelsResponse
 
 // BuildGroupConfiguredCodexModelsManifest builds a Codex catalog from configured
 // public model names, supplemented by defaults for unmapped OpenAI accounts. The
@@ -164,21 +154,15 @@ func (s *OpenAIGatewayService) BuildGroupConfiguredCodexModelsManifest(
 	if err != nil {
 		return nil, false, fmt.Errorf("initialize group configured Codex models: %w", err)
 	}
-	selectedModels, selectionEnabled := codexGroupCatalogSelection(group)
 	body, _, err = mergeConfiguredCodexModelsManifest(
 		body,
 		nil,
-		selectedModels,
-		selectionEnabled,
+		group.ModelAllowlist.Models,
+		group.ModelAllowlistEnabled(),
+		false,
 	)
 	if err != nil {
 		return nil, false, fmt.Errorf("build group configured Codex models: %w", err)
-	}
-	if group.ModelAllowlistEnabled() {
-		body, err = filterCodexModelsByGroupAllowlist(body, group)
-		if err != nil {
-			return nil, false, fmt.Errorf("filter group Codex models: %w", err)
-		}
 	}
 	manifest := &OpenAIModelsResponse{
 		Body: body,
@@ -216,23 +200,15 @@ func (s *OpenAIGatewayService) MergeGroupConfiguredCodexModels(
 	if !group.CodexModelsManifestConfig.Enabled {
 		configuredModels = openAIConfiguredCodexModelIDsForGroup(visible, group)
 	}
-	selectedModels, selectionEnabled := codexGroupCatalogSelection(group)
 	body, changed, err := mergeConfiguredCodexModelsManifest(
 		manifest.Body,
 		configuredModels,
-		selectedModels,
-		selectionEnabled,
+		group.ModelAllowlist.Models,
+		group.ModelAllowlistEnabled(),
+		group.CodexModelsManifestConfig.KeepHiddenAutoModes,
 	)
 	if err != nil {
 		return fmt.Errorf("merge group configured Codex models: %w", err)
-	}
-	if group.ModelAllowlistEnabled() {
-		beforeFilter := body
-		body, err = filterCodexModelsByGroupAllowlist(body, group)
-		if err != nil {
-			return fmt.Errorf("filter group Codex models: %w", err)
-		}
-		changed = changed || !bytes.Equal(beforeFilter, body)
 	}
 	if group.CodexModelsManifestConfig.Enabled && group.ModelAllowlistEnabled() {
 		body, err = orderPinnedCodexModelsBySelection(body, group.ModelAllowlist)
@@ -259,11 +235,12 @@ func (s *OpenAIGatewayService) MergeGroupConfiguredCodexModels(
 
 // loadCodexGroupCatalogAccounts separates picker membership from capability
 // intersection. visible accounts are currently schedulable and decide which
-// public aliases appear. catalog accounts are all non-deleted active group
-// members; their snapshots keep advertised capabilities from widening when a
-// mapped account is only temporarily unschedulable. If the catalog query fails, the
-// catalog falls back to the schedulable set so a listing error does not fail
-// the client request.
+// public aliases appear. catalog accounts are persistently enabled group
+// members; the availability query ignores transient rate-limit, overload, and
+// temporary-unschedulable state so those conditions cannot widen advertised
+// capabilities. Persistently disabled accounts are excluded because routing
+// cannot select them. If the availability query fails, the catalog falls back
+// to the schedulable set so a listing error does not fail the client request.
 func loadCodexGroupCatalogAccounts(ctx context.Context, repo AccountRepository, groupID int64) (visible []Account, catalog []Account, err error) {
 	if repo == nil {
 		return nil, nil, nil
@@ -276,9 +253,22 @@ func loadCodexGroupCatalogAccounts(ctx context.Context, repo AccountRepository, 
 	groupAccounts, listErr := repo.ListModelAvailabilityCandidates(
 		ctx,
 		&groupID,
-		domain.PlatformIDsWhere(func(spec domain.PlatformSpec) bool {
-			return spec.ID != PlatformTypeSafe
-		}),
+		[]string{
+			PlatformAnthropic,
+			PlatformOpenAI,
+			PlatformGemini,
+			PlatformAntigravity,
+			PlatformGrok,
+			PlatformKimi,
+			PlatformZhipu,
+			PlatformDeepseek,
+			PlatformMiniMax,
+			PlatformOllamaCloud,
+			// PlatformOpenCodeGo 是方案标注的同类历史漏点：同为转售型平台，
+			// 不进目录则 Codex 客户端同样看不到其映射模型，随本行一并补上。
+			PlatformOpenCodeGo,
+			PlatformCommandCode,
+		},
 		false,
 	)
 	if listErr != nil {
@@ -292,7 +282,7 @@ func openAIConfiguredCodexModelIDs(accounts []Account) []string {
 	models := make([]string, 0)
 	for i := range accounts {
 		account := &accounts[i]
-		if !account.IsOpenAICompatible() {
+		if account.Platform != PlatformOpenAI {
 			continue
 		}
 		for modelID := range account.GetModelMapping() {
@@ -313,29 +303,22 @@ func openAIConfiguredCodexModelIDs(accounts []Account) []string {
 
 func openAIConfiguredCodexModelIDsForGroup(accounts []Account, group *Group) []string {
 	models := supplementUnmappedOpenAIModels(accounts, openAIConfiguredCodexModelIDs(accounts))
-	if group == nil || (!group.CustomModelsListEnabled() && !group.ModelAllowlistEnabled()) {
+	if group == nil || !group.ModelAllowlistEnabled() {
 		return filterRetiredOpenAIModelIDs(accounts, models)
 	}
 
-	var selectedModels []string
-	if group.CustomModelsListEnabled() {
-		selectedModels = append(selectedModels, group.ModelsListConfig.Models...)
-	}
-	if group.ModelAllowlistEnabled() {
-		selectedModels = append(selectedModels, group.ModelAllowlist.Models...)
-	}
-	seen := make(map[string]struct{}, len(models)+len(selectedModels))
+	seen := make(map[string]struct{}, len(models)+len(group.ModelAllowlist.Models))
 	for _, modelID := range models {
 		seen[modelID] = struct{}{}
 	}
-	for _, selectedModel := range selectedModels {
+	for _, selectedModel := range group.ModelAllowlist.Models {
 		selectedModel = strings.TrimSpace(selectedModel)
 		if selectedModel == "" || strings.Contains(selectedModel, "*") {
 			continue
 		}
 		for i := range accounts {
 			account := &accounts[i]
-			if !account.IsOpenAICompatible() {
+			if account.Platform != PlatformOpenAI {
 				continue
 			}
 			mappedModel, matched := account.ResolveMappedModel(selectedModel)
@@ -351,60 +334,6 @@ func openAIConfiguredCodexModelIDsForGroup(accounts []Account, group *Group) []s
 	}
 	sort.Strings(models)
 	return filterRetiredOpenAIModelIDs(accounts, models)
-}
-
-func codexAccountPlatformMatches(platform string, account *Account) bool {
-	if account == nil {
-		return false
-	}
-	if platform == PlatformOpenAI {
-		return account.IsOpenAICompatible()
-	}
-	return account.Platform == platform
-}
-
-// A legacy custom catalog still chooses public names and explicit auto modes.
-// The allowlist is also used for selection when no custom catalog is enabled.
-func codexGroupCatalogSelection(group *Group) ([]string, bool) {
-	if group == nil {
-		return nil, false
-	}
-	if group.CustomModelsListEnabled() {
-		return group.ModelsListConfig.Models, true
-	}
-	return group.ModelAllowlist.Models, group.ModelAllowlistEnabled()
-}
-
-func filterCodexModelsByGroupAllowlist(body []byte, group *Group) ([]byte, error) {
-	if group == nil || !group.ModelAllowlistEnabled() {
-		return body, nil
-	}
-	var envelope map[string]json.RawMessage
-	if err := json.Unmarshal(body, &envelope); err != nil {
-		return nil, err
-	}
-	var models []json.RawMessage
-	if err := json.Unmarshal(envelope["models"], &models); err != nil {
-		return nil, err
-	}
-	filtered := make([]json.RawMessage, 0, len(models))
-	for _, raw := range models {
-		var model struct {
-			Slug string `json:"slug"`
-		}
-		if json.Unmarshal(raw, &model) == nil && group.ModelAllowlist.Allows(model.Slug) {
-			filtered = append(filtered, raw)
-		}
-	}
-	if len(filtered) == len(models) {
-		return body, nil
-	}
-	encoded, err := json.Marshal(filtered)
-	if err != nil {
-		return nil, err
-	}
-	envelope["models"] = encoded
-	return json.Marshal(envelope)
 }
 
 const (
@@ -429,8 +358,6 @@ type configuredCodexTruncationPolicy struct {
 	Limit int64  `json:"limit"`
 }
 
-// configuredCodexServiceTier describes account-scoped service tier metadata.
-// The descriptor keeps []any so native catalogs can retain provider extensions.
 type configuredCodexServiceTier struct {
 	ID          string `json:"id"`
 	Name        string `json:"name"`
@@ -466,7 +393,7 @@ type configuredCodexModelDescriptor struct {
 	SupportedInAPI                    bool                            `json:"supported_in_api"`
 	Priority                          int                             `json:"priority"`
 	AdditionalSpeedTiers              []string                        `json:"additional_speed_tiers"`
-	ServiceTiers                      []any                           `json:"service_tiers"`
+	ServiceTiers                      []configuredCodexServiceTier    `json:"service_tiers"`
 	DefaultServiceTier                any                             `json:"default_service_tier"`
 	AvailabilityNUX                   any                             `json:"availability_nux"`
 	Upgrade                           any                             `json:"upgrade"`
@@ -523,7 +450,7 @@ func newConfiguredCodexModelDescriptor(modelID string) configuredCodexModelDescr
 		SupportedInAPI:                    true,
 		Priority:                          configuredCodexModelPriority,
 		AdditionalSpeedTiers:              []string{},
-		ServiceTiers:                      []any{},
+		ServiceTiers:                      []configuredCodexServiceTier{},
 		ModelMessages:                     configuredCodexModelMessages{InstructionsTemplate: codexInstructionsTemplateForModel(modelID)},
 		SupportsReasoningSummaryParameter: true,
 		DefaultReasoningSummary:           "auto",
@@ -536,8 +463,20 @@ func newConfiguredCodexModelDescriptor(modelID string) configuredCodexModelDescr
 		InputModalities:                   []string{"text"},
 	}
 
-	if isDeepSeekCodexModel(modelID) {
+	// K3.1 Pro requires thinking; the generic "none" default is rejected upstream.
+	// Source: https://www.kimi.com/code/docs/kimi-code/models.html
+	if isKimiK31Model(modelID) {
 		defaultReasoningLevel := "high"
+		descriptor.DefaultReasoningLevel = &defaultReasoningLevel
+		descriptor.SupportedReasoningLevels = []configuredCodexReasoningLevel{
+			{Effort: "low", Description: configuredCodexReasoningLevelDescription("low")},
+			{Effort: "high", Description: configuredCodexReasoningLevelDescription("high")},
+			{Effort: "max", Description: configuredCodexReasoningLevelDescription("max")},
+		}
+	}
+
+	if isDeepSeekCodexModel(modelID) {
+		defaultReasoningLevel := deepSeekDefaultReasoningEffort
 		descriptor.DisplayName = deepSeekCodexDisplayName(modelID)
 		descriptor.Description = "DeepSeek coding and reasoning model routed through Sub2API."
 		descriptor.DefaultReasoningLevel = &defaultReasoningLevel
@@ -586,8 +525,7 @@ func newConfiguredCodexModelDescriptor(modelID string) configuredCodexModelDescr
 		descriptor.DisplayName = openaiCodexDisplayName(modelID)
 		descriptor.Description = "OpenAI GPT coding model routed through Sub2API."
 		descriptor.SupportsParallelToolCalls = true
-		// The fork does not infer purchasable speed tiers from a model name.
-		// Explicit tiers in provider manifests remain intact during completion.
+		descriptor.ServiceTiers = configuredCodexServiceTiersForModel(modelID)
 		if isOpenAICodexReasoningGPTModel(modelID) {
 			defaultReasoningLevel := "medium"
 			if getNormalizedCodexModel(modelID) == "gpt-5.6-sol" || openai.IsGPT61SolModelSpelling(modelID) {
@@ -657,9 +595,6 @@ func newConfiguredCodexModelDescriptor(modelID string) configuredCodexModelDescr
 	return descriptor
 }
 
-// configuredCodexServiceTiersForModel supplies known tier metadata to callers
-// that have established account support. Do not apply these name-based hints to
-// standalone descriptors: the fork requires provider/account capabilities there.
 func configuredCodexServiceTiersForModel(modelID string) []configuredCodexServiceTier {
 	tiers := make([]configuredCodexServiceTier, 0, 2)
 	if configuredCodexSupportsPriorityServiceTier(modelID) {
@@ -686,6 +621,7 @@ func configuredCodexSupportsPriorityServiceTier(modelID string) bool {
 			return true
 		}
 	}
+	// GPT-6 models advertise Fast via service_tier=priority in public model metadata.
 	return isOpenAIGPT6Model(modelID)
 }
 
@@ -699,7 +635,7 @@ func configuredCodexGrokReasoningLevels(modelID string) []configuredCodexReasoni
 		{Effort: "medium", Description: "Balanced reasoning for most coding tasks"},
 		{Effort: "high", Description: "Greater reasoning depth for coding and agent tasks"},
 	}
-	if grokSupportsXHighReasoningEffort(modelID) {
+	if GrokSupportsXHighReasoningEffort(modelID) {
 		levels = append(levels, configuredCodexReasoningLevel{
 			Effort:      "xhigh",
 			Description: "Extra-high reasoning depth for difficult tasks",
@@ -875,6 +811,10 @@ func deepSeekCodexDisplayName(modelID string) string {
 	}
 }
 
+// deepSeekDefaultReasoningEffort is the default level of DeepSeek's
+// low/high/max reasoning scale.
+const deepSeekDefaultReasoningEffort = "high"
+
 func isDeepSeekCodexModel(modelID string) bool {
 	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(modelID)), "deepseek-")
 }
@@ -973,28 +913,6 @@ func (s *GatewayService) BuildCodexModelsManifestForGroup(
 	platformOverride string,
 	modelIDs []string,
 ) ([]byte, error) {
-	return s.buildCodexModelsManifestForGroup(ctx, group, platformOverride, modelIDs, nil)
-}
-
-// BuildCodexModelsManifestForDirectory uses the listing snapshot for retirement
-// eligibility while retaining the broader catalog for capability metadata.
-func (s *GatewayService) BuildCodexModelsManifestForDirectory(
-	ctx context.Context,
-	group *Group,
-	platformOverride string,
-	modelIDs []string,
-	directory AvailableModelDirectory,
-) ([]byte, error) {
-	return s.buildCodexModelsManifestForGroup(ctx, group, platformOverride, modelIDs, &directory)
-}
-
-func (s *GatewayService) buildCodexModelsManifestForGroup(
-	ctx context.Context,
-	group *Group,
-	platformOverride string,
-	modelIDs []string,
-	directory *AvailableModelDirectory,
-) ([]byte, error) {
 	if s == nil || s.accountRepo == nil || group == nil {
 		return BuildCodexModelsManifest(modelIDs)
 	}
@@ -1018,15 +936,10 @@ func (s *GatewayService) buildCodexModelsManifestForGroup(
 			compositeRoutesAvailable = false
 		}
 	}
-	retirementAccounts := catalog
-	if directory != nil && domain.UsesOpenAIGateway(effectivePlatform) {
-		retirementAccounts = append([]Account(nil), directory.accounts...)
-	}
-	return buildCodexModelsManifestForAccountPools(
+	return buildCodexModelsManifestForAccounts(
 		effectivePlatform,
 		modelIDs,
 		catalog,
-		retirementAccounts,
 		group,
 		compositeRoutes,
 		compositeRoutesAvailable,
@@ -1041,22 +954,8 @@ func buildCodexModelsManifestForAccounts(
 	compositeRoutes []CompositeModelRoute,
 	compositeRoutesAvailable bool,
 ) ([]byte, error) {
-	return buildCodexModelsManifestForAccountPools(
-		effectivePlatform, modelIDs, accounts, accounts, group, compositeRoutes, compositeRoutesAvailable,
-	)
-}
-
-func buildCodexModelsManifestForAccountPools(
-	effectivePlatform string,
-	modelIDs []string,
-	accounts []Account,
-	retirementAccounts []Account,
-	group *Group,
-	compositeRoutes []CompositeModelRoute,
-	compositeRoutesAvailable bool,
-) ([]byte, error) {
-	if domain.UsesOpenAIGateway(effectivePlatform) {
-		modelIDs = filterRetiredOpenAIModelIDsForGroup(retirementAccounts, modelIDs, group)
+	if effectivePlatform == PlatformOpenAI {
+		modelIDs = filterRetiredOpenAIModelIDs(accounts, modelIDs)
 	} else if effectivePlatform == PlatformComposite {
 		filtered := make([]string, 0, len(modelIDs))
 		for _, modelID := range modelIDs {
@@ -1140,35 +1039,13 @@ func buildCodexModelsManifest(
 		descriptor := newConfiguredCodexModelDescriptor(metadataModelID)
 		descriptor.Slug = modelID
 		descriptor.SupportsSearchTool = searchToolModels[modelID]
-		if imageInputModels != nil && openai.IsGPT61SolModelSpelling(metadataModelID) {
-			// Bundled metadata is an offline template, not an account capability
-			// grant. Actual account declarations are applied after serialization.
-			descriptor.ServiceTiers = []any{}
-			descriptor.AdditionalSpeedTiers = []string{}
-			descriptor.DefaultServiceTier = nil
-			descriptor.UseResponsesLite = false
-			descriptor.ToolMode = nil
-		}
 		if metadata, ok := modelMetadata[modelID]; ok {
 			applyUpstreamModelMetadataToCodexDescriptor(&descriptor, metadata)
 		}
-		if imageInputModels != nil {
-			if imageInputModels[modelID] {
-				// Apply the capability-derived modality after upstream metadata so
-				// a stale official snapshot cannot downgrade the catalog.
-				descriptor.InputModalities = []string{"text", "image"}
-			} else if openai.IsGPT61SolModelSpelling(metadataModelID) {
-				// Official offline descriptors may include image support that a
-				// compatible or CN provider cannot actually route. Keep that
-				// metadata for standalone catalogs, but fail closed for account
-				// and group catalogs when no route capability was established.
-				if metadata := modelMetadata[modelID]; len(normalizeCodexInputModalities(metadata.InputModalities)) == 0 || metadata.inputModalitiesConflict {
-					descriptor.InputModalities = []string{"text"}
-				}
-				if !stringSliceContains(descriptor.InputModalities, "image") {
-					descriptor.SupportsImageDetailOriginal = false
-				}
-			}
+		if imageInputModels[modelID] {
+			// Apply the capability-derived modality after upstream metadata so
+			// a stale official Astra snapshot cannot downgrade the catalog.
+			descriptor.InputModalities = []string{"text", "image"}
 		}
 		descriptor.InputModalities = codexAudioInputModalities(descriptor.InputModalities, modelMetadata[modelID].audioInput)
 		if metadataModelID != modelID {
@@ -1330,14 +1207,16 @@ func groupCodexModelSupportsImageInput(
 			return false
 		}
 	}
-	if platform != PlatformOpenAI && platform != PlatformGrok && platform != PlatformDeepseek && platform != PlatformOpenCodeGo {
+	switch platform {
+	case PlatformOpenAI, PlatformGrok, PlatformDeepseek, PlatformOpenCodeGo, PlatformCommandCode, PlatformOllamaCloud:
+	default:
 		return false
 	}
 
 	candidates := 0
 	for i := range accounts {
 		account := &accounts[i]
-		if !codexAccountPlatformMatches(platform, account) || !account.IsModelSupported(upstreamModel) {
+		if account.Platform != platform || !account.IsModelSupported(upstreamModel) {
 			continue
 		}
 		candidates++
@@ -1383,7 +1262,7 @@ func groupCodexModelSupportsSearchTool(
 	candidates := 0
 	for i := range accounts {
 		account := &accounts[i]
-		if !codexAccountPlatformMatches(platform, account) || !account.IsModelSupported(upstreamModel) {
+		if account.Platform != platform || !account.IsModelSupported(upstreamModel) {
 			continue
 		}
 		candidates++
@@ -1464,12 +1343,38 @@ func codexExplicitModelMappingClaims(account Account, modelID string) bool {
 	return mapped != ""
 }
 
+// ImageInputModelsExtraKey is an optional account extra key, set through the
+// admin account API, that lists upstream model IDs accepting image input.
+// It covers models that neither the upstream model list nor models.dev
+// describes, such as multimodal models served by vLLM or SGLang. Declared
+// models advertise image input ahead of synced metadata and name fallbacks.
+const ImageInputModelsExtraKey = "image_input_models"
+
+// accountDeclaresImageInputModel reports whether the account lists
+// upstreamModel under ImageInputModelsExtraKey, ignoring case.
+func accountDeclaresImageInputModel(account *Account, upstreamModel string) bool {
+	model := strings.TrimSpace(upstreamModel)
+	if account == nil || account.Extra == nil || model == "" {
+		return false
+	}
+	declared, _ := account.Extra[ImageInputModelsExtraKey].([]any)
+	for _, value := range declared {
+		if name, ok := value.(string); ok && strings.EqualFold(strings.TrimSpace(name), model) {
+			return true
+		}
+	}
+	return false
+}
+
 func accountCodexModelSupportsImageInput(account *Account, upstreamModel string) bool {
 	if account == nil {
 		return false
 	}
 	switch account.Platform {
-	case PlatformOpenAI, PlatformDeepseek, PlatformOpenCodeGo:
+	case PlatformOpenAI, PlatformDeepseek, PlatformOpenCodeGo, PlatformCommandCode, PlatformOllamaCloud:
+		if accountDeclaresImageInputModel(account, upstreamModel) {
+			return true
+		}
 		if metadata, ok := account.GetUpstreamModelMetadata(upstreamModel); ok {
 			if modalities := normalizeCodexInputModalities(metadata.InputModalities); len(modalities) > 0 {
 				// Official GPT-6 Astra metadata briefly shipped with a stale
@@ -1481,6 +1386,14 @@ func accountCodexModelSupportsImageInput(account *Account, upstreamModel string)
 				}
 				return stringSliceContains(modalities, "image")
 			}
+		}
+		if account.IsCommandCode() {
+			// Only infer capabilities for the provider's own endpoints when a
+			// synced model has no input modalities.
+			model := strings.TrimPrefix(strings.TrimSpace(upstreamModel), "deepseek/")
+			return model == "deepseek-v4.1-flash" &&
+				strings.TrimRight(account.GetOpenAIBaseURL(), "/") == DefaultCommandCodeBaseURL &&
+				strings.TrimRight(account.GetCNProtocolBaseURL(APIProtocolResponses), "/") == DefaultCommandCodeBaseURL
 		}
 		if strings.EqualFold(strings.TrimSpace(upstreamModel), "deepseek-v4-flash-vision-exp") {
 			return account.Type == AccountTypeAPIKey
@@ -1494,8 +1407,9 @@ func accountCodexModelSupportsImageInput(account *Account, upstreamModel string)
 		if !account.IsOpenAIApiKey() {
 			return false
 		}
-		baseURL := strings.TrimSpace(account.GetCredential("base_url"))
-		return baseURL == "" || isOfficialOpenAIModelsBaseURL(baseURL)
+		// Compatible model lists often omit modalities. Preserve the known GPT
+		// fallback unless a synced snapshot above explicitly narrows it.
+		return true
 	case PlatformGrok:
 		if !isOfficialGrokCodexBaseURL(account.GetGrokBaseURL()) {
 			return false
@@ -1547,11 +1461,17 @@ func BuildDeepSeekCodexModelsManifest(modelIDs []string) ([]byte, error) {
 	return BuildCodexModelsManifest(modelIDs)
 }
 
+// mergeConfiguredCodexModelsManifest applies the group's picker policy to a
+// Codex manifest. keepHiddenAutoModes keeps automatic modes (codex-auto-*) that
+// the group did not explicitly select, provided the source already hides them
+// from the picker, byte-for-byte as they appear in body. Visible automatic
+// modes are still removed unless selected.
 func mergeConfiguredCodexModelsManifest(
 	body []byte,
 	configuredModels []string,
 	selectedModels []string,
 	filterBySelection bool,
+	keepHiddenAutoModes bool,
 ) ([]byte, bool, error) {
 	var envelope map[string]json.RawMessage
 	if err := json.Unmarshal(body, &envelope); err != nil {
@@ -1599,7 +1519,15 @@ func mergeConfiguredCodexModelsManifest(
 			_, explicitlyEnabled := selected[descriptor.Slug]
 			explicitlyEnabled = filterBySelection && explicitlyEnabled
 			if !explicitlyEnabled {
-				changed = true
+				if !keepHiddenAutoModes || !codexModelHidden(rawModel) {
+					changed = true
+					continue
+				}
+				// Codex resolves its approval reviewer from this catalog, and
+				// upstream already hides the entry from the picker; forward it
+				// untouched so the manifest can keep the upstream ETag.
+				seen[descriptor.Slug] = struct{}{}
+				merged = append(merged, rawModel)
 				continue
 			}
 			visibleModel, visibilityChanged, err := codexModelWithVisibility(rawModel, "list")
@@ -1650,6 +1578,17 @@ func mergeConfiguredCodexModelsManifest(
 		return nil, false, err
 	}
 	return mergedBody, true, nil
+}
+
+// codexModelHidden reports whether a manifest entry is hidden from the picker.
+func codexModelHidden(rawModel json.RawMessage) bool {
+	var descriptor struct {
+		Visibility string `json:"visibility"`
+	}
+	if err := json.Unmarshal(rawModel, &descriptor); err != nil {
+		return false
+	}
+	return strings.EqualFold(strings.TrimSpace(descriptor.Visibility), "hide")
 }
 
 func codexModelWithVisibility(rawModel json.RawMessage, visibility string) (json.RawMessage, bool, error) {
@@ -2258,9 +2197,19 @@ func (s *OpenAIGatewayService) fetchCodexModelsManifestUpstream(ctx context.Cont
 	return manifest, nil
 }
 
+// codexModelsManifestBodyETag returns a weak ETag for a gateway-built catalog.
+// The tag only needs semantic equivalence, and a weak tag survives reverse
+// proxies that compress responses: they rewrite strong tags to weak ones, which
+// would otherwise stop matching the value echoed in x-models-etag.
 func codexModelsManifestBodyETag(body []byte) string {
 	sum := sha256.Sum256(body)
-	return fmt.Sprintf(`"%x"`, sum)
+	return fmt.Sprintf(`W/"%x"`, sum)
+}
+
+// CodexModelsManifestETag returns the ETag for a generated client catalog. It
+// is based on the final JSON body after local filtering.
+func CodexModelsManifestETag(body []byte) string {
+	return codexModelsManifestBodyETag(body)
 }
 
 // CodexModelsManifestETag returns the strong ETag for a generated client
@@ -2310,9 +2259,6 @@ func adjustAPIKeyCodexModelsManifest(body []byte, account *Account) ([]byte, err
 		}
 		if isOpenAIGPT6AstraModel(target) {
 			target = "gpt-6-astra"
-		}
-		if openai.IsGPT61SolModelSpelling(target) {
-			target = "gpt-6.1-sol"
 		}
 		if _, targeted := apiKeyCodexModelsWithoutResponsesLite[target]; !targeted {
 			continue
@@ -2580,7 +2526,6 @@ func applySyncedAPIKeyCodexModelMetadata(body []byte, account *Account, overwrit
 }
 
 func completeAPIKeyCodexModelsManifestMetadata(body []byte, completeAll bool, account *Account) ([]byte, error) {
-	officialOpenAI := account != nil && isOfficialOpenAIModelsBaseURL(account.GetOpenAIBaseURL())
 	var envelope map[string]json.RawMessage
 	if err := json.Unmarshal(body, &envelope); err != nil {
 		return nil, fmt.Errorf("decode JSON object: %w", err)
@@ -2590,6 +2535,7 @@ func completeAPIKeyCodexModelsManifestMetadata(body []byte, completeAll bool, ac
 		return nil, fmt.Errorf("decode top-level models array: %w", err)
 	}
 
+	officialOpenAI := account != nil && isOfficialOpenAIModelsBaseURL(account.GetOpenAIBaseURL())
 	changed := false
 	if officialOpenAI {
 		filtered := make([]json.RawMessage, 0, len(models))
@@ -2629,33 +2575,12 @@ func completeAPIKeyCodexModelsManifestMetadata(body []byte, completeAll bool, ac
 			continue
 		}
 
-		capabilityModel := slug
-		if account != nil {
-			capabilityModel = account.GetMappedModel(slug)
-		}
 		descriptor := newConfiguredCodexModelDescriptor(slug)
 		// A subscription descriptor alone cannot establish audio support for an API key.
 		descriptor.InputModalities = codexAudioInputModalities(descriptor.InputModalities, false)
 		descriptor.SupportsSearchTool = shouldForwardOpenAIResponsesViaRawChatCompletions(account)
-		if !officialOpenAI && openai.IsGPT61SolModelSpelling(slug) {
-			descriptor.ServiceTiers = []any{}
-			descriptor.AdditionalSpeedTiers = []string{}
-			descriptor.DefaultServiceTier = nil
-			descriptor.UseResponsesLite = false
-			descriptor.ToolMode = nil
-		}
-		imageCapabilityModel := slug
-		if openai.IsGPT61SolModelSpelling(slug) {
-			imageCapabilityModel = capabilityModel
-		}
-		if accountCodexModelSupportsImageInput(account, imageCapabilityModel) {
+		if accountCodexModelSupportsImageInput(account, slug) {
 			descriptor.InputModalities = []string{"text", "image"}
-		} else if openai.IsGPT61SolModelSpelling(slug) {
-			// GPT-6.1's bundled offline metadata is complete and multimodal,
-			// but it must not grant image capability to an arbitrary API-key
-			// host that has not advertised or synced that capability.
-			descriptor.InputModalities = []string{"text"}
-			descriptor.SupportsImageDetailOriginal = false
 		}
 		if forceOfficialImage {
 			descriptor.InputModalities = []string{"text", "image"}
@@ -2670,6 +2595,10 @@ func completeAPIKeyCodexModelsManifestMetadata(body []byte, completeAll bool, ac
 			return nil, fmt.Errorf("decode default model %q: %w", slug, err)
 		}
 
+		capabilityModel := slug
+		if account != nil {
+			capabilityModel = account.GetMappedModel(slug)
+		}
 		capabilities := accountCodexToolCapabilities(account, capabilityModel)
 		modelChanged := applyCodexToolCapabilities(model, capabilities, false)
 		if completeDescriptor {
@@ -2730,20 +2659,10 @@ func completeAPIKeyCodexModelsManifestMetadata(body []byte, completeAll bool, ac
 }
 
 func mergeMissingCodexModelFields(current, defaults map[string]json.RawMessage) (bool, error) {
-	return mergeMissingCodexModelFieldsAtPath(current, defaults, "")
-}
-
-func mergeMissingCodexModelFieldsAtPath(current, defaults map[string]json.RawMessage, path string) (bool, error) {
 	changed := false
 	for key, defaultValue := range defaults {
 		currentValue, exists := current[key]
 		if exists && stringSliceContains(codexToolCapabilityFields, key) {
-			continue
-		}
-		if exists && path == "model_messages" && key != "instructions_template" &&
-			bytes.Equal(bytes.TrimSpace(currentValue), []byte("null")) {
-			// Optional instruction extensions are nullable. A native catalog's
-			// explicit null disables them; only missing keys should be filled.
 			continue
 		}
 		if !exists || (bytes.Equal(bytes.TrimSpace(currentValue), []byte("null")) &&
@@ -2761,11 +2680,7 @@ func mergeMissingCodexModelFieldsAtPath(current, defaults map[string]json.RawMes
 		if err := json.Unmarshal(defaultValue, &defaultObject); err != nil || defaultObject == nil {
 			continue
 		}
-		nestedPath := key
-		if path != "" {
-			nestedPath = path + "." + key
-		}
-		nestedChanged, err := mergeMissingCodexModelFieldsAtPath(currentObject, defaultObject, nestedPath)
+		nestedChanged, err := mergeMissingCodexModelFields(currentObject, defaultObject)
 		if err != nil {
 			return false, err
 		}
@@ -2801,57 +2716,6 @@ func validateCodexModelsManifestEnvelope(body []byte) error {
 	return nil
 }
 
-// FilterCodexModelsManifest removes models that an API key is not allowed to
-// use. Restricted keys deliberately bypass conditional upstream requests so a
-// 304 cannot cause a client to reuse an unfiltered manifest.
-func FilterCodexModelsManifest(body []byte, apiKey *APIKey) ([]byte, error) {
-	if apiKey == nil || len(apiKey.ModelWhitelist) == 0 {
-		return body, nil
-	}
-
-	var envelope map[string]json.RawMessage
-	if err := json.Unmarshal(body, &envelope); err != nil || envelope == nil {
-		if err == nil {
-			err = errors.New("expected a JSON object")
-		}
-		return nil, fmt.Errorf("decode Codex models manifest: %w", err)
-	}
-	modelsRaw, ok := envelope["models"]
-	if !ok {
-		return nil, errors.New("codex models manifest is missing top-level models")
-	}
-	var models []json.RawMessage
-	if err := json.Unmarshal(modelsRaw, &models); err != nil {
-		return nil, fmt.Errorf("decode Codex models: %w", err)
-	}
-
-	filtered := make([]json.RawMessage, 0, len(models))
-	for _, rawModel := range models {
-		var model map[string]json.RawMessage
-		if err := json.Unmarshal(rawModel, &model); err != nil || model == nil {
-			continue
-		}
-		var slug string
-		if err := json.Unmarshal(model["slug"], &slug); err != nil {
-			continue
-		}
-		slug = strings.TrimSpace(slug)
-		if slug != "" && apiKey.AllowsModel(slug) {
-			filtered = append(filtered, rawModel)
-		}
-	}
-	encoded, err := json.Marshal(filtered)
-	if err != nil {
-		return nil, fmt.Errorf("encode filtered Codex models: %w", err)
-	}
-	envelope["models"] = encoded
-	filteredBody, err := json.Marshal(envelope)
-	if err != nil {
-		return nil, fmt.Errorf("encode filtered Codex manifest: %w", err)
-	}
-	return filteredBody, nil
-}
-
 func buildOpenAIModelsCacheKey(request openAIModelsRequest) string {
 	hasher := sha256.New()
 	_, _ = fmt.Fprintf(hasher, "%d\n%d\n%t\n%s\n%s\n", request.accountID, request.credentialAccountID, request.standardModelsList, request.proxyURL, request.url)
@@ -2879,6 +2743,9 @@ func cloneOpenAIModelsResponse(manifest *OpenAIModelsResponse) *OpenAIModelsResp
 	}
 	if manifest.upstreamSourceBody != nil {
 		cloned.upstreamSourceBody = append([]byte(nil), manifest.upstreamSourceBody...)
+	}
+	if manifest.sourceETags != nil {
+		cloned.sourceETags = append([]string(nil), manifest.sourceETags...)
 	}
 	return &cloned
 }

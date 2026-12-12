@@ -51,11 +51,16 @@ func (s *openAIQuotaWorkflowStub) CacheResetCreditsSnapshot(ctx context.Context,
 	return s.cacheErr
 }
 
-func (s *openAIQuotaWorkflowStub) CacheCreditsSnapshot(ctx context.Context, _ int64, usage *service.OpenAIQuotaUsage) error {
+func (s *openAIQuotaWorkflowStub) CacheCreditsSnapshot(_ context.Context, _ int64, usage *service.OpenAIQuotaUsage) error {
 	s.creditsCacheCalls++
 	s.cachedCreditsUsage = usage
-	s.cacheCtxErr = ctx.Err()
 	return s.creditsCacheErr
+}
+
+func (s *openAIQuotaWorkflowStub) CachePostResetSnapshot(ctx context.Context, _ int64, _ *service.OpenAIQuotaUsage) error {
+	s.cacheCalls++
+	s.cacheCtxErr = ctx.Err()
+	return s.cacheErr
 }
 
 type openAIAccountStateRecovererStub struct {

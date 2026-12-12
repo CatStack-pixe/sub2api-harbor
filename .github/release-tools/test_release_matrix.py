@@ -113,9 +113,6 @@ class ReleaseMatrixTest(unittest.TestCase):
         Path('Dockerfile.goreleaser').write_text('FROM scratch\nCOPY sub2api /sub2api\n')
         Path('deploy').mkdir()
         Path('deploy/docker-entrypoint.sh').write_text('#!/bin/sh\nexec /app/sub2api\n')
-        Path('deploy/harden-ca-trust.sh').write_text('#!/bin/sh\nupdate-ca-certificates --fresh\n')
-        Path('.github/security-tools/x509check').mkdir(parents=True)
-        Path('.github/security-tools/x509check/main.go').write_text('package main\nfunc main() {}\n')
         Path('backend/resources').mkdir()
         Path('backend/resources/data').write_text('fixture')
         release.contexts(args)
@@ -124,8 +121,24 @@ class ReleaseMatrixTest(unittest.TestCase):
             self.assertEqual(binary.read_bytes(), b'fixture')
             self.assertEqual(binary.stat().st_mode & 0o777, 0o755)
 
+    def test_tag_push_requires_committed_version_to_match_tag(self):
+        release.VERSION_FILE.write_text('9.8.6\n')
+        args = argparse.Namespace(ref='v9.8.7', dry_run=False, simple=False, allow_version_mismatch=False)
+        with patch.object(subprocess, 'check_output', return_value='a' * 40 + '\n'):
+            with self.assertRaisesRegex(ValueError, "is '9.8.6', expected '9.8.7'"):
+                release.plan(args)
+
+    def test_manual_release_of_older_tag_warns_and_uses_tag_version(self):
+        release.VERSION_FILE.write_text('9.8.6\n')
+        args = argparse.Namespace(ref='v9.8.7', dry_run=False, simple=False, allow_version_mismatch=True)
+        with patch.dict(os.environ, {'GITHUB_OUTPUT': 'outputs'}), patch.object(subprocess, 'check_output', return_value='a' * 40 + '\n'):
+            release.plan(args)
+        output = dict(line.split('=', 1) for line in Path('outputs').read_text().splitlines())
+        self.assertEqual(output['version'], '9.8.7')
+        self.assertEqual(release.VERSION_FILE.read_text(), '9.8.7\n')
+
     def test_plan_requires_a_tag_for_publication(self):
-        args = argparse.Namespace(ref='main', dry_run=False, simple=False)
+        args = argparse.Namespace(ref='main', dry_run=False, simple=False, allow_version_mismatch=False)
         with patch.object(subprocess, 'check_output', return_value='a' * 40 + '\n'):
             with self.assertRaisesRegex(ValueError, 'version tag'):
                 release.plan(args)
@@ -188,25 +201,6 @@ class ReleaseMatrixTest(unittest.TestCase):
                     self.assertIn('fixturehub/sub2api:9.8', log)
                     self.assertIn('ghcr.io/exampleowner/sub2api:9', log)
 
-
-
-class ReleaseWorkflowBoundaryTest(unittest.TestCase):
-    def test_image_inspection_uses_resolved_release_plan_and_skips_dry_run(self):
-        workflow = yaml.safe_load(
-            (ROOT / '.github/workflows/release.yml').read_text(encoding='utf-8')
-        )
-        publish = workflow['jobs']['release']
-        step = next(
-            item for item in publish['steps']
-            if item.get('name') == 'Pull and inspect the published GHCR image'
-        )
-        self.assertEqual(step['if'], "${{ env.DRY_RUN != 'true' }}")
-        self.assertEqual(
-            step['env']['GHCR_IMAGE'],
-            'ghcr.io/${{ needs.prepare.outputs.owner_lower }}/sub2api',
-        )
-        self.assertNotIn('RELEASE_TAG', step['env'])
-        self.assertEqual(publish['env']['RELEASE_TAG'], '${{ needs.prepare.outputs.tag }}')
 
 
 if __name__ == '__main__':

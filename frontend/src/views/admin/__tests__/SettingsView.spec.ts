@@ -1494,6 +1494,27 @@ describe("admin SettingsView payment visible method controls", () => {
     expect(payload.grok_cross_client_model_map_enabled).toBe(false);
   });
 
+  it("loads and saves the OpenAI Responses first-token metric mode", async () => {
+    getSettings.mockResolvedValueOnce({
+      ...baseSettingsResponse,
+      openai_ttft_mode: "visible",
+    });
+    const wrapper = mountView();
+
+    await flushPromises();
+    await openGatewayTab(wrapper);
+
+    const modeSelect = wrapper.get('[data-testid="openai-ttft-mode"]');
+    expect((modeSelect.element as HTMLSelectElement).value).toBe("visible");
+
+    await modeSelect.setValue("semantic");
+    await wrapper.find("form").trigger("submit.prevent");
+    await flushPromises();
+
+    const payload = updateSettings.mock.calls.at(-1)?.[0] as Record<string, unknown>;
+    expect(payload.openai_ttft_mode).toBe("semantic");
+  });
+
   it("loads fail-safe-off Ollama Cloud usage refresh settings and saves an explicit opt-in", async () => {
     const wrapper = mountView();
 
@@ -2002,57 +2023,7 @@ describe("admin SettingsView platform quota matrix", () => {
     getProviders.mockResolvedValue({ data: [] });
   });
 
-  it("loads, edits, and saves TypeSafe default and every auth-source quota without erasing fork limits", async () => {
-    const sources = ["email", "linuxdo", "oidc", "wechat", "github", "google", "dingtalk"];
-    const platforms = ["agnes", "nvidia", "tokenrhythm", "tierflow", "senseaudio", "sensenova", "typesafe"];
-    const quotas = Object.fromEntries(platforms.map(platform => [
-      platform, { daily: 0, weekly: 12.5, monthly: 100 },
-    ]));
-    const sourceSettings: Record<string, unknown> = {};
-    for (const source of sources) {
-      sourceSettings[`auth_source_default_${source}_grant_on_signup`] = true;
-      sourceSettings[`auth_source_default_${source}_platform_quotas`] = quotas;
-    }
-    getSettings.mockResolvedValueOnce({
-      ...baseSettingsResponse,
-      default_platform_quotas: quotas,
-      ...sourceSettings,
-    });
-    const wrapper = mountView();
-    await flushPromises();
-    await openUsersTab(wrapper);
-
-    const defaultRow = wrapper.findAll("tbody tr").find(row => row.find("td").text() === "typesafe")!;
-    expect(defaultRow.findAll('input[type="number"]').map(input =>
-      (input.element as HTMLInputElement).value
-    )).toEqual(["0", "12.5", "100"]);
-    await defaultRow.findAll('input[type="number"]')[1]!.setValue("25");
-    for (const [index, source] of sources.entries()) {
-      const panel = wrapper.get(`[data-testid="auth-source-${source}-panel"]`);
-      const row = panel.findAll("tbody tr").find(row => row.find("td").text() === "typesafe")!;
-      const inputs = row.findAll('input[type="number"]');
-      expect(inputs.map(input => (input.element as HTMLInputElement).value)).toEqual(["0", "12.5", "100"]);
-      await inputs[1]!.setValue(String(30 + index));
-    }
-    await wrapper.find("form").trigger("submit.prevent");
-    await flushPromises();
-
-    expect(updateSettings).toHaveBeenCalledTimes(1);
-    const payload = updateSettings.mock.calls[0]![0];
-    expect(payload.default_platform_quotas).toMatchObject({
-      ...quotas,
-      typesafe: { daily: 0, weekly: 25, monthly: 100 },
-    });
-    for (const [index, source] of sources.entries()) {
-      expect(payload[`auth_source_default_${source}_platform_quotas`]).toMatchObject({
-        ...quotas,
-        typesafe: { daily: 0, weekly: 30 + index, monthly: 100 },
-      });
-    }
-    wrapper.unmount();
-  });
-
-  it("从 baseSettings 加载默认平台配额数据并在 Users tab 渲染 fork 和 TypeSafe 平台行", async () => {
+  it("从 baseSettings 加载默认平台配额数据并在 Users tab 渲染 6 平台行", async () => {
     const wrapper = mountView();
     await flushPromises();
     await openUsersTab(wrapper);
@@ -2065,12 +2036,10 @@ describe("admin SettingsView platform quota matrix", () => {
     expect(html).toContain("openai");
     expect(html).toContain("gemini");
     expect(html).toContain("antigravity");
-    expect(html).toContain("deepseek");
-    expect(html).toContain("nvidia");
     expect(html).toContain("typesafe");
   });
 
-  it("保存时 updateSettings payload 应包含嵌套 default_platform_quotas 对象（含全 8 平台）", async () => {
+  it("保存时 updateSettings payload 应包含嵌套 default_platform_quotas 对象（含全平台）", async () => {
     const wrapper = mountView();
     await flushPromises();
     await openUsersTab(wrapper);
@@ -2086,7 +2055,7 @@ describe("admin SettingsView platform quota matrix", () => {
     // 应携带嵌套对象，而非扁平字段
     expect(payload).toHaveProperty("default_platform_quotas");
     const quotas = payload["default_platform_quotas"] as Record<string, unknown>;
-    const platforms = ["anthropic", "openai", "gemini", "antigravity", "grok", "agnes", "deepseek", "kimi", "nvidia", "tokenrhythm", "tierflow", "senseaudio", "sensenova", "typesafe"];
+    const platforms = ["anthropic", "openai", "gemini", "antigravity", "grok", "typesafe"];
     for (const p of platforms) {
       expect(quotas).toHaveProperty(p);
       const pq = quotas[p] as Record<string, unknown>;
@@ -2100,7 +2069,42 @@ describe("admin SettingsView platform quota matrix", () => {
     expect(payload).not.toHaveProperty("default_platform_quota_openai_weekly");
   });
 
-  it("加载后 form.default_platform_quotas 含全 8 平台，从嵌套 JSON 正确读取数值", async () => {
+  it("预置 ollama_cloud/kimi 等新平台默认配额后不做修改直接保存，payload 仍包含（整体替换不丢行）", async () => {
+    getSettings.mockResolvedValueOnce({
+      ...baseSettingsResponse,
+      default_platform_quotas: {
+        anthropic:   { daily: 5, weekly: null, monthly: null },
+        ollama_cloud: { daily: 3, weekly: 30, monthly: 300 },
+        kimi:         { daily: 1, weekly: null, monthly: null },
+        zhipu:        { daily: null, weekly: 2, monthly: null },
+        deepseek:     { daily: null, weekly: null, monthly: 4 },
+        minimax:      { daily: 0.5, weekly: null, monthly: null },
+        opencode_go:  { daily: 0.6, weekly: 6, monthly: 60 },
+      },
+    });
+
+    const wrapper = mountView();
+    await flushPromises();
+    await openUsersTab(wrapper);
+
+    await wrapper.find("form").trigger("submit.prevent");
+    await flushPromises();
+
+    const payload = updateSettings.mock.calls.at(-1)![0] as Record<string, unknown>;
+    const quotas = payload["default_platform_quotas"] as Record<string, Record<string, unknown>>;
+
+    // 整体替换语义下，这些平台配额行必须原样出现在提交 payload 中
+    expect(quotas["ollama_cloud"]).toEqual({ daily: 3, weekly: 30, monthly: 300 });
+    expect(quotas["kimi"]).toEqual({ daily: 1, weekly: null, monthly: null });
+    expect(quotas["zhipu"]).toEqual({ daily: null, weekly: 2, monthly: null });
+    expect(quotas["deepseek"]).toEqual({ daily: null, weekly: null, monthly: 4 });
+    expect(quotas["minimax"]).toEqual({ daily: 0.5, weekly: null, monthly: null });
+    expect(quotas["opencode_go"]).toEqual({ daily: 0.6, weekly: 6, monthly: 60 });
+    // 已知平台不受影响
+    expect(quotas["anthropic"]).toEqual({ daily: 5, weekly: null, monthly: null });
+  });
+
+  it("加载后 form.default_platform_quotas 含全 6 平台，从嵌套 JSON 正确读取数值", async () => {
     getSettings.mockResolvedValueOnce({
       ...baseSettingsResponse,
       default_platform_quotas: {
@@ -2125,10 +2129,7 @@ describe("admin SettingsView platform quota matrix", () => {
     // 缺失平台应补全为 null
     expect(quotas["gemini"]).toEqual({ daily: null, weekly: null, monthly: null });
     expect(quotas["antigravity"]).toEqual({ daily: null, weekly: null, monthly: null });
-    expect(quotas["agnes"]).toEqual({ daily: null, weekly: null, monthly: null });
-    expect(quotas["deepseek"]).toEqual({ daily: null, weekly: null, monthly: null });
-    expect(quotas["kimi"]).toEqual({ daily: null, weekly: null, monthly: null });
-    expect(quotas["nvidia"]).toEqual({ daily: null, weekly: null, monthly: null });
+    expect(quotas["typesafe"]).toEqual({ daily: null, weekly: null, monthly: null });
   });
 
   it("空输入（v-model.number 产出 \"\"）在提交时清洗为 null 而非空字符串", async () => {

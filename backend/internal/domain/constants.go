@@ -18,66 +18,44 @@ const (
 
 // Platform constants
 const (
-	PlatformAnthropic    = "anthropic"
-	PlatformOpenAI       = "openai"
-	PlatformGemini       = "gemini"
-	PlatformAntigravity  = "antigravity"
-	PlatformGrok         = "grok"
-	PlatformAgnes        = "agnes"
-	PlatformDeepSeek     = "deepseek"
-	PlatformNvidia       = "nvidia"
-	PlatformTokenRhythm  = "tokenrhythm"
-	PlatformKimi         = "kimi"
-	PlatformZhipu        = "zhipu"
-	PlatformChatAnywhere = "chatanywhere"
-	PlatformGLM          = "glm"
-	PlatformModelScope   = "modelscope"
-	PlatformDashScope    = "dashscope"
-	PlatformMiniMax      = "minimax"
-	PlatformTypeSafe     = "typesafe"
-	PlatformVolcengine   = "volcengine"
-	PlatformSenseNova    = "sensenova"
-	PlatformSenseAudio   = "senseaudio"
-	PlatformTierflow     = "tierflow"
-	PlatformOpenCodeGo   = "opencode_go"
-	PlatformCommandCode  = "command_code"
-	PlatformCline        = "cline"
-	PlatformComposite    = "composite"
-)
-
-// PlatformDeepseek keeps compatibility with the historical identifier spelling.
-const PlatformDeepseek = PlatformDeepSeek
-
-const (
-	AgnesDefaultBaseURL       = "https://apihub.agnes-ai.com/v1"
-	AgnesDefaultModel         = "agnes-2.0-flash"
-	DeepSeekDefaultBaseURL    = "https://api.deepseek.com"
-	NvidiaDefaultBaseURL      = "https://integrate.api.nvidia.com/v1"
-	NvidiaDefaultModel        = "nvidia/llama-3.1-nemotron-nano-8b-v1"
-	TokenRhythmDefaultBaseURL = "https://tokenrhythm.studio/v1"
-	KimiDefaultBaseURL        = "https://api.moonshot.cn/v1"
-	KimiInternationalBaseURL  = "https://api.moonshot.ai/v1"
-	ChatAnywhereChinaBaseURL  = "https://api.chatanywhere.tech/v1"
-	ChatAnywhereGlobalBaseURL = "https://api.chatanywhere.org/v1"
-	GLMDefaultBaseURL         = "https://open.bigmodel.cn/api/paas/v4"
-	ModelScopeDefaultBaseURL  = "https://api-inference.modelscope.cn/v1"
-	DashScopeDefaultBaseURL   = "https://dashscope.aliyuncs.com/compatible-mode/v1"
-	MiniMaxDefaultBaseURL     = "https://api.minimaxi.com/v1"
-	VolcengineDefaultBaseURL  = "https://ark.cn-beijing.volces.com/api/v3"
-	// SenseNova TokenPlan exposes an OpenAI-compatible endpoint at token.sensenova.cn.
-	SenseNovaDefaultBaseURL  = "https://token.sensenova.cn/v1"
-	SenseAudioDefaultBaseURL = "https://api.senseaudio.cn/v1"
-	TierflowDefaultBaseURL   = "https://tierflow.cn/v1"
-	DefaultClineBaseURL      = "https://api.cline.bot/api/v1"
+	PlatformAnthropic   = "anthropic"
+	PlatformOpenAI      = "openai"
+	PlatformGemini      = "gemini"
+	PlatformAntigravity = "antigravity"
+	PlatformGrok        = "grok"
+	// 国产 OpenAI 兼容供应商（经 OpenAI 网关转发，按 Chat Completions 协议）。
+	PlatformKimi     = "kimi"     // Kimi (月之暗面 / Moonshot)
+	PlatformZhipu    = "zhipu"    // 智谱 GLM (bigmodel)
+	PlatformDeepseek = "deepseek" // DeepSeek
+	PlatformMiniMax  = "minimax"  // MiniMax (M 系列)
+	PlatformTypeSafe = "typesafe" // TypeSafe AI System One (Jev)
+	// PlatformOpenCodeGo 是 OpenCode 平台（账号类型 Zen 按量 / Go 订阅）。
+	// 值保持 opencode_go 以兼容已落库的账号、分组、配额与 Composite 路由。
+	PlatformOpenCodeGo = "opencode_go"
+	// PlatformCommandCode 是 Command Code Provider API（多模型聚合，积分计费，
+	// 订阅套餐另有 5 小时 / 每周滚动窗口）。
+	PlatformCommandCode = "command_code"
+	// PlatformCline 是 Cline API（多模型聚合，OpenAI 兼容 Chat Completions；按量积分计费，
+	// 另有 ClinePass 订阅）。
+	PlatformCline = "cline"
+	// PlatformOllamaCloud 是 Ollama Cloud 订阅制聚合上游（多协议 API Key 网关）。
+	PlatformOllamaCloud = "ollama_cloud"
+	PlatformComposite   = "composite"
 )
 
 // Account mode constants 区分国产供应商的「按量付费（余额）」与「Coding Plan」两种接入方式。
 // 存储于 credentials["account_mode"]，决定 base_url 预设与额度监控方式。
+// ollama_cloud 的两代额度语义同存于此键：legacy 是 5h/7d 滚动窗口（与 Go 订阅同类，
+// 受阈值停调保护）；credits 是 2026-08-31 新定价后的月度美元信用池（无滚动窗口，
+// 用完不硬停，不走阈值停调）。
 const (
 	AccountModePayG   = "payg"   // 按量付费：消耗余额，做余额检测冷却
 	AccountModeCoding = "coding" // Coding Plan：滚动用量窗口冷却（5h / weekly）
 	AccountModeZen    = "zen"    // OpenCode Zen：按量付费，https://opencode.ai/zen/v1
 	AccountModeGo     = "go"     // OpenCode Go：订阅额度窗口，https://opencode.ai/zen/go/v1
+
+	AccountModeOllamaLegacy  = "ollama_legacy"  // Ollama Cloud legacy：5h / 7d 滚动窗口
+	AccountModeOllamaCredits = "ollama_credits" // Ollama Cloud 月度美元信用池
 )
 
 // API protocol constants 国产供应商的上游 API 协议维度。存储于

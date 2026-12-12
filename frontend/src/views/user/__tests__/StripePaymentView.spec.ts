@@ -67,9 +67,6 @@ import StripePaymentView from '../StripePaymentView.vue'
 import { formatPaymentAmount } from '@/components/payment/currency'
 import {
   PAYMENT_RECOVERY_STORAGE_KEY,
-  clearPaymentRecoverySnapshot,
-  readStripePaymentRecoverySnapshot,
-  writePaymentRecoverySnapshot,
   type PaymentRecoverySnapshot,
 } from '@/components/payment/paymentFlow'
 import type { PaymentOrder } from '@/types/payment'
@@ -188,118 +185,6 @@ describe('StripePaymentView', () => {
     expect(getOrder).not.toHaveBeenCalled()
     expect(stripeInstance.confirmAlipayPayment).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain('payment.stripeMissingParams')
-  })
-
-  it('uses the bound local secret even when the URL supplies another secret', async () => {
-    routeState.query = { order_id: '42', client_secret: 'pi_other_secret', method: 'alipay' }
-    stripeInstance.confirmAlipayPayment.mockResolvedValueOnce({})
-    mountView()
-    await flushPromises()
-    await flushPromises()
-    expect(stripeInstance.confirmAlipayPayment).toHaveBeenCalledWith('pi_secret_42', expect.any(Object))
-  })
-
-  it.each([false, true])('restores an older order after another tab creates a new checkout, completed=%s', async (completed) => {
-    // The old current snapshot also covers upgrading an already pending checkout.
-    writeSnapshot({ resumeToken: 'resume-42' })
-    writePaymentRecoverySnapshot(window.localStorage, stripeSnapshot({
-      orderId: 43, clientSecret: 'pi_secret_43', resumeToken: 'resume-43'
-    }))
-    if (completed) clearPaymentRecoverySnapshot(window.localStorage)
-    routeState.query = { order_id: '42', resume_token: 'resume-42', method: 'alipay' }
-    stripeInstance.confirmAlipayPayment.mockResolvedValueOnce({})
-    mountView()
-    await flushPromises()
-    await flushPromises()
-    expect(getOrder).toHaveBeenCalledWith(42)
-    expect(stripeInstance.confirmAlipayPayment).toHaveBeenCalledWith('pi_secret_42', expect.any(Object))
-  })
-
-  it('clears a completed order without deleting another tab’s current or archived checkout', () => {
-    writePaymentRecoverySnapshot(window.localStorage, stripeSnapshot())
-    writePaymentRecoverySnapshot(window.localStorage, stripeSnapshot({ orderId: 43, clientSecret: 'pi_secret_43' }))
-    clearPaymentRecoverySnapshot(window.localStorage, PAYMENT_RECOVERY_STORAGE_KEY, 42)
-    expect(readStripePaymentRecoverySnapshot(window.localStorage, 42)).toBeNull()
-    expect(readStripePaymentRecoverySnapshot(window.localStorage, 43)?.clientSecret).toBe('pi_secret_43')
-    expect(JSON.parse(window.localStorage.getItem(PAYMENT_RECOVERY_STORAGE_KEY)!).orderId).toBe(43)
-  })
-
-  it('rejects mismatched tokens for archived orders', async () => {
-    writePaymentRecoverySnapshot(window.localStorage, stripeSnapshot({ resumeToken: 'resume-42' }))
-    writePaymentRecoverySnapshot(window.localStorage, stripeSnapshot({ orderId: 43 }))
-    routeState.query = { order_id: '42', resume_token: 'wrong-token', method: 'alipay' }
-    const wrapper = mountView()
-    await flushPromises()
-    expect(loadStripe).not.toHaveBeenCalled()
-    expect(wrapper.text()).toContain('payment.stripeMissingParams')
-  })
-
-  it('prunes expired archived orders while retaining a valid pending checkout', () => {
-    writePaymentRecoverySnapshot(window.localStorage, stripeSnapshot({
-      expiresAt: '2000-01-01T00:00:00Z',
-    }))
-    writePaymentRecoverySnapshot(window.localStorage, stripeSnapshot({
-      orderId: 43, clientSecret: 'pi_secret_43'
-    }))
-    expect(readStripePaymentRecoverySnapshot(window.localStorage, 42)).toBeNull()
-    expect(readStripePaymentRecoverySnapshot(window.localStorage, 43)?.clientSecret).toBe('pi_secret_43')
-    expect(window.localStorage.getItem(`${PAYMENT_RECOVERY_STORAGE_KEY}.stripe`)).not.toContain('pi_secret_42')
-  })
-
-  it.each(['', 'alipay', 'wechat_pay'])('restores %s payment after a refresh using the matching resume token', async (method) => {
-    writeSnapshot({ resumeToken: 'resume-42' })
-    routeState.query = { order_id: '42', resume_token: 'resume-42', method }
-    stripeInstance.confirmAlipayPayment.mockResolvedValue({})
-    stripeInstance.confirmWechatPayPayment.mockResolvedValue({ paymentIntent: {
-      status: 'requires_action',
-      next_action: { wechat_pay_display_qr_code: { image_data_url: 'data:image/png;base64,qr' } }
-    } })
-    const first = mountView()
-    await flushPromises()
-    await flushPromises()
-    first.unmount()
-    mountView()
-    await flushPromises()
-    await flushPromises()
-
-    expect(getOrder).toHaveBeenCalledTimes(2)
-    if (method === 'alipay') {
-      expect(stripeInstance.confirmAlipayPayment).toHaveBeenCalledTimes(2)
-      expect(stripeInstance.confirmAlipayPayment).toHaveBeenLastCalledWith('pi_secret_42', expect.any(Object))
-    } else if (method === 'wechat_pay') {
-      expect(stripeInstance.confirmWechatPayPayment).toHaveBeenCalledTimes(2)
-      expect(stripeInstance.confirmWechatPayPayment).toHaveBeenLastCalledWith('pi_secret_42', expect.any(Object))
-    } else {
-      expect(stripeInstance.elements).toHaveBeenCalledTimes(2)
-      expect(stripeInstance.elements).toHaveBeenLastCalledWith(expect.objectContaining({ clientSecret: 'pi_secret_42' }))
-      expect(stripePaymentElement.mount).toHaveBeenCalledTimes(2)
-    }
-  })
-
-  it.each(['expired', 'malformed', 'wrong-token'])('rejects %s recovery data before initializing Stripe', async (scenario) => {
-    if (scenario === 'expired') writeSnapshot({ expiresAt: '2000-01-01T00:00:00Z' })
-    if (scenario === 'malformed') window.localStorage.setItem(PAYMENT_RECOVERY_STORAGE_KEY, '{')
-    if (scenario === 'wrong-token') routeState.query.resume_token = 'another-order-token'
-    const wrapper = mountView()
-    await flushPromises()
-    expect(getOrder).not.toHaveBeenCalled()
-    expect(loadStripe).not.toHaveBeenCalled()
-    expect(wrapper.text()).toContain('payment.stripeMissingParams')
-  })
-
-  it('shows an initialization error when browser recovery storage is unavailable', async () => {
-    const getItem = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
-      throw new DOMException('Storage blocked', 'SecurityError')
-    })
-    try {
-      const wrapper = mountView()
-      await flushPromises()
-      expect(getOrder).not.toHaveBeenCalled()
-      expect(loadStripe).not.toHaveBeenCalled()
-      expect(wrapper.text()).toContain('Storage blocked')
-    } finally {
-      getItem.mockRestore()
-    }
   })
 
   it.each(['alipay', 'wechat_pay', ''])('does not start %s payment after leaving during SDK loading', async (method) => {

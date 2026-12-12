@@ -6,6 +6,12 @@ import {
   type ProviderProtocolRule
 } from '@/constants/platformCatalog'
 
+/** Ollama Cloud credits 模式的月度信用额度（USD）：仅接受正有限数，否则返回 null。 */
+export function parseOllamaMonthlyCreditUsd(input: string): number | null {
+  const value = Number.parseFloat(input)
+  return Number.isFinite(value) && value > 0 ? value : null
+}
+
 export function applyInterceptWarmup(
   credentials: Record<string, unknown>,
   enabled: boolean,
@@ -45,26 +51,7 @@ export interface HeaderOverrideRow {
 
 /** 请求头覆写资格（与后端 IsHeaderOverrideEligible 保持一致） */
 export function isHeaderOverrideCapable(platform: string, type: string): boolean {
-  if (
-    platform === 'anthropic' ||
-    platform === 'openai' ||
-    platform === 'agnes' ||
-    platform === 'kimi' ||
-    platform === 'zhipu' ||
-    platform === 'deepseek' ||
-    platform === 'nvidia' ||
-    platform === 'tokenrhythm' ||
-    platform === 'tierflow' ||
-    platform === 'senseaudio' ||
-    platform === 'chatanywhere' ||
-    platform === 'glm' ||
-    platform === 'modelscope' ||
-    platform === 'dashscope' ||
-    platform === 'minimax' ||
-    platform === 'volcengine' ||
-    platform === 'sensenova' ||
-    isMultiProtocolApiKeyPlatform(platform)
-  ) {
+  if (platform === 'anthropic' || platform === 'openai' || isMultiProtocolApiKeyPlatform(platform)) {
     return type === 'apikey'
   }
   if (platform === 'grok') {
@@ -360,6 +347,7 @@ export const GROK_BASE_URL_PRESETS: GrokBaseUrlPreset[] = [
 
 export type CnAccountMode = 'payg' | 'coding'
 export type OpenCodeAccountMode = 'zen' | 'go'
+export type OllamaCloudAccountMode = 'ollama_legacy' | 'ollama_credits'
 export type CnProviderPlatform = 'kimi' | 'zhipu' | 'deepseek' | 'minimax'
 
 /** adaptive 按入站协议（或按模型规则）选择原生端点。 */
@@ -375,11 +363,6 @@ export function isCNProviderPlatform(platform: string): platform is CnProviderPl
 /** 平台是否为多协议 API Key 供应商（平台清单中带 profile）。 */
 export function isMultiProtocolApiKeyPlatform(platform: string): boolean {
   return !!getProviderProfile(platform)
-}
-
-/** Harbor keeps its dedicated SenseNova / SenseAudio credential editors. */
-export function usesMultiProtocolAccountForm(platform: string): boolean {
-  return isMultiProtocolApiKeyPlatform(platform) && platform !== 'sensenova' && platform !== 'senseaudio'
 }
 
 /** 供应商在该接入模式下是否提供某协议的原生端点（未知模式按默认模式）。 */
@@ -402,6 +385,20 @@ export function providerRoutesByModel(platform: string): boolean {
   return getProviderProfile(platform)?.routing === 'by_model'
 }
 
+/** 供应商未显式配置 api_protocol 时的默认协议（与后端 Account.GetAPIProtocol 对齐）。 */
+export function defaultProviderApiProtocol(platform: string): CnApiProtocol {
+  const configured = getProviderProfile(platform)?.default_api_protocol
+  if (
+    configured === 'adaptive' ||
+    configured === 'chat_completions' ||
+    configured === 'anthropic' ||
+    configured === 'responses'
+  ) {
+    return configured
+  }
+  return providerRoutesByModel(platform) ? 'adaptive' : 'chat_completions'
+}
+
 /** 上游模型目录给出每个模型支持的协议；未命中分流规则的模型据此选协议。 */
 export function providerHasModelCatalog(platform: string): boolean {
   return getProviderProfile(platform)?.model_catalog === true
@@ -418,6 +415,10 @@ export function providerModeLabel(mode: string, t: (key: string) => string): str
       return t('admin.accounts.opencodeGo.accountMode.zen')
     case 'go':
       return t('admin.accounts.opencodeGo.accountMode.go')
+    case 'ollama_legacy':
+      return t('admin.accounts.ollamaCloud.accountMode.legacy')
+    case 'ollama_credits':
+      return t('admin.accounts.ollamaCloud.accountMode.credits')
     default:
       return mode
   }
@@ -445,6 +446,11 @@ export const OPENCODE_GO_BASE_URL = builtinModeBaseUrl('opencode_go', 'go', 'cha
 export const OPENCODE_GO_ANTHROPIC_BASE_URL = builtinModeBaseUrl('opencode_go', 'go', 'anthropic')
 export const OPENCODE_ZEN_BASE_URL = builtinModeBaseUrl('opencode_go', 'zen', 'chat_completions')
 export const OPENCODE_ZEN_ANTHROPIC_BASE_URL = builtinModeBaseUrl('opencode_go', 'zen', 'anthropic')
+
+// Ollama Cloud 默认端点（平台清单，与后端 provider profile 同源）。anthropic 档不带 /v1：
+// 后端按协议拼接 /v1/messages。
+export const OLLAMA_BASE_URL = builtinModeBaseUrl('ollama_cloud', 'ollama_legacy', 'chat_completions')
+export const OLLAMA_ANTHROPIC_BASE_URL = builtinModeBaseUrl('ollama_cloud', 'ollama_legacy', 'anthropic')
 
 export function isOpenCodeGoPlatform(platform: string): boolean {
   return platform === 'opencode_go'
@@ -517,12 +523,9 @@ export function cloneOpenCodeGoProtocolRules(
   return rules.map(rule => buildRule(rule.pattern, rule.protocol, rule.extraProtocols))
 }
 
-export function parseOpenCodeGoProtocolRules(
-  raw: unknown,
-  fallbackRules: OpenCodeGoProtocolRule[] = DEFAULT_OPENCODE_GO_PROTOCOL_RULES
-): OpenCodeGoProtocolRule[] | null {
+export function parseOpenCodeGoProtocolRules(raw: unknown): OpenCodeGoProtocolRule[] | null {
   if (raw == null) return null
-  if (!Array.isArray(raw)) return cloneOpenCodeGoProtocolRules(fallbackRules)
+  if (!Array.isArray(raw)) return cloneOpenCodeGoProtocolRules()
   const rules: OpenCodeGoProtocolRule[] = []
   for (const item of raw) {
     if (!item || typeof item !== 'object') continue
@@ -556,7 +559,7 @@ export function applyOpenCodeGoProtocolRules(
       return entry
     })
     .filter(rule => rule.pattern.length > 0)
-  if (serialized.length > 0 || mode === 'edit' || rules.length === 0) {
+  if (serialized.length > 0 || mode === 'edit') {
     credentials[OPENCODE_GO_PROTOCOL_RULES_KEY] = serialized
   }
 }
@@ -574,8 +577,10 @@ export const CN_BASE_URL_PRESETS: Record<CnProviderPlatform, CnBaseUrlPreset[]> 
   kimi: [
     { mode: 'payg', protocol: 'chat_completions', label: 'Moonshot', url: 'https://api.moonshot.cn/v1' },
     { mode: 'payg', protocol: 'anthropic', label: 'Moonshot Anthropic', url: 'https://api.moonshot.cn/anthropic' },
+    { mode: 'payg', protocol: 'responses', label: 'Moonshot Responses', url: 'https://api.moonshot.cn/v1' },
     { mode: 'coding', protocol: 'chat_completions', label: 'Kimi For Coding', url: 'https://api.kimi.com/coding/v1' },
-    { mode: 'coding', protocol: 'anthropic', label: 'Kimi Coding Anthropic', url: 'https://api.kimi.com/coding' }
+    { mode: 'coding', protocol: 'anthropic', label: 'Kimi Coding Anthropic', url: 'https://api.kimi.com/coding' },
+    { mode: 'coding', protocol: 'responses', label: 'Kimi Coding Responses', url: 'https://api.kimi.com/coding/v1' }
   ],
   zhipu: [
     { mode: 'payg', protocol: 'chat_completions', label: 'GLM PaaS', url: 'https://open.bigmodel.cn/api/paas/v4' },

@@ -220,10 +220,21 @@ func TestGetModelPricing_OpenAIGPT54Fallback(t *testing.T) {
 	require.InDelta(t, 2.5e-6, pricing.InputPricePerToken, 1e-12)
 	require.InDelta(t, 15e-6, pricing.OutputPricePerToken, 1e-12)
 	require.InDelta(t, 0.25e-6, pricing.CacheReadPricePerToken, 1e-12)
-	// The static GPT-5.4 fallback includes the published 272K long-context ladder.
+	// 静态兜底价不携带长上下文阶梯：阶梯一律由目录数据（above_272k 折算）驱动。
+	require.Zero(t, pricing.LongContextInputThreshold)
+	require.Zero(t, pricing.LongContextInputMultiplier)
+	require.Zero(t, pricing.LongContextOutputMultiplier)
+}
+
+func TestGetModelPricing_CatalogAboveTierFieldsDriveLongContext(t *testing.T) {
+	svc := newTestBillingServiceWithOpenAILadderCatalog(t)
+
+	pricing, err := svc.GetModelPricing("gpt-5.4")
+	require.NoError(t, err)
 	require.Equal(t, 272000, pricing.LongContextInputThreshold)
 	require.InDelta(t, 2.0, pricing.LongContextInputMultiplier, 1e-12)
 	require.InDelta(t, 1.5, pricing.LongContextOutputMultiplier, 1e-12)
+	require.False(t, pricing.LongContextThresholdInclusive, "openai 阈值语义为严格大于")
 }
 
 func TestGetModelPricing_CatalogAboveTierFieldsDriveLongContext(t *testing.T) {
@@ -247,8 +258,8 @@ func TestGetModelPricing_OpenAICompactAliasesFallback(t *testing.T) {
 		cacheRead   float64
 		longContext int
 	}{
-		{model: "gpt5.5", inputPrice: 5e-6, outputPrice: 30e-6, cacheRead: 0.5e-6, longContext: 272000},
-		{model: "openai/gpt5.4", inputPrice: 2.5e-6, outputPrice: 15e-6, cacheRead: 0.25e-6, longContext: 272000},
+		{model: "gpt5.5", inputPrice: 5e-6, outputPrice: 30e-6, cacheRead: 0.5e-6, longContext: 0},
+		{model: "openai/gpt5.4", inputPrice: 2.5e-6, outputPrice: 15e-6, cacheRead: 0.25e-6, longContext: 0},
 		{model: "gpt5.4-mini", inputPrice: 7.5e-7, outputPrice: 4.5e-6, cacheRead: 7.5e-8, longContext: 0},
 		{model: "gpt5.3codexspark", inputPrice: 1.5e-6, outputPrice: 12e-6, cacheRead: 0.15e-6, longContext: 0},
 	}
@@ -590,6 +601,27 @@ func TestGetFallbackPricing_FamilyMatching(t *testing.T) {
 		{
 			name:              "glm 5.1 flagship",
 			model:             "glm-5.1",
+			expectedInput:     1.4e-6,
+			expectedOutput:    floatPtr(4.4e-6),
+			expectedCacheRead: floatPtr(0.26e-6),
+		},
+		{
+			name:              "glm 5.3 flash",
+			model:             "glm-5.3-flash",
+			expectedInput:     0.15e-6,
+			expectedOutput:    floatPtr(0.5e-6),
+			expectedCacheRead: floatPtr(0.03e-6),
+		},
+		{
+			name:              "glm 5.2 flagship",
+			model:             "glm-5.2",
+			expectedInput:     1.4e-6,
+			expectedOutput:    floatPtr(4.4e-6),
+			expectedCacheRead: floatPtr(0.26e-6),
+		},
+		{
+			name:              "glm 5.1 flagship",
+			model:             "glm-5.1",
 			expectedInput:     1.120448e-6,
 			expectedOutput:    floatPtr(3.921569e-6),
 			expectedCacheRead: floatPtr(0.280112e-6),
@@ -691,6 +723,13 @@ func TestGetFallbackPricing_FamilyMatching(t *testing.T) {
 			expectedInput:     1.120448e-6, // = glm-5.1 价格
 			expectedOutput:    floatPtr(3.921569e-6),
 			expectedCacheRead: floatPtr(0.280112e-6),
+		},
+		{
+			name:              "glm 5.2 vs glm 5 ordering (verbatim 5.2)",
+			model:             "glm-5.2",
+			expectedInput:     1.4e-6, // = glm-5.2 价格（不是 glm-5 的 1e-6）
+			expectedOutput:    floatPtr(4.4e-6),
+			expectedCacheRead: floatPtr(0.26e-6),
 		},
 		{
 			name:              "glm 5.2 vs glm 5 ordering (verbatim 5.2)",
@@ -2031,21 +2070,6 @@ func TestGetModelPricingWithChannel_CacheWriteTTLPricesCanDiffer(t *testing.T) {
 	require.InDelta(t, 13e-6, pricing.CacheCreationPricePerToken, 1e-12)
 	require.InDelta(t, 13e-6, pricing.CacheCreation5mPrice, 1e-12)
 	require.InDelta(t, 21e-6, pricing.CacheCreation1hPrice, 1e-12)
-}
-
-func TestGetModelPricingWithChannel_Only1hOverrideKeepsUnsplitFallback(t *testing.T) {
-	svc := newTestBillingService()
-	for _, price1h := range []float64{21e-6, 0} {
-		pricing, err := svc.GetModelPricingWithChannel("claude-sonnet-4", &ChannelModelPricing{
-			CacheWrite1hPrice: testPtrFloat64(price1h),
-		})
-		require.NoError(t, err)
-		require.True(t, pricing.SupportsCacheBreakdown)
-		cost := svc.computeTokenBreakdown(pricing, UsageTokens{
-			CacheCreationTokens: 1000, CacheCreation5mTokens: 400, CacheCreation1hTokens: 600,
-		}, 1, "", false)
-		require.InDelta(t, 400*3.75e-6+600*price1h, cost.CacheCreationCost, 1e-12)
-	}
 }
 
 func TestGetModelPricing_Fable51FallbackPricing(t *testing.T) {

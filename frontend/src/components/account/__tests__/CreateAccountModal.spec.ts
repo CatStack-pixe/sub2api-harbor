@@ -54,6 +54,9 @@ vi.mock('@/api/admin', () => ({
       importCodexSession: importCodexSessionMock,
       createOpenAICodexPAT: createOpenAICodexPATMock,
     },
+    antigravity: {
+      refreshAntigravityToken: vi.fn().mockResolvedValue({ access_token: 'test-access-token' }),
+    },
     settings: {
       getWebSearchEmulationConfig: vi.fn().mockResolvedValue({ enabled: false, providers: [] }),
       getSettings: vi.fn().mockResolvedValue({}),
@@ -94,7 +97,7 @@ const OAuthAuthorizationFlowStub = defineComponent({
     initialInputMethod: String,
   },
   data: () => ({ inputMethod: 'manual' }),
-  emits: ['import-codex-session', 'import-codex-pat'],
+  emits: ['import-codex-session', 'import-codex-pat', 'validate-refresh-token'],
   template: `
     <div>
       <button data-testid="import-codex-session" @click="$emit('import-codex-session', 'session-json')">session</button>
@@ -222,34 +225,6 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
 
   afterEach(() => vi.useRealTimers())
 
-  it.each([false, true])('creates TypeSafe after Grok with its default URL and whitelist (clear URL: %s)', async (clearUrl) => {
-    const wrapper = mountModal()
-    await selectButtonByText(wrapper, 'Grok')
-    await selectButtonByText(wrapper, 'TypeSafe / Jev')
-    await wrapper.get('form#create-account-form input[type="text"]').setValue('TypeSafe account')
-    await wrapper.get('form#create-account-form input[type="password"]').setValue('ts-test')
-    const baseUrl = wrapper.findAll('input').find(input =>
-      input.element.value === 'https://api.typesafe.ai'
-    )
-    expect(baseUrl).toBeDefined()
-    expect(baseUrl!.attributes('placeholder')).toBe('https://api.typesafe.ai')
-    if (clearUrl) await baseUrl!.setValue('')
-    await wrapper.get('form#create-account-form').trigger('submit.prevent')
-    await flushPromises()
-
-    expect(createAccountMock).toHaveBeenCalledTimes(1)
-    expect(createAccountMock.mock.calls[0]?.[0]).toMatchObject({
-      platform: 'typesafe',
-      type: 'apikey',
-      credentials: {
-        base_url: 'https://api.typesafe.ai',
-        api_key: 'ts-test',
-        model_mapping: { 'jev-latest': 'jev-latest' }
-      }
-    })
-    wrapper.unmount()
-  })
-
   it('fills the name and notes from the unsaved API key and its adaptive Chat URL', async () => {
     const wrapper = mountModal()
     await selectButtonByText(wrapper, 'Kimi')
@@ -286,71 +261,6 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     expect(createAccountMock.mock.calls[0]?.[0]).toMatchObject({
       upstream_billing_group_sync_enabled: true, upstream_billing_probe_enabled: true
     })
-    wrapper.unmount()
-  })
-
-  it('creates a Tierflow API-key account with optional independent console credentials', async () => {
-    const wrapper = mountModal()
-    await wrapper.get('[data-testid="tierflow-platform"]').trigger('click')
-    await wrapper.get('form#create-account-form input[type="text"]').setValue('Tierflow account')
-    await wrapper.get('form#create-account-form input[type="password"]').setValue('test-api-key')
-    await wrapper.get('[data-testid="tierflow-cookie"]').setValue(' session=test-cookie ')
-    await wrapper.get('[data-testid="tierflow-user-id"]').setValue(' 12345 ')
-    await wrapper.get('form#create-account-form').trigger('submit.prevent')
-    await flushPromises()
-
-    expect(createAccountMock).toHaveBeenCalledTimes(1)
-    const payload = createAccountMock.mock.calls[0]?.[0]
-    expect(payload).toMatchObject({
-      platform: 'tierflow',
-      type: 'apikey',
-      credentials: {
-        base_url: 'https://tierflow.cn/v1',
-        api_key: 'test-api-key',
-        tierflow_cookie: 'session=test-cookie',
-        tierflow_user_id: '12345'
-      }
-    })
-    expect(payload.credentials).not.toHaveProperty('api_protocol')
-    expect(payload.credentials).not.toHaveProperty('model_mapping')
-    expect(payload.upstream_billing_probe_enabled).toBeUndefined()
-    expect(wrapper.find('[data-testid="upstream-billing-auto-probe"]').exists()).toBe(false)
-    wrapper.unmount()
-  })
-
-  it('creates a Tierflow API-key account without requiring console credentials', async () => {
-    const wrapper = mountModal()
-    await wrapper.get('[data-testid="tierflow-platform"]').trigger('click')
-    await wrapper.get('form#create-account-form input[type="text"]').setValue('Tierflow API only')
-    await wrapper.get('form#create-account-form input[type="password"]').setValue('test-api-key')
-    await wrapper.get('form#create-account-form').trigger('submit.prevent')
-    await flushPromises()
-    expect(createAccountMock).toHaveBeenCalledTimes(1)
-    const credentials = createAccountMock.mock.calls[0]?.[0]?.credentials
-    expect(credentials.base_url).toBe('https://tierflow.cn/v1')
-    expect(credentials).not.toHaveProperty('tierflow_cookie')
-    expect(credentials).not.toHaveProperty('tierflow_user_id')
-    expect(createAccountMock.mock.calls[0]?.[0]?.upstream_billing_probe_enabled).toBeUndefined()
-    wrapper.unmount()
-  })
-
-  it('creates a SenseAudio API-key account without offering an unsupported balance probe', async () => {
-    const wrapper = mountModal()
-    await wrapper.get('[data-testid="senseaudio-platform"]').trigger('click')
-    await wrapper.get('form#create-account-form input[type="text"]').setValue('SenseAudio account')
-    await wrapper.get('form#create-account-form input[type="password"]').setValue('test-api-key')
-    expect(wrapper.find('[data-testid="upstream-billing-auto-probe"]').exists()).toBe(false)
-    await wrapper.get('form#create-account-form').trigger('submit.prevent')
-    await flushPromises()
-
-    expect(createAccountMock).toHaveBeenCalledTimes(1)
-    const payload = createAccountMock.mock.calls[0]?.[0]
-    expect(payload).toMatchObject({
-      platform: 'senseaudio',
-      type: 'apikey',
-      credentials: { base_url: 'https://api.senseaudio.cn/v1', api_key: 'test-api-key' }
-    })
-    expect(payload.upstream_billing_probe_enabled).toBeUndefined()
     wrapper.unmount()
   })
 
@@ -591,6 +501,40 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     )
   })
 
+  it('shows the Codex request compression toggle only for OpenAI OAuth accounts', async () => {
+    const wrapper = mountModal()
+    await selectButtonByText(wrapper, 'OpenAI')
+
+    expect(wrapper.find('[data-testid="create-codex-request-compression-toggle"]').exists()).toBe(
+      true
+    )
+
+    await selectButtonByText(wrapper, 'API Key')
+    expect(wrapper.find('[data-testid="create-codex-request-compression-toggle"]').exists()).toBe(
+      false
+    )
+  })
+
+  it('sends Codex request compression only after the toggle is enabled', async () => {
+    const untouched = await openCodexImportStep()
+    await untouched.get('[data-testid="import-codex-session"]').trigger('click')
+    await flushPromises()
+    expect(importCodexSessionMock.mock.calls[0]?.[0]?.extra).not.toHaveProperty(
+      'codex_request_compression'
+    )
+
+    importCodexSessionMock.mockClear()
+    const wrapper = mountModal()
+    await selectButtonByText(wrapper, 'OpenAI')
+    await wrapper.get('[data-testid="create-codex-request-compression-toggle"]').trigger('click')
+    await wrapper.get('form#create-account-form input[type="text"]').setValue('Codex import')
+    await wrapper.get('form#create-account-form').trigger('submit.prevent')
+    await wrapper.get('[data-testid="import-codex-session"]').trigger('click')
+    await flushPromises()
+
+    expect(importCodexSessionMock.mock.calls[0]?.[0]?.extra?.codex_request_compression).toBe(true)
+  })
+
   it('enables upstream billing probes by default for new OpenAI API key accounts', async () => {
     await submitApiKeyAccount('openai')
 
@@ -621,6 +565,53 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
 
     expect(createAccountMock.mock.calls[0]?.[0]?.upstream_billing_probe_enabled).toBe(false)
     expect(probeUpstreamBillingMock).not.toHaveBeenCalled()
+  })
+
+  describe('account scheduling threshold override', () => {
+    const toggleSelector = '[data-testid="create-account-scheduling-threshold"]'
+    const enabledSelector = '[data-testid="create-account-scheduling-threshold-enabled"]'
+    const valueSelector = '[data-testid="create-account-scheduling-threshold-value"]'
+
+    it('is hidden for OAuth-based creation, which never writes the threshold', async () => {
+      const wrapper = mountModal()
+      await selectButtonByText(wrapper, 'OpenAI')
+      expect(wrapper.find(toggleSelector).exists()).toBe(false)
+
+      await selectButtonByText(wrapper, 'API Key')
+      expect(wrapper.find(toggleSelector).exists()).toBe(true)
+    })
+
+    it('writes the threshold into credentials for API key accounts', async () => {
+      const wrapper = mountModal()
+      await selectButtonByText(wrapper, 'OpenAI')
+      await selectButtonByText(wrapper, 'API Key')
+      await wrapper.get(enabledSelector).setValue(true)
+      await wrapper.get(valueSelector).setValue(80)
+      await wrapper.get('form#create-account-form input[type="text"]').setValue('threshold account')
+      await wrapper.get('form#create-account-form input[type="password"]').setValue('test-api-key')
+      await wrapper.get('form#create-account-form').trigger('submit.prevent')
+      await flushPromises()
+
+      expect(createAccountMock).toHaveBeenCalledTimes(1)
+      expect(createAccountMock.mock.calls[0]?.[0]?.credentials?.account_scheduling_threshold).toBe(80)
+    })
+
+    it('does not carry the previous value over to the next created account', async () => {
+      const wrapper = mountModal()
+      await selectButtonByText(wrapper, 'OpenAI')
+      await selectButtonByText(wrapper, 'API Key')
+      await wrapper.get(enabledSelector).setValue(true)
+      await wrapper.get(valueSelector).setValue(80)
+
+      await wrapper.setProps({ show: false })
+      await wrapper.setProps({ show: true })
+      await selectButtonByText(wrapper, 'OpenAI')
+      await selectButtonByText(wrapper, 'API Key')
+
+      expect((wrapper.get(enabledSelector).element as HTMLInputElement).checked).toBe(false)
+      await wrapper.get(enabledSelector).setValue(true)
+      expect((wrapper.get(valueSelector).element as HTMLInputElement).value).toBe('100')
+    })
   })
 
   it('submits OpenCode Zen default protocol rules with adaptive endpoints', async () => {
@@ -832,36 +823,10 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     const wrapper = mountModal()
     const labels = (testid: string) =>
       wrapper.get(`[data-testid="${testid}"]`).findAll('button').map(button => button.text().trim())
-    expect(labels('platform-row-cn')).toEqual([
-      'Agnes', 'DeepSeek', 'Kimi', 'Zhipu GLM', 'NVIDIA', 'TokenRhythm',
-      'Tierflow / 清枢智汇', 'SenseAudio', 'ChatAnywhere', 'GLM', 'ModelScope',
-      'DashScope', 'MiniMax', 'Volcengine Ark', 'SenseNova'
-    ])
-    expect(labels('platform-row-aggregators')).toEqual(['OpenCode', 'Command Code', 'Cline'])
-  })
-
-  it.each(['sensenova', 'senseaudio'])('keeps the dedicated %s create form after registering its backend profile', async (platform) => {
-    const wrapper = mountModal()
-    await wrapper.get(`[data-testid="${platform}-platform"]`).trigger('click')
-    expect(wrapper.find(`[data-testid="platform-button-${platform}"]`).exists()).toBe(false)
-    await wrapper.get('form#create-account-form input[type="text"]').setValue(platform)
-    await wrapper.get('form#create-account-form input[type="password"]').setValue('retained-api-key')
-    if (platform === 'sensenova') {
-      await wrapper.get('input[placeholder="admin.accounts.sensenova.quotaAccessToken"]').setValue('quota-access-token')
-    }
-    await wrapper.get('form#create-account-form').trigger('submit.prevent')
-    await flushPromises()
-
-    expect(createAccountMock).toHaveBeenCalledOnce()
-    const payload = createAccountMock.mock.calls[0]?.[0]
-    expect(payload.platform).toBe(platform)
-    expect(payload.credentials).toMatchObject({
-      api_key: 'retained-api-key',
-      base_url: platform === 'sensenova' ? 'https://token.sensenova.cn/v1' : 'https://api.senseaudio.cn/v1'
-    })
-    expect(payload.credentials).not.toHaveProperty('api_protocol')
-    if (platform === 'sensenova') expect(payload.credentials.access_token).toBe('quota-access-token')
-    wrapper.unmount()
+    expect(labels('platform-row-cn')).toEqual(['Kimi', 'Zhipu GLM', 'DeepSeek', 'MiniMax'])
+    expect(labels('platform-row-aggregators')).toEqual(['OpenCode', 'Command Code', 'Cline', 'Ollama'])
+    // Ollama Cloud 有专属表单（双额度模式），不得再由平台清单生成一个通用按钮。
+    expect(wrapper.find('[data-testid="platform-button-ollama_cloud"]').exists()).toBe(false)
   })
 
   it('creates a Cline account without an account type and with only the Chat Completions endpoint', async () => {
@@ -904,7 +869,31 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
       base_url: 'https://api.moonshot.cn/v1',
       api_base_urls: {
         chat_completions: 'https://api.moonshot.cn/v1',
-        anthropic: 'https://api.moonshot.cn/anthropic'
+        anthropic: 'https://api.moonshot.cn/anthropic',
+        responses: 'https://api.moonshot.cn/v1'
+      }
+    })
+  })
+
+  it('submits adaptive Kimi Coding Plan Responses endpoint', async () => {
+    const wrapper = mountModal()
+    await selectButtonByText(wrapper, 'Kimi')
+    await selectButtonByText(wrapper, 'admin.accounts.cnProviders.accountMode.coding')
+    await wrapper.get('form#create-account-form input[type="text"]').setValue('Kimi coding')
+    await wrapper.get('form#create-account-form input[type="password"]').setValue('sk-kimi-coding')
+
+    await wrapper.get('form#create-account-form').trigger('submit.prevent')
+    await flushPromises()
+
+    expect(createAccountMock).toHaveBeenCalledTimes(1)
+    expect(createAccountMock.mock.calls[0]?.[0]?.credentials).toMatchObject({
+      account_mode: 'coding',
+      api_protocol: 'adaptive',
+      base_url: 'https://api.kimi.com/coding/v1',
+      api_base_urls: {
+        chat_completions: 'https://api.kimi.com/coding/v1',
+        anthropic: 'https://api.kimi.com/coding',
+        responses: 'https://api.kimi.com/coding/v1'
       }
     })
   })
@@ -995,6 +984,32 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     await submitApiKeyAccount('anthropic', false, true)
 
     expect(createAccountMock.mock.calls[0]?.[0]?.upstream_billing_probe_enabled).toBe(false)
+  })
+
+  it('preserves Antigravity account options for every refresh token imported', async () => {
+    const wrapper = mountModal()
+    await selectButtonByText(wrapper, 'Antigravity')
+    await wrapper.get('[data-tour="account-form-name"]').setValue('Antigravity import')
+    for (const option of ['mixedScheduling', 'allowOverages']) {
+      const label = wrapper.findAll('label').find(label => label.text() === `admin.accounts.${option}`)
+      if (!label) throw new Error(`Missing ${option} checkbox`)
+      await label.get('input').setValue(true)
+    }
+    await wrapper.get('[data-testid="upstream-request-id-header"]').setValue('x-trace-id')
+    await wrapper.get('#create-account-form').trigger('submit.prevent')
+    await flushPromises()
+    wrapper.getComponent(OAuthAuthorizationFlowStub).vm.$emit('validate-refresh-token', 'test-one\ntest-two')
+    await flushPromises()
+
+    expect(createAccountMock).toHaveBeenCalledTimes(2)
+    for (const [payload] of createAccountMock.mock.calls) {
+      expect(payload.extra).toEqual({
+        mixed_scheduling: true,
+        allow_overages: true,
+        upstream_request_id_header: 'x-trace-id',
+      })
+    }
+    wrapper.unmount()
   })
 
   it('antigravity upstream 创建默认携带上游倍率探测开关', async () => {
@@ -1216,5 +1231,142 @@ describe('CreateAccountModal Vertex API key auth', () => {
     await selectButtonByText(wrapper, 'admin.accounts.vertexLabel')
     expect(wrapper.find('[data-testid="vertex-auth-mode-apikey"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="vertex-api-key-input"]').exists()).toBe(false)
+  })
+})
+
+describe('CreateAccountModal Ollama Cloud protocol and quota mode', () => {
+  beforeEach(() => {
+    createAccountMock.mockReset().mockResolvedValue({ id: 42, platform: 'ollama_cloud', type: 'apikey' })
+  })
+
+  afterEach(() => {
+    vi.clearAllMocks()
+  })
+
+  async function selectOllamaCloudPlatform(wrapper: ReturnType<typeof mountModal>) {
+    await selectButtonByText(wrapper, 'Ollama')
+  }
+
+  it('shows the protocol selector with adaptive defaults when Ollama Cloud is selected', async () => {
+    const wrapper = mountModal()
+    await selectOllamaCloudPlatform(wrapper)
+
+    // 协议选择器出现且默认 adaptive（adaptive 区渲染三个原生端点输入框）
+    expect(wrapper.findAll('button').some((b) => b.text().includes('admin.accounts.cnProviders.apiProtocol.adaptive'))).toBe(true)
+    expect(wrapper.find('[data-testid="cn-adaptive-base-url-chat_completions"]').exists()).toBe(true)
+    expect((wrapper.get('[data-testid="cn-adaptive-base-url-chat_completions"]').element as HTMLInputElement).value).toBe('https://ollama.com/v1')
+    // anthropic 端点预设不带 /v1（/v1/v1 静默 404 坑）
+    const anthropicUrl = (wrapper.get('[data-testid="cn-adaptive-base-url-anthropic"]').element as HTMLInputElement).value
+    expect(anthropicUrl).toBe('https://ollama.com')
+    expect(anthropicUrl.includes('/v1')).toBe(false)
+    expect((wrapper.get('[data-testid="cn-adaptive-base-url-responses"]').element as HTMLInputElement).value).toBe('https://ollama.com/v1')
+  })
+
+  it('submits adaptive ollama_cloud credentials with api_protocol and api_base_urls', async () => {
+    const wrapper = mountModal()
+    await selectOllamaCloudPlatform(wrapper)
+    await wrapper.get('form#create-account-form input[type="text"]').setValue('ollama cloud')
+    await wrapper.get('form#create-account-form input[type="password"]').setValue('sk-ollama')
+    await wrapper.get('form#create-account-form').trigger('submit.prevent')
+    await flushPromises()
+
+    expect(createAccountMock).toHaveBeenCalledTimes(1)
+    const credentials = createAccountMock.mock.calls[0]?.[0]?.credentials
+    expect(credentials).toMatchObject({
+      account_mode: 'ollama_legacy',
+      api_protocol: 'adaptive',
+      base_url: 'https://ollama.com/v1',
+      api_base_urls: {
+        chat_completions: 'https://ollama.com/v1',
+        anthropic: 'https://ollama.com',
+        responses: 'https://ollama.com/v1'
+      }
+    })
+    expect('monthly_credit_usd' in credentials).toBe(false)
+    // 默认预填平台已定价模型白名单，对齐后端 validateOllamaCloudAccountModelPricingGate 门禁
+    expect(credentials?.model_mapping).toBeDefined()
+    expect(Object.keys(credentials?.model_mapping as Record<string, string>).length).toBeGreaterThan(0)
+  })
+
+  it('prefills the locked anthropic protocol endpoint without the /v1 suffix', async () => {
+    const wrapper = mountModal()
+    await selectOllamaCloudPlatform(wrapper)
+    await selectButtonByText(wrapper, 'admin.accounts.cnProviders.apiProtocol.anthropic')
+
+    const baseUrlInput = wrapper
+      .findAll('form#create-account-form input[type="text"]')
+      .map((input) => input.element as HTMLInputElement)
+      .find((input) => input.value.startsWith('https://ollama.com'))
+    expect(baseUrlInput).toBeDefined()
+    expect(baseUrlInput?.value).toBe('https://ollama.com')
+    expect(baseUrlInput?.value.includes('/v1')).toBe(false)
+  })
+
+  it('submits ollama_credits mode with the monthly credit amount', async () => {
+    const wrapper = mountModal()
+    await selectOllamaCloudPlatform(wrapper)
+    await selectButtonByText(wrapper, 'admin.accounts.ollamaCloud.accountMode.credits')
+    await wrapper.get('form#create-account-form input[type="text"]').setValue('ollama credits')
+    await wrapper.get('form#create-account-form input[type="password"]').setValue('sk-ollama')
+    await wrapper.get('form#create-account-form').trigger('submit.prevent')
+    await flushPromises()
+
+    expect(createAccountMock).toHaveBeenCalledTimes(1)
+    const credentials = createAccountMock.mock.calls[0]?.[0]?.credentials
+    expect(credentials).toMatchObject({
+      account_mode: 'ollama_credits',
+      api_protocol: 'adaptive',
+      monthly_credit_usd: 60
+    })
+  })
+
+  it('rejects ollama_credits mode without a positive monthly credit', async () => {
+    const wrapper = mountModal()
+    await selectOllamaCloudPlatform(wrapper)
+    await selectButtonByText(wrapper, 'admin.accounts.ollamaCloud.accountMode.credits')
+    await wrapper.get('[data-testid="ollama-monthly-credit-usd"]').setValue('0')
+    await wrapper.get('form#create-account-form input[type="text"]').setValue('ollama credits')
+    await wrapper.get('form#create-account-form input[type="password"]').setValue('sk-ollama')
+    await wrapper.get('form#create-account-form').trigger('submit.prevent')
+    await flushPromises()
+
+    expect(createAccountMock).not.toHaveBeenCalled()
+  })
+
+  it('applies the 300 USD quick preset to the monthly credit input', async () => {
+    const wrapper = mountModal()
+    await selectOllamaCloudPlatform(wrapper)
+    await selectButtonByText(wrapper, 'admin.accounts.ollamaCloud.accountMode.credits')
+    await wrapper.get('[data-testid="ollama-credit-preset-300"]').trigger('click')
+    await wrapper.get('form#create-account-form input[type="text"]').setValue('ollama credits 300')
+    await wrapper.get('form#create-account-form input[type="password"]').setValue('sk-ollama')
+    await wrapper.get('form#create-account-form').trigger('submit.prevent')
+    await flushPromises()
+
+    const credentials = createAccountMock.mock.calls[0]?.[0]?.credentials
+    expect(credentials).toMatchObject({
+      account_mode: 'ollama_credits',
+      monthly_credit_usd: 300
+    })
+  })
+
+  it('submits a locked protocol with the legacy mode and no credit field', async () => {
+    const wrapper = mountModal()
+    await selectOllamaCloudPlatform(wrapper)
+    await selectButtonByText(wrapper, 'admin.accounts.cnProviders.apiProtocol.chatCompletions')
+    await wrapper.get('form#create-account-form input[type="text"]').setValue('ollama cc')
+    await wrapper.get('form#create-account-form input[type="password"]').setValue('sk-ollama')
+    await wrapper.get('form#create-account-form').trigger('submit.prevent')
+    await flushPromises()
+
+    expect(createAccountMock).toHaveBeenCalledTimes(1)
+    const credentials = createAccountMock.mock.calls[0]?.[0]?.credentials
+    expect(credentials).toMatchObject({
+      account_mode: 'ollama_legacy',
+      api_protocol: 'chat_completions',
+      base_url: 'https://ollama.com/v1'
+    })
+    expect('monthly_credit_usd' in credentials).toBe(false)
+    expect('api_base_urls' in credentials).toBe(false)
   })
 })

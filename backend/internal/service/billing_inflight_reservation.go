@@ -26,19 +26,6 @@ type InflightBalanceReservationCache interface {
 	ReleaseInflightBalance(ctx context.Context, userID int64, requestID string) error
 }
 
-// InflightStrictBalanceReservationCache optionally enforces full coverage for fixed charges,
-// including the first reservation. Estimated inference retains its first-request allowance.
-type InflightStrictBalanceReservationCache interface {
-	InflightBalanceReservationCache
-	ReserveInflightBalanceStrict(ctx context.Context, userID int64, requestID string, amount, balance float64, ttl time.Duration) (bool, float64, error)
-}
-
-// InflightBalanceReservationRevalidator checks current outstanding holds while
-// retaining this request's hold; settled and released requests are not counted again.
-type InflightBalanceReservationRevalidator interface {
-	RevalidateInflightBalanceStrict(ctx context.Context, userID int64, requestID string, amount, balance float64, ttl time.Duration) (bool, float64, error)
-}
-
 // InflightScopeReservationCache 订阅 / API Key 维度在途预留的缓存能力（可选），用于扣费前即可确定金额的费用；
 // 未实现时这两个维度不登记预留（fail-open），准入仍按库中用量校验。
 type InflightScopeReservationCache interface {
@@ -248,7 +235,7 @@ func (s *BillingCacheService) InflightReservationFailClosedOnUnpriced() bool {
 
 // ReserveInflightBalance 简化封装：返回释放函数，不续期、不做计费交接（预留最长存活 TTL）。
 func (s *BillingCacheService) ReserveInflightBalance(ctx context.Context, user *User, group *Group, subscription *UserSubscription, estimate float64) (func(), error) {
-	r, err := s.reserveInflight(ctx, user, group, subscription, estimate, false, true, false)
+	r, err := s.reserveInflight(ctx, user, group, subscription, estimate, false, true)
 	if err != nil {
 		return noopRelease, err
 	}
@@ -267,7 +254,7 @@ func (s *BillingCacheService) ReserveInflightBalance(ctx context.Context, user *
 // 开关关闭 / 简易模式 / 订阅模式 / estimate <= 0 / 缓存不支持 / 余额读取失败 / Redis 执行失败。
 // 仅当 Redis 明确判定 缓存余额 - 在途合计 < estimate（且已有在途请求）时返回 ErrInsufficientBalance。
 func (s *BillingCacheService) ReserveInflight(ctx context.Context, user *User, group *Group, subscription *UserSubscription, estimate float64) (*InflightReservation, error) {
-	return s.reserveInflight(ctx, user, group, subscription, estimate, true, true, false)
+	return s.reserveInflight(ctx, user, group, subscription, estimate, true, true)
 }
 
 // inflightSubscriptionScope / inflightAPIKeyScope 是订阅 / API Key 维度在途预留的 scope 名。
@@ -310,7 +297,7 @@ func (s *BillingCacheService) reserveInflightScope(ctx context.Context, res *Inf
 	return res, pending
 }
 
-func (s *BillingCacheService) reserveInflight(ctx context.Context, user *User, group *Group, subscription *UserSubscription, estimate float64, renew, capped, strict bool) (*InflightReservation, error) {
+func (s *BillingCacheService) reserveInflight(ctx context.Context, user *User, group *Group, subscription *UserSubscription, estimate float64, renew, capped bool) (*InflightReservation, error) {
 	cfg, ok := s.inflightReservationConfig()
 	if !ok || user == nil {
 		return nil, nil
@@ -335,24 +322,13 @@ func (s *BillingCacheService) reserveInflight(ctx context.Context, user *User, g
 		return nil, nil
 	}
 
-	// Fixed charges must also cover the fresh balance read after their initial admission check.
-	if strict && balance < estimate {
-		return nil, ErrInsufficientBalance
-	}
-
-	reserve := rc.ReserveInflightBalance
-	if strict {
-		if strictCache, ok := s.cache.(InflightStrictBalanceReservationCache); ok {
-			reserve = strictCache.ReserveInflightBalanceStrict
-		}
-	}
 	ttl := defaultInflightReservationTTL
 	if cfg.TTLSeconds > 0 {
 		ttl = time.Duration(cfg.TTLSeconds) * time.Second
 	}
 	requestID := uuid.NewString()
 	reserveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), inflightReservationReserveTimeout)
-	allowed, inflight, err := reserve(reserveCtx, user.ID, requestID, estimate, balance, ttl)
+	allowed, inflight, err := rc.ReserveInflightBalance(reserveCtx, user.ID, requestID, estimate, balance, ttl)
 	cancel()
 	if err != nil {
 		logger.LegacyPrintf("service.billing_cache", "Warning: inflight reservation failed for user %d (fail-open): %v", user.ID, err)
@@ -365,30 +341,6 @@ func (s *BillingCacheService) reserveInflight(ctx context.Context, user *User, g
 
 	r := &InflightReservation{cache: rc, userID: user.ID, requestID: requestID, amount: estimate, ttl: ttl}
 	r.refs.Store(1)
-	if strict {
-		// Hold the reservation while rereading: another charge may settle and release between
-		// the pre-registration balance read and Lua. Also enforce coverage for legacy caches.
-		balance, err = s.GetUserBalance(ctx, user.ID)
-		if err != nil {
-			r.Release()
-			return nil, ErrBillingServiceUnavailable.WithCause(err)
-		}
-		if current, ok := s.cache.(InflightBalanceReservationRevalidator); ok {
-			checkCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), inflightReservationReserveTimeout)
-			allowed, _, err = current.RevalidateInflightBalanceStrict(checkCtx, user.ID, requestID, estimate, balance, ttl)
-			cancel()
-			if err != nil {
-				r.Release()
-				return nil, ErrBillingServiceUnavailable.WithCause(err)
-			}
-		} else {
-			allowed = balance-inflight >= estimate
-		}
-		if !allowed {
-			r.Release()
-			return nil, ErrInsufficientBalance
-		}
-	}
 	if renewer, ok := s.cache.(InflightBalanceReservationRenewer); renew && ok && renewer != nil {
 		r.startRenewal(renewer)
 	}
@@ -452,8 +404,8 @@ type inflightEstimateDeps struct {
 type inflightSnapshotLister func(ctx context.Context, groupID *int64, platform string, hasForcePlatform bool) ([]Account, error)
 
 // inflightAccountMappedModelsFromSnapshot 基于调度器快照在内存中匹配账号级映射（支持通配规则）。
-// resolvePlatform 返回与调度器一致的平台；无分组 API Key 使用调度器的未分组账号池（groupID=nil）。
-func inflightAccountMappedModelsFromSnapshot(list inflightSnapshotLister, resolvePlatform func(ctx context.Context, apiKey *APIKey, model string) (string, bool, bool)) func(ctx context.Context, apiKey *APIKey, model string) []string {
+// resolvePlatform 返回可能携带 composite 池决策的 ctx 及目标平台；无分组 API Key 使用调度器的未分组账号池（groupID=nil）。
+func inflightAccountMappedModelsFromSnapshot(list inflightSnapshotLister, resolvePlatform func(ctx context.Context, apiKey *APIKey, model string) (context.Context, string, bool, bool)) func(ctx context.Context, apiKey *APIKey, model string) []string {
 	if list == nil || resolvePlatform == nil {
 		return nil
 	}
@@ -462,11 +414,11 @@ func inflightAccountMappedModelsFromSnapshot(list inflightSnapshotLister, resolv
 		if apiKey == nil || model == "" {
 			return nil
 		}
-		platform, forced, ok := resolvePlatform(ctx, apiKey, model)
+		resolvedCtx, platform, forced, ok := resolvePlatform(ctx, apiKey, model)
 		if !ok || platform == "" {
 			return nil
 		}
-		accounts, err := list(ctx, apiKey.GroupID, platform, forced)
+		accounts, err := list(resolvedCtx, apiKey.GroupID, platform, forced)
 		if err != nil {
 			return nil
 		}
@@ -696,6 +648,37 @@ func (d inflightEstimateDeps) estimate(ctx context.Context, apiKey *APIKey, req 
 		// 免费分组：不计费，也无需预留。
 		return 0, true
 	}
+	composite := apiKey.Group != nil && apiKey.Group.Platform == PlatformComposite
+	if composite {
+		if _, resolved := ResolvedTargetPlatformFromContext(ctx); !resolved {
+			if candidates := CompositeCandidatePlatformsFromContext(ctx); len(candidates) > 0 {
+				best := 0.0
+				for _, candPlatform := range candidates {
+					if compositePoolPlatformDenied(ctx, candPlatform) {
+						continue
+					}
+					candCtx := WithResolvedTargetPlatform(ctx, candPlatform)
+					if c := d.estimateForContext(candCtx, apiKey, req, textRate, imageRate, true); c > best {
+						best = c
+					}
+				}
+				if best <= 0 {
+					logInflightUnpriced(req.Model, apiKey.GroupID)
+					return 0, false
+				}
+				return best, true
+			}
+		}
+	}
+	best := d.estimateForContext(ctx, apiKey, req, textRate, imageRate, composite)
+	if best <= 0 {
+		logInflightUnpriced(req.Model, apiKey.GroupID)
+		return 0, false
+	}
+	return best, true
+}
+
+func (d inflightEstimateDeps) estimateForContext(ctx context.Context, apiKey *APIKey, req InflightEstimateRequest, textRate, imageRate float64, composite bool) float64 {
 	primary, fallbacks, upstreamInput := inflightBillingModelCandidates(ctx, d, apiKey, req.Model)
 	bestOf := func(models []string) float64 {
 		best := 0.0
@@ -709,7 +692,6 @@ func (d inflightEstimateDeps) estimate(ctx context.Context, apiKey *APIKey, req 
 	best := bestOf(primary)
 	// composite 分组：计费侧除非别名有显式渠道价，否则按实际转发的具体模型计费；
 	// 别名本身可能命中家族模糊价（低估），因此与候选具体模型一起取最高。
-	composite := apiKey.Group != nil && apiKey.Group.Platform == PlatformComposite
 	if best <= 0 || composite {
 		// 与 billableModelWithFallback 同口径：首选模型无价时回退到实际转发模型。
 		if c := bestOf(fallbacks); c > best {
@@ -722,11 +704,7 @@ func (d inflightEstimateDeps) estimate(ctx context.Context, apiKey *APIKey, req 
 			}
 		}
 	}
-	if best <= 0 {
-		logInflightUnpriced(req.Model, apiKey.GroupID)
-		return 0, false
-	}
-	return best, true
+	return best
 }
 
 // EstimateInflightReservationCost 仅用基础定价的简化估算（保留给无 resolver 的调用方/测试）。
@@ -769,12 +747,18 @@ func (s *GatewayService) inflightEstimateDeps() inflightEstimateDeps {
 		snap := s.schedulerSnapshot
 		d.accountMappedModels = inflightAccountMappedModelsFromSnapshot(
 			func(ctx context.Context, groupID *int64, platform string, forced bool) ([]Account, error) {
+				if GenericCompositePoolActive(ctx) {
+					return s.listSchedulableAccountsForCompositePool(ctx, groupID, CompositeCandidatePlatformsFromContext(ctx))
+				}
+				if len(CompositeCandidatePlatformsFromContext(ctx)) > 0 {
+					forced = true
+				}
 				accounts, _, err := snap.ListSchedulableAccounts(ctx, groupID, platform, forced)
 				return accounts, err
 			},
-			func(ctx context.Context, apiKey *APIKey, model string) (string, bool, bool) {
-				platform, forced, err := s.resolvePlatform(ctx, apiKey.GroupID, apiKey.Group, model)
-				return platform, forced, err == nil
+			func(ctx context.Context, apiKey *APIKey, model string) (context.Context, string, bool, bool) {
+				resolvedCtx, platform, forced, err := s.resolvePlatform(ctx, apiKey.GroupID, apiKey.Group, model)
+				return resolvedCtx, platform, forced, err == nil
 			},
 		)
 	}
@@ -800,15 +784,24 @@ func (s *OpenAIGatewayService) inflightEstimateDeps() inflightEstimateDeps {
 		snap := s.schedulerSnapshot
 		d.accountMappedModels = inflightAccountMappedModelsFromSnapshot(
 			func(ctx context.Context, groupID *int64, platform string, forced bool) ([]Account, error) {
+				if openAICompositePoolActive(ctx) {
+					return s.listSchedulableAccountsForCompositePool(ctx, groupID, CompositeCandidatePlatformsFromContext(ctx))
+				}
 				accounts, _, err := snap.ListSchedulableAccounts(ctx, groupID, platform, forced)
 				return accounts, err
 			},
-			func(ctx context.Context, apiKey *APIKey, model string) (string, bool, bool) {
+			func(ctx context.Context, apiKey *APIKey, model string) (context.Context, string, bool, bool) {
 				platform := PlatformOpenAI
-				if apiKey.Group != nil && apiKey.Group.Platform != "" && apiKey.Group.Platform != PlatformComposite {
-					platform = apiKey.Group.Platform
+				if apiKey.Group != nil && apiKey.Group.Platform != "" {
+					if apiKey.Group.Platform == PlatformComposite {
+						if resolved, ok := ResolvedTargetPlatformFromContext(ctx); ok {
+							platform = resolved
+						}
+					} else {
+						platform = apiKey.Group.Platform
+					}
 				}
-				return NormalizeOpenAICompatiblePlatform(platform), false, true
+				return ctx, NormalizeOpenAICompatiblePlatform(platform), false, true
 			},
 		)
 	}

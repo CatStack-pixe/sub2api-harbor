@@ -134,6 +134,16 @@ export default {
       usageWindowsHint: '“5h / 7d”是上游账号的滚动用量窗口限制。SenseNova 按积分展示：滚动 5 小时额度 60,000 积分、滚动 7 天额度 600,000 积分；不同模型按实际用量扣除不同积分。这里显示本地成功用量观察值，本地余额扣减仍按现有计费逻辑；官方余额、用量和扣减记录以 SenseNova 账户页为准。',
       ollamaCloud: {
         title: 'Ollama Cloud 用量',
+        accountMode: {
+          title: '账号模式',
+          legacy: 'Legacy（滚动窗口）',
+          legacyDesc: '按官方 5h / 7d 滚动窗口配额计费与监控',
+          credits: 'Credits（月度信用池）',
+          creditsDesc: '按月度美元信用额度计费与监控',
+          monthlyCreditUsd: '月度信用额度（USD）',
+          monthlyCreditUsdPlaceholder: '例如 60',
+          monthlyCreditUsdInvalid: '月度信用额度须为正数'
+        },
         sessionSecurityHint: '浏览器会话会加密落库，且只发送到固定的 Ollama 官方设置页。',
         configured: '已配置',
         notConfigured: '未配置',
@@ -153,6 +163,7 @@ export default {
         sevenDay: '7 天',
         sevenDayShort: '7d',
         balance: '余额',
+        monthlyPoolShort: '月池',
         models: '模型',
         status: '状态',
         updatedAt: '更新时间',
@@ -160,6 +171,11 @@ export default {
         unauthorized: '会话已过期',
         failed: '刷新失败',
         windowWithReset: '已用 {percent}，{reset} 重置',
+        eligibleReason: {
+          platform_not_eligible: '平台不在 Ollama Cloud 用量白名单内',
+          wrong_account_type: '仅 API Key 账号支持用量查询',
+          unsupported_base_url: 'base_url 非官方 ollama.com，无法查询用量'
+        },
         loadFailed: '加载 Ollama Cloud 用量设置失败',
         sessionSaved: 'Ollama 浏览器会话已保存',
         sessionSaveFailed: '保存 Ollama 浏览器会话失败',
@@ -323,41 +339,15 @@ export default {
         gemini: 'Gemini',
         antigravity: 'Antigravity',
         grok: 'Grok',
-        agnes: 'Agnes',
         kimi: 'Kimi',
         zhipu: 'Zhipu GLM',
         deepseek: 'DeepSeek',
-        nvidia: 'NVIDIA',
-        tokenrhythm: 'TokenRhythm',
-        tierflow: 'Tierflow / 清枢智汇',
-        senseaudio: 'SenseAudio',
-        chatanywhere: 'ChatAnywhere',
-        glm: 'GLM',
-        modelscope: 'ModelScope',
-        dashscope: 'DashScope',
         minimax: 'MiniMax',
-        volcengine: 'Volcengine Ark',
-        sensenova: 'SenseNova',
         opencode_go: 'OpenCode',
         typesafe: 'TypeSafe / Jev',
+        ollama_cloud: 'Ollama Cloud',
       },
       cnProviders: {
-        zhipuTeam: {
-          title: '智谱团队版 Coding Plan',
-          organization: '组织 ID',
-          organizationPlaceholder: '团队控制台的组织 ID',
-          project: '项目 ID',
-          projectPlaceholder: '团队控制台的项目 ID',
-          hint: '选填。填写组织和项目 ID 后使用团队额度查询；留空使用个人套餐查询。',
-          help: {
-            title: '查找团队标识',
-            step1: '打开智谱团队版 Coding Plan 控制台。',
-            step2: '选择所属组织和项目。',
-            step3: '在浏览器开发者工具中查看额度查询请求。',
-            step4: '将请求中的组织和项目标识复制到这两个输入框。',
-            example: 'organization_id: ORGANIZATION_ID; project_id: PROJECT_ID'
-          }
-        },
         accountMode: {
           title: '账号类型',
           payg: '按量付费',
@@ -378,16 +368,32 @@ export default {
           responses: 'Responses',
           responsesDesc: '供应商原生 Responses 端点，适配 Codex。',
         },
+        zhipuTeam: {
+          title: '团队版组织 / 项目 ID',
+          organization: '组织 ID（团队版可选）',
+          organizationPlaceholder: '团队版 Coding Plan 的组织 ID',
+          project: '项目 ID（团队版可选）',
+          projectPlaceholder: '团队版 Coding Plan 的项目 ID',
+          hint: '仅团队版 GLM Coding Plan 需要填写，填写后用量查询走团队版端点；个人版留空即可。获取方式点击左侧问号查看教程。',
+          help: {
+            title: '如何获取组织 / 项目 ID',
+            step1: '用团队版账号登录智谱开放平台（bigmodel.cn），进入「Coding Plan → 团队版 → 我的套餐」页面。',
+            step2: '按 F12 打开浏览器开发者工具，切换到「Network / 网络」标签，然后刷新页面。',
+            step3: '在 Network 的筛选框中输入 /api/biz/v1/organization，点击命中的请求（如 api_keys）。',
+            step4: '请求 URL 中 org- 开头的一段即组织 ID、proj_ 开头的一段即项目 ID（也可在 Request Headers 中查看 bigmodel-organization / bigmodel-project 的值），分别填入上方输入框。',
+            example: '示例：…/organization/org-0610bE2D…/projects/proj_0798F20…/api_keys → org-0610bE2D… 填「组织 ID」，proj_0798F20… 填「项目 ID」',
+          },
+        },
+        schedulingThresholdCreateHint: '可选：为该账号覆盖平台级自动停调阈值（按上游原生窗口百分比）。不勾选则跟随系统设置。',
         balance: '余额 --',
-        window5h: '5 小时窗口',
-        windowWeekly: '每周窗口',
+        window5h: '5h',
+        windowWeekly: '7d',
         windowMonthly: '月',
         probe: '查询',
         probeTooltip: '请求供应商额度端点，查询 5 小时 / 每周滚动窗口用量',
         balanceProbeTooltip: '请求供应商余额端点，查询账户余额',
         balanceLow: '余额不足',
         noBalanceEndpoint: '该平台暂无余额查询接口',
-        resetSoon: '即将重置',
       },
       opencodeGo: {
         accountMode: {
@@ -679,6 +685,8 @@ export default {
       copyLink: '复制链接',
       linkCopied: '链接已复制',
       needsReauth: '需要重新授权',
+      accessTokenExpired: '访问令牌已过期',
+      usageAuthenticationFailed: '额度查询认证失败',
       rateLimited: '限流中',
       usageError: '获取失败',
       testing: '测试中...',
@@ -880,6 +888,8 @@ export default {
         codexCLIOnlyDesc: '仅对 OpenAI OAuth 生效。开启后仅允许 Codex 官方客户端家族访问；关闭后完全绕过并保持原逻辑。',
         codexCLIOnlyAppServer: '允许 Codex app-server 客户端',
         codexCLIOnlyAppServerDesc: '仅在上方开关开启时生效。开启后本账号额外放行内嵌 Codex 引擎、经 app-server 协议接入的第三方客户端（如 Claude Code 的 codex 插件），仍需通过全局引擎指纹门；与全局 app-server 开关取 OR（任一开即放行）。',
+        codexRequestCompression: '压缩 Codex 请求（zstd）',
+        codexRequestCompressionDesc: '对发往 ChatGPT Codex Responses 端点的 HTTP 请求体做 zstd 压缩，与官方 Codex 客户端使用 ChatGPT 登录时的行为一致，可大幅减少长对话的上行流量。WebSocket 流量与 /compact 不受影响。',
         codexFingerprintMode: 'Codex 指纹收敛',
         codexFingerprintModeDesc: '多人共享同一 OAuth 账号时，将各用户的设备/会话标识收敛为账号级恒定值，减少上游可见的设备数和会话数。默认关闭（原样透传客户端标识），需要时再显式开启；部分账号开启收敛后出现过额度缩水，请按自己的实测结果选择。',
         codexFingerprintOff: '关闭（透传，默认）',
@@ -919,124 +929,6 @@ export default {
         testModeDefault: '常规请求',
         testModeCompact: 'Compact 探测',
         modelRestrictionDisabledByPassthrough: '自动透传默认忽略模型限制；开启“透传时按账号模型筛选”后，模型限制仅用于筛选候选账号。',
-      },
-      deepseek: {
-        baseUrlHint: '留空使用官方 DeepSeek API',
-        apiKeyHint: '您的 DeepSeek API Key'
-      },
-      tierflow: {
-        remainingBalance: '上游余额',
-        usedBalance: '上游已用',
-        noBalance: '暂无可用余额数据',
-        refreshBalance: '刷新余额',
-        baseUrlHint: '清枢智汇 OpenAI 兼容接口，默认地址为 https://tierflow.cn/v1。模型列表请从上游同步。',
-        apiKeyHint: '填写清枢智汇控制台创建的 API Key；不需要填写手机号或登录密码。',
-        cookie: '控制台 Session Cookie（可选）',
-        cookiePlaceholder: 'session=… 或 Session Cookie 原值',
-        cookieHint: '仅用于查询上游余额，不会发送到模型推理接口。编辑时留空保留已保存值。',
-        userId: '控制台用户 ID / TF-User（可选）',
-        userIdPlaceholder: '控制台数字用户 ID',
-        userIdHint: '填写控制台请求头 TF-User 中的数字用户 ID，与 Session Cookie 配合查询余额。'
-      },
-      senseaudio: {
-        baseUrlHint: 'SenseAudio OpenAI 兼容接口，默认地址为 https://api.senseaudio.cn/v1。模型列表请从上游同步。',
-        apiKeyHint: 'SenseAudio API Key。',
-        initialBalance: '导入时余额',
-        noInitialBalance: '暂无导入时余额',
-        initialBalanceHint: '仅为导入时记录，不是实时余额。'
-      },
-      tokenrhythm: {
-        baseUrlHint: 'TokenRhythm 使用固定的官方 OpenAI 兼容接口。',
-        apiKeyHint: '您的 TokenRhythm API Key',
-        session: 'Sess 会话 Key',
-        sessionPlaceholder: 'sess_...',
-        sessionHint: '使用所选代理向 TokenRhythm 验证会话，自动生成余额查询 Cookie 和邀请链接；Sess 不会保存。',
-        resolveSession: '生成 Cookie 与邀请链接',
-        resolvingSession: '正在生成',
-        sessionResolved: 'TokenRhythm Cookie 和邀请链接已生成',
-        sessionResolveFailed: 'TokenRhythm Sess 验证失败',
-        inviteLink: '邀请链接',
-        inviteLinkOpen: '打开邀请链接',
-        inviteCode: '邀请码：{code}',
-        cookie: '完整 Cookie 请求头',
-        cookiePlaceholder: 'tr_session=sess_...; tr_csrf=...',
-        cookieHint: '仅用于余额查询，服务端只保存必需的 TokenRhythm Cookie。',
-        cookieEditHint: '留空保留已存的余额查询 Cookie；粘贴新的完整 Cookie 请求头可替换。',
-        cookieRequired: '查询 TokenRhythm 余额需要提供 Cookie 请求头。',
-        manageKey: '管理 API Key',
-        keyName: 'Key 名称',
-        keyNamePlaceholder: 'sub2api-tokenrhythm',
-        manageKeyHint: '使用 TokenRhythm Sess 在服务器端创建新 Key，成功后会自动回填本表单。Sess 不会保存。',
-        createKey: '创建 Key',
-        creatingKey: '创建中',
-        keyCreated: 'TokenRhythm API Key 已创建并回填',
-        keyCreateFailed: 'TokenRhythm API Key 创建失败',
-        keyCreatedOnce: '新建 Key 只会在本次返回后查看，请立即保存。',
-        copyKey: '复制 Key',
-        keyCopied: 'Key 已复制',
-        keyCopyFailed: '复制失败',
-        keyInventory: '上游 API Key',
-        keyInventoryHint: '仅返回名称、状态和脱敏标识，不会显示已有密钥全文。',
-        listKeys: '加载 Key',
-        loadingKeys: '加载中',
-        noKeys: '未找到上游 API Key。',
-        unknownStatus: '状态未知',
-        disableKey: '禁用',
-        working: '处理中',
-        disableConfirm: '确认禁用上游 Key「{name}」？',
-        deleteConfirm: '确认永久删除上游 Key「{name}」？',
-        keyListFailed: '加载 TokenRhythm API Key 失败',
-        keyActionFailed: '更新 TokenRhythm API Key 失败',
-        accountCredentialSource: '默认使用当前账户已保存的凭据；重新解析会话后使用新凭据。',
-        credentialPersistWarning: '上游操作已成功，但轮换后的 Cookie 未能自动保存。请先保存当前账户再继续操作。'
-      },
-      kimi: {
-        baseUrlHint: '可使用预设地址，也可填写自定义 OpenAI 兼容 Base URL；自定义地址不支持 Kimi 官方余额查询。',
-        apiKeyHint: '您的 Kimi Open Platform API Key',
-        chinaRegion: '中国区：api.moonshot.cn',
-        internationalRegion: '国际区：api.moonshot.ai'
-      },
-      nvidia: {
-        baseUrlHint: 'OpenAI 兼容的 NVIDIA NIM 接口，默认地址已包含 /v1。',
-        apiKeyHint: '您的 NVIDIA API Key'
-      },
-      chatanywhere: {
-        baseUrlHint: '请选择 ChatAnywhere 官方国内或海外接口。',
-        apiKeyHint: '您的 ChatAnywhere API Key',
-        chinaRegion: '国内：api.chatanywhere.tech',
-        globalRegion: '海外：api.chatanywhere.org'
-      },
-      glm: {
-        baseUrlHint: 'GLM 使用智谱官方 OpenAI 兼容端点，地址不可修改。',
-        apiKeyHint: '智谱 AI 开放平台（中国大陆）API Key'
-      },
-      modelscope: {
-        baseUrlHint: 'ModelScope OpenAI 兼容推理接口，默认地址包含 /v1。',
-        apiKeyHint: '您的 ModelScope 访问令牌'
-      },
-      dashscope: {
-        baseUrlHint: '阿里云百炼 DashScope OpenAI 兼容接口。',
-        apiKeyHint: '您的 DashScope API Key'
-      },
-      minimax: {
-        baseUrlHint: 'MiniMax OpenAI 兼容接口，默认地址包含 /v1。',
-        apiKeyHint: '您的 MiniMax API Key'
-      },
-      volcengine: {
-        baseUrlHint: '火山引擎 Ark OpenAI 兼容接口。',
-        apiKeyHint: '您的火山引擎 Ark API Key'
-      },
-      sensenova: {
-        baseUrlHint: 'SenseNova TokenPlan OpenAI 兼容接口，默认地址为 https://token.sensenova.cn/v1。',
-        apiKeyHint: '您的 SenseNova API Key',
-        quotaAccessToken: 'Token Plan 额度访问令牌（可选）',
-        quotaAccessTokenHint: '仅用于原生 5 小时 / 7 天额度监控。编辑时留空表示保留已有令牌。',
-        quotaProbe: '查询额度',
-        quotaProbeTooltip: '查询 SenseNova 原生 Token Plan 额度',
-        quotaPool: '额度池',
-        quota5h: '5 小时',
-        quota7d: '7 天',
-        quotaResetSoon: '即将重置'
       },
       grok: {
         baseUrlHint: 'Grok OAuth 账号会转发到官方 xAI API Base URL。',
@@ -1358,9 +1250,12 @@ export default {
       autoResetCredit: {
 	    title: '自动使用重置卡',
 	    hint: '仅在实际用量达到阈值时使用最早到期的可用卡；默认关闭。无卡或失败时账号保持暂停。',
+	    condition5h: '5h 触发',
+	    condition7d: '7d 触发',
+	    conditionRequired: '请至少选择一个自动用卡触发条件。',
 	    threshold5h: '5h 自动用卡阈值(%)',
 	    threshold7d: '7d 自动用卡阈值(%)',
-	    thresholdHint: '两个窗口独立判断，任一达到自身阈值即触发。可填写 0.1–100，默认均为 100。',
+	    thresholdHint: '勾选的窗口独立判断，任一达到自身阈值即触发。可填写 0.1–100，默认均为 100。',
 	    thresholdInvalid: '自动使用重置卡阈值必须在 0.1% 到 100% 之间。'
 	  },
       // Quota control (Anthropic OAuth/SetupToken only)
@@ -1989,6 +1884,8 @@ export default {
         todayRequests: '今日请求',
         todayTokens: '今日 Token',
         todayCost: '今日费用',
+        upstreamErrors: '上游错误',
+        totalUpstreamErrors: '30天上游错误',
         usageTrend: '30天费用与请求趋势',
         noData: '该账号暂无使用数据'
       }

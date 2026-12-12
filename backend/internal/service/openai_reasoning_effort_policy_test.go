@@ -313,12 +313,20 @@ func TestOpenAIReasoningEffortPolicyContext(t *testing.T) {
 	require.Equal(t, body, unbound)
 
 	mappings := []ReasoningEffortMapping{{From: "max", To: "xhigh"}}
-	ctx := WithOpenAIReasoningEffortPolicy(context.Background(), "medium", mappings)
+	ctx := WithOpenAIReasoningEffortPolicy(context.Background(), "medium", mappings, "")
 	mappings[0].To = "low"
 	got, changed, err := ApplyOpenAIReasoningEffortPolicyFromContext(ctx, body)
 	require.NoError(t, err)
 	require.True(t, changed)
 	require.Equal(t, "medium", gjson.GetBytes(got, "reasoning.effort").String())
+
+	denyCtx := WithOpenAIReasoningEffortPolicy(context.Background(), "medium", nil, ReasoningEffortOverLimitDeny)
+	_, _, err = ApplyOpenAIReasoningEffortPolicyFromContext(denyCtx, body)
+	require.Error(t, err)
+	var overLimit *ReasoningEffortOverLimitError
+	require.ErrorAs(t, err, &overLimit)
+	require.Equal(t, "max", overLimit.Requested)
+	require.Equal(t, "medium", overLimit.Max)
 }
 
 func TestApplyOpenAIReasoningEffortPolicy(t *testing.T) {

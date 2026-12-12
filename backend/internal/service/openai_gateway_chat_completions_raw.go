@@ -151,8 +151,8 @@ func (s *OpenAIGatewayService) forwardAsRawChatCompletionsWithStartTime(
 		return nil, policyErr
 	}
 	upstreamBody = updatedBody
-	// 计费兜底 tier = 最终出站 body（policy filter/force 后）里的 tier；
-	// 最终值由 resolvedOpenAIUpstreamServiceTier 决定（上游回显优先）。
+	// Keep the final outbound tier separate from the observed response tier so
+	// usage recording can apply the selected credential's response contract.
 	serviceTier := extractOpenAIServiceTierFromBody(upstreamBody)
 	if account.Platform == PlatformGrok {
 		strippedBody, stripErr := stripRedundantGrokChatViewImageTool(upstreamBody)
@@ -209,7 +209,7 @@ func (s *OpenAIGatewayService) forwardAsRawChatCompletionsWithStartTime(
 			return nil, fmt.Errorf("sanitize Grok unsupported fields: %w", err)
 		}
 	}
-	upstreamBody = applyOllamaCloudRawChatCompletionsRequest(account, upstreamBody)
+	upstreamBody = applyRawChatCompletionsReasoningCompatRequest(account, upstreamModel, upstreamBody)
 	upstreamBody = clampOllamaCloudUpstreamMaxTokens(account, upstreamBody)
 
 	logger.L().Debug("openai chat_completions raw: forwarding without protocol conversion",
@@ -354,48 +354,22 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 	}
 	requestID := resp.Header.Get("x-request-id")
 	writeStreamHeaders := s.newStreamHeaderWriter(c, resp.Header)
-	keepaliveStop := func() {}
-	var keepaliveOwner *openAIResponsesSSEKeepaliveOwner
-	var keepaliveInterval time.Duration
-	if s.cfg != nil && s.cfg.Gateway.StreamKeepaliveInterval > 0 {
-		keepaliveInterval = time.Duration(s.cfg.Gateway.StreamKeepaliveInterval) * time.Second
-		if _, alreadyStarted := c.Get(openAIResponsesSSEKeepaliveKey); !alreadyStarted {
-			keepaliveStop = StartOpenAIResponsesSSEKeepalive(c, keepaliveInterval)
-			keepaliveOwner, _, _, _ = takeOverOpenAIResponsesSSEKeepalive(c)
-		}
-	}
-	defer keepaliveStop()
 
 	var usage OpenAIUsage
 	var firstTokenMs *int
 	clientDisconnected := false
 	clientOutputStarted := false
-	sawDone := false
-	var terminal openAIRawStreamTerminalState
 	flushPending := false
-	drainDone := make(chan struct{})
-	flushRequests := make(chan chan struct{})
 	flushToClient := func() {
-		ack := make(chan struct{})
-		select {
-		case flushRequests <- ack:
-		case <-drainDone:
-			return
-		}
-		select {
-		case <-ack:
-		case <-drainDone:
-		}
-	}
-	scanner := s.newUpstreamSSEScanner(&flushBeforeUpstreamRead{r: resp.Body, flush: flushToClient})
-	flushPendingToClient := func() {
 		if flushPending && !clientDisconnected && clientOutputStarted {
 			c.Writer.Flush()
 		}
 		flushPending = false
 	}
+	scanner := s.newUpstreamSSEScanner(&flushBeforeUpstreamRead{r: resp.Body, flush: flushToClient})
 	pendingLines := make([]string, 0, 8)
 	refusalDetector := newOpenAIChatSilentRefusalDetector(requestBodyLen)
+	var terminal openAIRawStreamTerminalState
 
 	writeLine := func(line string) {
 		if clientDisconnected {
@@ -434,9 +408,7 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 		if payload, ok := extractOpenAISSEDataLine(line); ok {
 			trimmedPayload := strings.TrimSpace(payload)
 			terminal.ObserveDataLine(trimmedPayload)
-			if trimmedPayload == "[DONE]" {
-				sawDone = true
-			} else {
+			if trimmedPayload != "[DONE]" {
 				observer.ObserveOpenAI([]byte(payload), strings.TrimSpace(gjson.Get(payload, "type").String()))
 				usageOnlyChunk := isOpenAIChatUsageOnlyStreamChunk(payload)
 				if u := extractCCStreamUsage(payload); u != nil {
@@ -448,7 +420,7 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 				}
 			}
 		}
-		line = applyOllamaCloudRawChatCompletionsSSELine(account, line)
+		line = applyRawChatCompletionsReasoningCompatSSELine(account, upstreamModel, line)
 		line = stripEmptyChatToolCallIdentityFromSSELine(line)
 
 		line = s.replaceModelInSSELine(line, upstreamModel, originalModel)
@@ -456,183 +428,7 @@ func (s *OpenAIGatewayService) streamRawChatCompletions(
 		// 不逐行 flush：scanner 下次向上游读取前统一 flush（见 flushBeforeUpstreamRead）。
 		flushPending = true
 	}
-
-	// Scanner reads block on the upstream body. Always move it to a worker so
-	// stream idle/first-output watchdogs can fire even when the upstream is
-	// silent. Closing resp.Body on return unblocks the worker and prevents a
-	// client disconnect from leaving an orphaned read goroutine.
-	type scanEvent struct {
-		line string
-		err  error
-	}
-	events := make(chan scanEvent)
-	sendEvent := func(event scanEvent) bool {
-		select {
-		case events <- event:
-			return true
-		case <-drainDone:
-			return false
-		}
-	}
-	go func() {
-		defer close(events)
-		for scanner.Scan() {
-			if !sendEvent(scanEvent{line: scanner.Text()}) {
-				return
-			}
-		}
-		if err := scanner.Err(); err != nil {
-			_ = sendEvent(scanEvent{err: err})
-		}
-	}()
-	defer func() {
-		close(drainDone)
-		_ = resp.Body.Close()
-	}()
-
-	streamInterval := time.Duration(0)
-	if s.cfg != nil && s.cfg.Gateway.StreamDataIntervalTimeout > 0 {
-		streamInterval = time.Duration(s.cfg.Gateway.StreamDataIntervalTimeout) * time.Second
-	}
-	var intervalTicker *time.Ticker
-	if streamInterval > 0 {
-		intervalTicker = time.NewTicker(streamInterval)
-		defer intervalTicker.Stop()
-	}
-	var intervalCh <-chan time.Time
-	if intervalTicker != nil {
-		intervalCh = intervalTicker.C
-	}
-
-	firstOutputTimeout := s.rawChatFirstOutputTimeout()
-	var firstOutputTimer *time.Timer
-	if firstOutputTimeout > 0 {
-		remaining := time.Until(startTime.Add(firstOutputTimeout))
-		if remaining <= 0 {
-			remaining = time.Nanosecond
-		}
-		firstOutputTimer = time.NewTimer(remaining)
-		defer firstOutputTimer.Stop()
-	}
-	var firstOutputCh <-chan time.Time
-	if firstOutputTimer != nil {
-		firstOutputCh = firstOutputTimer.C
-	}
-
-	// A canceled client must not cancel the detached upstream request. Mark the
-	// client as disconnected and continue collecting usage, subject to the same
-	// stream idle watchdog used for connected clients.
-	var clientDone <-chan struct{}
-	requestCtx := context.Background()
-	if c != nil && c.Request != nil {
-		requestCtx = c.Request.Context()
-		clientDone = c.Request.Context().Done()
-	}
-	var keepaliveTicker *time.Ticker
-	if keepaliveOwner != nil && keepaliveInterval > 0 {
-		keepaliveTicker = time.NewTicker(keepaliveInterval)
-		defer keepaliveTicker.Stop()
-	}
-	var keepaliveCh <-chan time.Time
-	if keepaliveTicker != nil {
-		keepaliveCh = keepaliveTicker.C
-	}
-
-	lastUpstreamAt := time.Now()
-	var streamErr error
-streamLoop:
-	for {
-		select {
-		case event, ok := <-events:
-			if !ok {
-				streamErr = scanner.Err()
-				break streamLoop
-			}
-			if event.err != nil {
-				streamErr = event.err
-				break streamLoop
-			}
-			lastUpstreamAt = time.Now()
-			processLine(event.line)
-			if firstOutputTimer != nil && firstTokenMs != nil {
-				firstOutputTimer.Stop()
-				firstOutputTimer = nil
-				firstOutputCh = nil
-			}
-			if sawDone {
-				writeLine("")
-				flushPendingToClient()
-				break streamLoop
-			}
-		case flushAck := <-flushRequests:
-			flushPendingToClient()
-			close(flushAck)
-		case <-clientDone:
-			clientDisconnected = true
-			clientDone = nil
-			keepaliveCh = nil
-			logger.L().Debug("openai chat_completions raw: client request canceled, continuing to drain upstream for billing",
-				zap.String("request_id", requestID),
-			)
-		case <-firstOutputCh:
-			if firstTokenMs != nil || sawDone {
-				continue
-			}
-			if clientDisconnected {
-				streamErr = fmt.Errorf("stream usage incomplete after first output timeout")
-				break streamLoop
-			}
-			streamErr = s.newOpenAIFirstOutputTimeoutError(
-				requestCtx, c, account, opsUpstreamProxyID(account), opsUpstreamProxyName(account),
-				startTime, originalModel, "", firstOutputTimeout, "raw_chat_first_output", resp.Header,
-			)
-			break streamLoop
-		case <-intervalCh:
-			if time.Since(lastUpstreamAt) < streamInterval {
-				continue
-			}
-			if clientDisconnected {
-				streamErr = fmt.Errorf("stream usage incomplete after timeout")
-				break streamLoop
-			}
-			if !clientOutputStarted {
-				streamErr = s.newOpenAIFirstOutputTimeoutError(
-					requestCtx, c, account, opsUpstreamProxyID(account), opsUpstreamProxyName(account),
-					startTime, originalModel, "", streamInterval, "raw_chat_stream_interval", resp.Header,
-				)
-				break streamLoop
-			}
-			if s.rateLimitService != nil {
-				s.rateLimitService.HandleStreamTimeout(requestCtx, account, upstreamModel)
-			}
-			logger.L().Warn("openai chat_completions raw: stream data interval timeout",
-				zap.String("request_id", requestID),
-				zap.Duration("interval", streamInterval),
-			)
-			streamErr = fmt.Errorf("stream data interval timeout")
-			break streamLoop
-		case <-keepaliveCh:
-			if clientDisconnected {
-				keepaliveCh = nil
-				continue
-			}
-			if !keepaliveOwner.beat() {
-				clientDisconnected = true
-				keepaliveCh = nil
-				logger.L().Debug("openai chat_completions raw: client disconnected during keepalive, continuing to drain upstream for billing",
-					zap.String("request_id", requestID),
-				)
-			}
-		}
-	}
-	flushPendingToClient()
-
-	if streamErr != nil && !errors.Is(streamErr, context.Canceled) && !errors.Is(streamErr, context.DeadlineExceeded) {
-		logger.L().Warn("openai chat_completions raw: stream read error",
-			zap.Error(streamErr),
-			zap.String("request_id", requestID),
-		)
-	}
+	flushToClient()
 
 	resultWithUsage := func() *OpenAIForwardResult {
 		return &OpenAIForwardResult{
@@ -647,88 +443,53 @@ streamLoop:
 			UpstreamResponseServiceTier:   observedUpstreamResponseServiceTier(c),
 			ReasoningEffort:               reasoningEffort,
 			ServiceTier:                   resolvedOpenAIUpstreamServiceTier(c, serviceTier),
-			RequestedServiceTier:          serviceTier,
-			RequestedServiceTierKnown:     true,
 			Stream:                        true,
 			Duration:                      time.Since(startTime),
 			FirstTokenMs:                  firstTokenMs,
-			ClientDisconnect:              clientDisconnected,
 		}
-	}
-	requestCanceled := c != nil && c.Request != nil && c.Request.Context().Err() != nil
-	var streamFailoverErr *UpstreamFailoverError
-	if streamErr != nil && errors.As(streamErr, &streamFailoverErr) {
-		// A watchdog firing before any client bytes were committed is safe to
-		// retry on another account. Do not manufacture a billable result.
-		if clientDisconnected || requestCanceled {
-			clientDisconnected = true
-			return resultWithUsage(), fmt.Errorf("stream usage incomplete after disconnect: %w", streamErr)
-		}
-		return nil, streamFailoverErr
 	}
 
-	// A client write failure must never be attributed to the selected proxy.
-	// Keep draining the upstream above so usage accounting remains complete.
-	if clientDisconnected || requestCanceled {
-		clientDisconnected = true
-		if terminal.Terminated() {
-			s.clearOpenAIProxyStreamDisconnect(account)
-		}
-		return resultWithUsage(), nil
+	scanErr := scanner.Err()
+	if scanErr != nil && !errors.Is(scanErr, context.Canceled) && !errors.Is(scanErr, context.DeadlineExceeded) {
+		logger.L().Warn("openai chat_completions raw: stream read error",
+			zap.Error(scanErr),
+			zap.String("request_id", requestID),
+		)
 	}
 
-	if streamErr != nil {
-		if errors.Is(streamErr, context.Canceled) || errors.Is(streamErr, context.DeadlineExceeded) {
-			// A live client does not make an upstream-owned cancellation a
-			// successful response, nor does it prove a proxy transport fault.
-			return resultWithUsage(), fmt.Errorf("stream usage incomplete: %w", streamErr)
+	// 客户端取消/断开后上游读失败与上游截断不可区分（取消会连带取消上游请求），
+	// 沿用既有语义：按已收到的用量正常收尾计费，不判为上游故障。
+	clientAborted := clientDisconnected ||
+		errors.Is(scanErr, context.Canceled) ||
+		errors.Is(scanErr, context.DeadlineExceeded)
+
+	// 上游在任何终止信号之前结束：连接被 reset（scanErr != nil）或干净 EOF。
+	// 两者都不能再记成功——此前统一返回 nil error，把上游截断伪装成
+	// `HTTP 200 + usage 0/0`，客户端收到半截回答且 Ops 侧完全无感。
+	if !clientAborted && terminal.IsTruncated(clientOutputStarted) {
+		cause := scanErr
+		if cause == nil {
+			cause = ErrOpenAIUpstreamStreamTruncated
 		}
-		if strings.Contains(streamErr.Error(), "stream data interval timeout") {
-			if clientOutputStarted && !clientDisconnected {
-				writeStreamHeaders()
-				if _, werr := c.Writer.WriteString(buildChatStreamErrorSSE("upstream_stream_timeout", "Upstream stream data interval timeout")); werr == nil {
-					_, _ = c.Writer.WriteString("data: [DONE]\n\n")
-					c.Writer.Flush()
-				}
-			}
-			return resultWithUsage(), streamErr
-		}
+		logger.L().Warn("openai chat_completions raw: upstream stream truncated before terminal chunk",
+			zap.Error(cause),
+			zap.String("request_id", requestID),
+			zap.Int64("account_id", account.ID),
+			zap.String("upstream_model", upstreamModel),
+			zap.Bool("saw_sse_data", terminal.sawDataLine),
+			zap.Bool("client_output_started", clientOutputStarted),
+		)
 		if !clientOutputStarted {
-			s.recordOpenAIProxyStreamDisconnect(account, streamErr, requestID)
-			return nil, s.newOpenAIStreamFailoverError(c, account, false, requestID, nil, "OpenAI stream disconnected before completion", resp.Header)
-		}
-		s.recordOpenAIProxyStreamDisconnect(account, streamErr, requestID)
-		streamReadErr := newOpenAIUpstreamStreamReadError(streamErr)
-		if code, message, ok := OpenAIUpstreamStreamReadErrorDetails(streamReadErr); ok {
-			writeStreamHeaders()
-			if _, werr := c.Writer.WriteString(buildChatStreamErrorSSE(code, message)); werr == nil {
-				_, _ = c.Writer.WriteString("data: [DONE]\n\n")
-				c.Writer.Flush()
-			}
-		}
-		return resultWithUsage(), streamReadErr
-	}
-
-	if terminal.IsTruncated(clientOutputStarted) {
-		cause := ErrOpenAIUpstreamStreamTruncated
-		s.recordOpenAIProxyStreamDisconnect(account, cause, requestID)
-		if !clientOutputStarted {
-			if refusalDetector.IsSilentRefusal() {
-				return nil, newOpenAISilentRefusalFailoverError(c, account, requestID)
-			}
+			// 响应头尚未提交：可以透明换号重试，客户端不会看到半截流。
 			return nil, newOpenAIRawStreamTruncatedFailoverError(c, account, requestID, cause)
 		}
+		// 已写出语义字节：无法再 failover，改为带类型的上游错误。handler 会据此
+		// 补发 SSE error 帧并把本次请求计入 SLA 失败。
 		recordOpenAIRawStreamTruncation(c, account, requestID, cause, "http_error")
-		writeStreamHeaders()
-		if _, werr := c.Writer.WriteString(buildChatStreamErrorSSE(OpenAIUpstreamStreamTruncatedCode, "OpenAI stream ended before a terminal event")); werr == nil {
-			_, _ = c.Writer.WriteString("data: [DONE]\n\n")
-			c.Writer.Flush()
-		}
 		return resultWithUsage(), newOpenAIUpstreamStreamReadError(cause)
 	}
 
-	s.clearOpenAIProxyStreamDisconnect(account)
-	if !clientOutputStarted {
+	if scanErr == nil && !clientDisconnected && !clientOutputStarted {
 		if refusalDetector.IsSilentRefusal() {
 			return nil, newOpenAISilentRefusalFailoverError(c, account, requestID)
 		}
@@ -826,7 +587,7 @@ func (s *OpenAIGatewayService) bufferRawChatCompletions(
 		upstreamRequestID := firstNonEmpty(requestID, resp.Header.Get("xai-request-id"))
 		return nil, newGrokMissingUsageFailoverError(c, account, upstreamRequestID)
 	}
-	respBody = applyOllamaCloudRawChatCompletionsResponse(account, respBody)
+	respBody = applyRawChatCompletionsReasoningCompatResponse(account, upstreamModel, respBody)
 	respBody = s.replaceModelInResponseBody(respBody, upstreamModel, originalModel)
 
 	if s.responseHeaderFilter != nil {
@@ -852,8 +613,6 @@ func (s *OpenAIGatewayService) bufferRawChatCompletions(
 		UpstreamResponseServiceTier:   observedUpstreamResponseServiceTier(c),
 		ReasoningEffort:               reasoningEffort,
 		ServiceTier:                   resolvedOpenAIUpstreamServiceTier(c, serviceTier),
-		RequestedServiceTier:          serviceTier,
-		RequestedServiceTierKnown:     true,
 		Stream:                        false,
 		Duration:                      time.Since(startTime),
 	}, nil

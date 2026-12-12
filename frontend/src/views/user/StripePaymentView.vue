@@ -138,16 +138,20 @@ onMounted(async () => {
   const orderId = Number(route.query.order_id)
   const method = String(route.query.method || '')
   const resumeToken = typeof route.query.resume_token === 'string' ? route.query.resume_token : undefined
+  // client_secret 只从本浏览器下单时写入的恢复快照读取，且快照订单必须与 URL 订单一致：
+  // 不信任 URL 中的 client_secret，避免页面展示的订单与实际收款的 PaymentIntent 被拼接错绑。
+  const restored = typeof window !== 'undefined'
+    ? readPaymentRecoverySnapshot(window.localStorage.getItem(PAYMENT_RECOVERY_STORAGE_KEY), { resumeToken })
+    : null
+  const clientSecret = orderId && restored?.orderId === orderId ? restored.clientSecret : ''
+
+  if (!orderId || !clientSecret) {
+    loading.value = false
+    initError.value = t('payment.stripeMissingParams')
+    return
+  }
+
   try {
-    // Bind the secret to the same browser's order snapshot, never to URL parameters.
-    const restored = typeof window !== 'undefined'
-      ? readStripePaymentRecoverySnapshot(window.localStorage, orderId, { resumeToken })
-      : null
-    const clientSecret = orderId && restored?.orderId === orderId ? restored.clientSecret : ''
-    if (!orderId || !clientSecret) {
-      initError.value = t('payment.stripeMissingParams')
-      return
-    }
     currency.value = normalizePaymentCurrency(restored?.currency)
     const res = await paymentAPI.getOrder(orderId)
     order.value = res.data
@@ -295,7 +299,6 @@ function startPolling() {
 
 function scheduleClose() {
   if (disposed) return
-  clearPaymentRecoverySnapshot(window.localStorage, PAYMENT_RECOVERY_STORAGE_KEY, Number(route.query.order_id))
   if (window.opener) {
     redirectTimer = setTimeout(() => { window.close() }, 2000)
   } else {

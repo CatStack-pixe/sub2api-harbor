@@ -343,6 +343,12 @@ func (s *adminServiceImpl) DuplicateAccount(ctx context.Context, id int64, actor
 	}
 	// A copied credential must be reviewed before it can share live traffic with its source.
 	duplicate.Schedulable = false
+	// B2-③ 保存期无价门禁：复制是创建路径的变体，产物与手工创建同样必须过门禁
+	// （评审收口）——否则不合规的存量账号可以被无限复制放大。用「将要创建的账号」
+	// 校验，credentials/extra 此时已是深拷贝后的最终形态。
+	if err := validateOllamaCloudAccountModelPricingGate(s.billingService, duplicate); err != nil {
+		return nil, err
+	}
 	if s.accountDuplicateRepo == nil {
 		return nil, errors.New("account duplicate repository is not configured")
 	}
@@ -421,38 +427,12 @@ func normalizeOpenAILongContextBillingUpdateExtra(account *Account, input *Updat
 
 // Grok media eligibility helpers live in account_grok_media_eligibility.go.
 
-const anthropicAPIKeyPassthroughExtraKey = "anthropic_passthrough"
-
-// normalizeAnthropicAPIKeyPassthroughExtra enables the native Anthropic
-// Messages forwarding path for newly-created API Key accounts by default.
-// An explicit false remains an opt-out for upstreams that need the legacy
-// compatibility pipeline.
-func normalizeAnthropicAPIKeyPassthroughExtra(platform, accountType string, extra map[string]any) (map[string]any, error) {
-	if platform != PlatformAnthropic || accountType != AccountTypeAPIKey {
-		return extra, nil
-	}
-
-	normalized := maps.Clone(extra)
-	if normalized == nil {
-		normalized = make(map[string]any, 1)
-	}
-	raw, exists := normalized[anthropicAPIKeyPassthroughExtraKey]
-	if !exists {
-		normalized[anthropicAPIKeyPassthroughExtraKey] = true
-		return normalized, nil
-	}
-	if _, ok := raw.(bool); !ok {
-		return nil, infraerrors.BadRequest(
-			"ANTHROPIC_API_KEY_PASSTHROUGH_INVALID",
-			"anthropic_passthrough must be a boolean",
-		)
-	}
-	return normalized, nil
-}
-
 func buildAccountForCreate(input *CreateAccountInput, accountExtra map[string]any) (*Account, error) {
 	if input.Platform == PlatformTypeSafe && input.Type != AccountTypeAPIKey {
 		return nil, errors.New("typesafe accounts only support apikey credentials")
+	}
+	if input.Platform == PlatformOllamaCloud && input.Type != AccountTypeAPIKey {
+		return nil, errors.New("ollama_cloud accounts only support apikey credentials")
 	}
 	// Probe/session state is system-managed. Only explicit account settings can enable it.
 	delete(accountExtra, UpstreamBillingProbeEnabledExtraKey)
@@ -478,40 +458,11 @@ func buildAccountForCreate(input *CreateAccountInput, accountExtra map[string]an
 		Status:      StatusActive,
 		Schedulable: true,
 	}
-	if input.InitialStatus != "" {
-		if input.InitialStatus != StatusActive && input.InitialStatus != StatusDisabled {
-			return nil, fmt.Errorf("invalid initial account status %q", input.InitialStatus)
-		}
-		account.Status = input.InitialStatus
-	}
-	if input.InitialSchedulable != nil {
-		account.Schedulable = *input.InitialSchedulable
-	}
-	probeEnabled := input.ProbeEnabled
-	if probeEnabled == nil && account.IsTokenRhythm() {
-		// TokenRhythm's billing endpoint authenticates with browser cookies.
-		// Keep the probe default for cookie-backed accounts, but leave key-only
-		// imports schedulable because their API key is valid for gateway traffic.
-		_, _, cookieErr := TokenRhythmCookieCredentials(input.Credentials)
-		enabled := cookieErr == nil
-		probeEnabled = &enabled
-	}
-	if probeEnabled == nil && account.IsTierflow() {
-		// A console session enables balance refresh; key-only accounts can still
-		// forward inference without depending on browser session availability.
-		_, _, cookieErr := TierflowCookieCredentials(input.Credentials)
-		enabled := cookieErr == nil
-		probeEnabled = &enabled
-	}
 	groupSync := input.GroupSyncEnabled != nil && *input.GroupSyncEnabled
 	if groupSync && input.ProbeEnabled != nil && !*input.ProbeEnabled {
 		return nil, ErrUpstreamBillingGroupSyncRequiresProbe
 	}
-	if groupSync && (probeEnabled == nil || !*probeEnabled) {
-		enabled := true
-		probeEnabled = &enabled
-	}
-	if groupSync || (probeEnabled != nil && *probeEnabled) {
+	if groupSync || (input.ProbeEnabled != nil && *input.ProbeEnabled) {
 		if !isUpstreamBillingProbeAccount(account) {
 			return nil, ErrUpstreamBillingProbeAccountInvalid
 		}
@@ -570,10 +521,6 @@ func (s *adminServiceImpl) CreateAccount(ctx context.Context, input *CreateAccou
 	if err != nil {
 		return nil, err
 	}
-	accountExtra, err = normalizeAnthropicAPIKeyPassthroughExtra(input.Platform, input.Type, accountExtra)
-	if err != nil {
-		return nil, err
-	}
 	accountExtra, err = normalizeOpenAIAutoResetCreditExtra(input.Platform, input.Type, false, accountExtra)
 	if err != nil {
 		return nil, err
@@ -612,11 +559,6 @@ func (s *adminServiceImpl) CreateAccount(ctx context.Context, input *CreateAccou
 	if err := ValidateHeaderOverrideVariableUsage(input.Type, input.Credentials); err != nil {
 		return nil, err
 	}
-	input.Credentials = sanitizeProviderManagedCredentials(
-		input.Platform,
-		input.Credentials,
-		input.ProviderManagedCredentials,
-	)
 	if err := NormalizeProtocolRulesCredentials(input.Credentials); err != nil {
 		return nil, err
 	}
@@ -625,6 +567,10 @@ func (s *adminServiceImpl) CreateAccount(ctx context.Context, input *CreateAccou
 
 	account, err := buildAccountForCreate(input, accountExtra)
 	if err != nil {
+		return nil, err
+	}
+	// B2-③ 保存期无价门禁：ollama_cloud 账号的可出站模型名必须全部可定价。
+	if err := validateOllamaCloudAccountModelPricingGate(s.billingService, account); err != nil {
 		return nil, err
 	}
 	if err := s.ValidateAccountGroupBindings(ctx, groupIDs); err != nil {
@@ -682,6 +628,13 @@ func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *U
 	if account.Platform == PlatformTypeSafe && input.Type != "" && input.Type != AccountTypeAPIKey {
 		return nil, errors.New("typesafe accounts only support apikey credentials")
 	}
+	if account.Platform == PlatformOllamaCloud && input.Type != "" && input.Type != AccountTypeAPIKey {
+		return nil, errors.New("ollama_cloud accounts only support apikey credentials")
+	}
+	// B2-③ 保存期无价门禁的触发判定快照：必须在应用本次请求的变更之前采集。
+	prevPlatform := account.Platform
+	prevOutboundSet := append([]string(nil), ollamaCloudOutboundModelNames(account)...)
+	prevSchedulable := ollamaCloudSchedulableBySave(account)
 	var normalizedExtra map[string]any
 	if input.Extra != nil {
 		normalizedExtra, err = normalizeOpenAILongContextBillingUpdateExtra(account, input)
@@ -707,11 +660,6 @@ func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *U
 	previousProbeIdentity := upstreamBillingProbeIdentity(account)
 	previousOllamaUsageIdentity := ollamaCloudUsageIdentity(account)
 	previousOpenCodeUsageIdentity := openCodeGoUsageIdentity(account)
-	hadTierflowConsoleCredentials := false
-	if account.IsTierflow() {
-		_, _, cookieErr := TierflowCookieCredentials(account.Credentials)
-		hadTierflowConsoleCredentials = cookieErr == nil
-	}
 	// 安全/身份不变量(影子账号):通用更新路径被 edit/re-auth/refresh/batch 共用,
 	// 必须在此守住,否则仅在创建时的保证可被这些路径绕过。
 	if account.IsCredentialShadow() {
@@ -778,11 +726,6 @@ func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *U
 		}
 		// Strip SSO/password residue that must never sit next to OAuth tokens.
 		account.Credentials = SanitizeStoredCredentials(account.Platform, account.Credentials)
-	}
-	if account.IsTierflow() {
-		if err := validateAccountCredentials(account.Platform, account.Type, account.Credentials); err != nil {
-			return nil, err
-		}
 	}
 	// 放在 credentials 分支之外：只改账号类型（不带 credentials）的更新同样要拦，
 	// 否则 api_key 账号改成 OAuth 后会把带变量的覆写值留在 OAuth 账号上。
@@ -866,16 +809,6 @@ func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *U
 	if input.Extra == nil {
 		account.Extra = prepareCodexFingerprintExtraForUpdate(account, account.Extra)
 	}
-	if account.IsTierflow() && !hadTierflowConsoleCredentials && len(input.Credentials) > 0 && requestedProbeEnabledUpdate == nil {
-		// Match create defaults when a key-only account first gains a console
-		// session, while preserving an explicit administrator opt-out.
-		if _, explicitlyConfigured := account.Extra[UpstreamBillingProbeEnabledExtraKey]; !explicitlyConfigured {
-			if _, _, cookieErr := TierflowCookieCredentials(account.Credentials); cookieErr == nil {
-				enabled := true
-				requestedProbeEnabledUpdate = &enabled
-			}
-		}
-	}
 	if groupSyncUpdate != nil && *groupSyncUpdate {
 		if requestedProbeEnabledUpdate != nil && !*requestedProbeEnabledUpdate {
 			return nil, ErrUpstreamBillingGroupSyncRequiresProbe
@@ -956,6 +889,9 @@ func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *U
 			delete(account.Extra, OpenCodeGoUsageSnapshotExtraKey)
 		}
 	}
+	if account.Extra != nil && !isOpenAIAutoResetCreditAccount(account) {
+		stripOpenAIAutoResetCreditManagedExtra(account.Extra, true)
+	}
 	// 只在指针非 nil 时更新 Concurrency（支持设置为 0）
 	if input.Concurrency != nil {
 		account.Concurrency = normalizeAccountConcurrency(account.Platform, account.Type, *input.Concurrency)
@@ -1006,14 +942,24 @@ func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *U
 		if err := s.validateGroupIDsExist(ctx, *input.GroupIDs); err != nil {
 			return nil, err
 		}
-		if err := validateAccountGroupPlatforms(ctx, s.groupRepo, account.Platform, *input.GroupIDs); err != nil {
-			return nil, err
-		}
 		if err := s.ValidateAccountGroupBindings(ctx, *input.GroupIDs); err != nil {
 			return nil, err
 		}
 
 		// 检查混合渠道风险（除非用户已确认）
+	}
+
+	// B2-③ 保存期无价门禁：ollama_cloud 账号的可出站模型名必须全部可定价。
+	// 放在全部字段/Extra 变更应用完、任何写操作之前，credentials（含
+	// model_mapping）与 extra（含 allowed_models）读到的都是本次请求生效后的状态。
+	// 只在可能改变可出站模型集合（platform / model_mapping / allowed_models）
+	// 或影响调度准入（启用）的更新上重验；name、notes、并发数、状态等维护性
+	// 更新放行，避免锁死缺 mapping/清单的存量账号（全对象 PUT 编辑会原样带回
+	// credentials/extra，集合未变时不重验）。
+	if ollamaCloudPricingGateRevalidationNeeded(prevPlatform, prevOutboundSet, prevSchedulable, account) {
+		if err := validateOllamaCloudAccountModelPricingGate(s.billingService, account); err != nil {
+			return nil, err
+		}
 	}
 
 	billingSettingsAppliedAtomically := false
@@ -1104,6 +1050,22 @@ func (s *adminServiceImpl) UpdateAccountExtra(ctx context.Context, id int64, upd
 			return err
 		}
 	}
+	if _, exists := updates[OllamaCloudAllowedModelsExtraKey]; exists {
+		account, err := s.accountRepo.GetByID(ctx, id)
+		if err != nil {
+			return err
+		}
+		if account != nil && account.IsOllamaCloud() {
+			next := *account
+			next.Extra = mergeMap(nil, account.Extra)
+			for key, value := range updates {
+				next.Extra[key] = value
+			}
+			if err := validateOllamaCloudAccountModelPricingGate(s.billingService, &next); err != nil {
+				return err
+			}
+		}
+	}
 	if len(updates) == 0 {
 		return nil
 	}
@@ -1157,44 +1119,18 @@ func (s *adminServiceImpl) BulkUpdateAccounts(ctx context.Context, input *BulkUp
 		return nil, err
 	}
 
-	// Cross-platform group membership is valid; retain the legacy field for API
-	// compatibility while disabling the old write-time risk gate.
+	needMixedChannelCheck := input.GroupIDs != nil && !input.SkipMixedChannelCheck
 
-	// 预取所有目标账号，供凭据守卫/代理守卫/混合渠道检查共用，避免多次 DB 查询。
+	// 预取所有目标账号，供凭据守卫/代理守卫/混合渠道检查/ollama_cloud 保存期门禁共用，
+	// 避免多次 DB 查询。ollama_cloud 门禁需要读到「变更后状态」（credentials/extra 合并、
+	// status/schedulable 切换），所以携带这些输入时也必须预取。
 	var cachedTargets []*Account
-	if len(input.Credentials) > 0 || input.ProxyID != nil || hasGroupBindingUpdate || openAISettings.any() || input.ProbeEnabled != nil || input.RateMultiplier != nil {
+	if len(input.Credentials) > 0 || input.ProxyID != nil || needMixedChannelCheck || openAISettings.any() || input.ProbeEnabled != nil || input.RateMultiplier != nil || input.Schedulable != nil || input.Status != "" || len(input.Extra) > 0 {
 		loaded, err := s.accountRepo.GetByIDs(ctx, input.AccountIDs)
 		if err != nil {
 			return nil, err
 		}
 		cachedTargets = loaded
-	}
-	if hasGroupBindingUpdate {
-		for _, account := range cachedTargets {
-			if account == nil {
-				continue
-			}
-			if err := validateAccountGroupPlatforms(ctx, s.groupRepo, account.Platform, *input.GroupIDs); err != nil {
-				return nil, err
-			}
-		}
-	}
-	if len(input.Credentials) > 0 {
-		for _, account := range cachedTargets {
-			if account == nil || !account.IsDeepSeek() {
-				continue
-			}
-			mergedCredentials := make(map[string]any, len(account.Credentials)+len(input.Credentials))
-			for key, value := range account.Credentials {
-				mergedCredentials[key] = value
-			}
-			for key, value := range input.Credentials {
-				mergedCredentials[key] = value
-			}
-			if err := validateAccountCredentials(account.Platform, account.Type, mergedCredentials); err != nil {
-				return nil, err
-			}
-		}
 	}
 	targetsByID := make(map[int64]*Account, len(cachedTargets))
 	for _, account := range cachedTargets {
@@ -1286,44 +1222,7 @@ func (s *adminServiceImpl) BulkUpdateAccounts(ctx context.Context, input *BulkUp
 	// Bulk may mix platforms; always drop ephemeral SSO/password keys (cookie
 	// only when platform is known Grok — empty platform still strips password/*).
 	if input.Credentials != nil {
-		bulkCredentialsPlatform := ""
-		_, updatesTierflowCookie := input.Credentials["tierflow_cookie"]
-		_, updatesTierflowUserID := input.Credentials["tierflow_user_id"]
-		if updatesTierflowCookie || updatesTierflowUserID {
-			var session, userID string
-			for _, accountID := range input.AccountIDs {
-				account := targetsByID[accountID]
-				if account == nil {
-					return nil, ErrAccountNotFound
-				}
-				if !account.IsTierflow() || account.Type != AccountTypeAPIKey {
-					return nil, infraerrors.BadRequest("INVALID_TIERFLOW_CREDENTIALS_TARGET", "Tierflow console credentials require Tierflow API key accounts")
-				}
-				mergedCredentials := mergeMap(account.Credentials, input.Credentials)
-				var err error
-				session, userID, err = TierflowCookieCredentials(mergedCredentials)
-				if err != nil {
-					return nil, infraerrors.BadRequest("INVALID_TIERFLOW_CREDENTIALS", err.Error())
-				}
-			}
-			// Only write supplied keys: a Cookie-only rotation must retain each
-			// account's own user ID, and vice versa.
-			if updatesTierflowCookie {
-				input.Credentials["tierflow_cookie"] = session
-			}
-			if updatesTierflowUserID {
-				input.Credentials["tierflow_user_id"] = userID
-			}
-			bulkCredentialsPlatform = PlatformTierflow
-		}
-		input.Credentials = SanitizeStoredCredentials(bulkCredentialsPlatform, input.Credentials)
-		for _, account := range cachedTargets {
-			if account != nil && account.Platform == PlatformGrok {
-				delete(input.Credentials, "subscription_tier")
-				delete(input.Credentials, "entitlement_status")
-				break
-			}
-		}
+		input.Credentials = SanitizeStoredCredentials("", input.Credentials)
 	}
 
 	// Prepare bulk updates for columns and JSONB fields.
@@ -1382,6 +1281,15 @@ func (s *adminServiceImpl) BulkUpdateAccounts(ctx context.Context, input *BulkUp
 		repoUpdates.Schedulable = input.Schedulable
 	}
 
+	// B2-③ 保存期无价门禁：批量路径同样不可绕过（评审收口）。先按仓库的同款合并
+	// 语义（JSONB 顶层 key 合并 + 列覆盖）算出每个受影响 ollama_cloud 账号「本次
+	// 请求生效后的状态」，再复用与单账号 UpdateAccount 相同的门禁与触发收窄判定。
+	// 任何账号不合规即整批拒绝、不落库，错误信息点名账号与未定价模型，便于批量
+	// 操作定位。
+	if err := s.validateOllamaCloudPricingGateForBulkUpdate(input.AccountIDs, targetsByID, repoUpdates); err != nil {
+		return nil, err
+	}
+
 	// Run bulk update for column/jsonb fields first.
 	if _, err := s.accountRepo.BulkUpdate(ctx, input.AccountIDs, repoUpdates); err != nil {
 		return nil, err
@@ -1422,6 +1330,48 @@ func (s *adminServiceImpl) BulkUpdateAccounts(ctx context.Context, input *BulkUp
 	}
 
 	return result, nil
+}
+
+// validateOllamaCloudPricingGateForBulkUpdate 把保存期无价门禁应用到批量更新：
+// 对每个受影响的 ollama_cloud 账号，先把 AccountBulkUpdate 按仓库 BulkUpdate 的
+// 实际生效方式模拟到「变更后的账号」上（credentials/extra 顶层 key 合并，status/
+// schedulable 列覆盖），再复用 ollamaCloudPricingGateRevalidationNeeded + 门禁本体，
+// 与单账号 UpdateAccount 保持同一判定，不另写一份规则。命中不合规时收集全部
+// 违规项，由调用方整批拒绝（不产生任何写入）。
+func (s *adminServiceImpl) validateOllamaCloudPricingGateForBulkUpdate(accountIDs []int64, targetsByID map[int64]*Account, updates AccountBulkUpdate) error {
+	var failures []string
+	for _, id := range accountIDs {
+		current, ok := targetsByID[id]
+		if !ok || !current.IsOllamaCloud() {
+			continue
+		}
+		next := *current
+		next.Credentials = mergeMap(nil, current.Credentials)
+		for key, value := range updates.Credentials {
+			next.Credentials[key] = value
+		}
+		next.Extra = mergeMap(nil, current.Extra)
+		for key, value := range updates.Extra {
+			next.Extra[key] = value
+		}
+		if updates.Status != nil {
+			next.Status = *updates.Status
+		}
+		if updates.Schedulable != nil {
+			next.Schedulable = *updates.Schedulable
+		}
+		if !ollamaCloudPricingGateRevalidationNeeded(current.Platform, ollamaCloudOutboundModelNames(current), ollamaCloudSchedulableBySave(current), &next) {
+			continue
+		}
+		if err := validateOllamaCloudAccountModelPricingGate(s.billingService, &next); err != nil {
+			failures = append(failures, fmt.Sprintf("#%d(%s): %s", id, current.Name, infraerrors.Message(err)))
+		}
+	}
+	if len(failures) == 0 {
+		return nil
+	}
+	return infraerrors.BadRequest("MODEL_PRICING_MISSING",
+		fmt.Sprintf("批量更新被 ollama_cloud 保存期门禁拒绝，整批未写入（不合规账号: %s）", strings.Join(failures, "; ")))
 }
 
 func updatesUpstreamBillingProbeIdentity(credentials map[string]any) bool {
@@ -1525,6 +1475,15 @@ func (s *adminServiceImpl) RefreshAccountCredentials(ctx context.Context, id int
 }
 
 func (s *adminServiceImpl) ClearAccountError(ctx context.Context, id int64) (*Account, error) {
+	current, err := s.accountRepo.GetByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if current != nil && current.IsOllamaCloud() && current.Schedulable && !ollamaCloudSchedulableBySave(current) {
+		if err := validateOllamaCloudAccountModelPricingGate(s.billingService, current); err != nil {
+			return nil, err
+		}
+	}
 	if err := s.accountRepo.ClearError(ctx, id); err != nil {
 		return nil, err
 	}
@@ -1557,6 +1516,21 @@ func (s *adminServiceImpl) SetAccountError(ctx context.Context, id int64, errorM
 }
 
 func (s *adminServiceImpl) SetAccountSchedulable(ctx context.Context, id int64, schedulable bool) (*Account, error) {
+	// B2-③ 保存期无价门禁：手动启用调度（false→true）与保存路径的「启用」是同一
+	// 调度准入开关，ollama_cloud 账号必须先过门禁，否则存量不合规账号可被一键放量
+	// （评审收口）。判定复用 ollamaCloudSchedulableBySave（active + Schedulable），
+	// 与单账号 Update 的启用语义一致；停用（true→false）属维护性操作，放行不校验。
+	if schedulable {
+		account, err := s.accountRepo.GetByID(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		if account.IsOllamaCloud() && !ollamaCloudSchedulableBySave(account) {
+			if err := validateOllamaCloudAccountModelPricingGate(s.billingService, account); err != nil {
+				return nil, err
+			}
+		}
+	}
 	if err := s.accountRepo.SetSchedulable(ctx, id, schedulable); err != nil {
 		return nil, err
 	}

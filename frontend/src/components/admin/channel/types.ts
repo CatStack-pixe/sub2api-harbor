@@ -1,4 +1,4 @@
-import type { BillingMode, ChannelTimePricing, PricingInterval, PricingTimeWindow } from '@/api/admin/channels'
+import type { BillingMode, ChannelTimePricing, PricingInterval } from '@/api/admin/channels'
 import { REASONING_EFFORT_LEVELS } from '@/constants/channel'
 
 type TranslateFn = (key: string, params?: Record<string, unknown>) => string
@@ -38,18 +38,7 @@ export interface PricingFormEntry {
   image_output_price: number | string | null
   per_request_price: number | string | null
   intervals: IntervalFormEntry[]
-  time_windows: TimeWindowFormEntry[]
   time_pricing: TimePricingFormEntry
-}
-
-export interface TimeWindowFormEntry {
-  start_time: string
-  end_time: string
-  input_price: number | string | null
-  output_price: number | string | null
-  cache_write_price: number | string | null
-  cache_read_price: number | string | null
-  sort_order: number
 }
 
 export interface TimePricingPeriodFormEntry {
@@ -479,8 +468,7 @@ export function getPlatformTagClass(platform: string): string {
     case 'grok': return 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
     case 'kimi': return 'bg-pink-100 text-pink-700 dark:bg-pink-900/30 dark:text-pink-400'
     case 'zhipu': return 'bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-400'
-    case 'deepseek': return 'bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-400'
-    case 'nvidia': return 'bg-lime-100 text-lime-700 dark:bg-lime-900/30 dark:text-lime-400'
+    case 'deepseek': return 'bg-teal-100 text-teal-700 dark:bg-teal-900/30 dark:text-teal-400'
     default: return 'bg-gray-100 text-gray-700 dark:bg-gray-900/30 dark:text-gray-400'
   }
 }
@@ -495,8 +483,7 @@ export function getPlatformTextClass(platform: string): string {
     case 'grok': return 'text-slate-700 dark:text-slate-300'
     case 'kimi': return 'text-pink-700 dark:text-pink-400'
     case 'zhipu': return 'text-indigo-700 dark:text-indigo-400'
-    case 'deepseek': return 'text-indigo-700 dark:text-indigo-400'
-    case 'nvidia': return 'text-lime-700 dark:text-lime-400'
+    case 'deepseek': return 'text-teal-700 dark:text-teal-400'
     default: return ''
   }
 }

@@ -47,7 +47,7 @@ func TestChatCompletionsBufferedResponsesReadErrorReturnsFailover(t *testing.T) 
 			account := &Account{ID: 40, Name: "openai-oauth", Platform: PlatformOpenAI}
 
 			result, err := (&OpenAIGatewayService{}).handleChatBufferedStreamingResponse(
-				resp, c, account, "gpt-5.6-sol", "gpt-5.6-sol", "gpt-5.6-sol", time.Now(), nil,
+				resp, c, account, "gpt-5.6-sol", "gpt-5.6-sol", "gpt-5.6-sol", time.Now(),
 			)
 
 			require.Error(t, err)
@@ -85,7 +85,6 @@ func TestChatCompletionsBufferedResponsesReadErrorDoesNotFailoverAfterClientCanc
 		"gpt-5.6-sol",
 		"gpt-5.6-sol",
 		time.Now(),
-		nil,
 	)
 
 	require.Error(t, err)
@@ -115,7 +114,6 @@ func TestChatCompletionsBufferedResponsesOversizedLineDoesNotFailover(t *testing
 		"gpt-5.6-sol",
 		"gpt-5.6-sol",
 		time.Now(),
-		nil,
 	)
 
 	require.ErrorIs(t, err, bufio.ErrTooLong)
@@ -144,7 +142,6 @@ func TestAnthropicBufferedResponsesReadErrorKeepsExistingBehavior(t *testing.T) 
 		"gpt-5.6-sol",
 		"gpt-5.6-sol",
 		time.Now(),
-		nil,
 	)
 
 	require.ErrorIs(t, err, io.ErrUnexpectedEOF)

@@ -152,11 +152,6 @@ func (s *CNProviderQuotaService) queryUsageForAccount(ctx context.Context, accou
 	}
 
 	baseURL := account.GetOpenAIBaseURL()
-	if provider == PlatformKimi {
-		if configured := strings.TrimRight(strings.TrimSpace(account.GetCredential("base_url")), "/"); configured != "" {
-			baseURL = configured
-		}
-	}
 	var (
 		targetURL  string
 		authHeader string
@@ -204,11 +199,11 @@ func (s *CNProviderQuotaService) queryUsageForAccount(ctx context.Context, accou
 	if provider == PlatformZhipu || provider == PlatformMiniMax {
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Accept-Language", "en-US,en")
-	}
-	if zhipuOrg != "" {
-		req.Header.Set("bigmodel-organization", zhipuOrg)
-		if project := strings.TrimSpace(account.GetCredential("zhipu_project")); project != "" {
-			req.Header.Set("bigmodel-project", project)
+		if zhipuOrg != "" {
+			req.Header.Set("bigmodel-organization", zhipuOrg)
+			if project := strings.TrimSpace(account.GetCredential("zhipu_project")); project != "" {
+				req.Header.Set("bigmodel-project", project)
+			}
 		}
 	}
 	// 探测与真实转发保持同一套账号级请求头覆写，避免探测通过但转发失败。
@@ -319,12 +314,6 @@ func (s *CNProviderQuotaService) loadCodingPlanAccount(ctx context.Context, acco
 func validateCodingPlanAccount(account *Account) error {
 	if account == nil {
 		return infraerrors.New(http.StatusNotFound, "CN_QUOTA_ACCOUNT_NOT_FOUND", "account not found")
-	}
-	if account.IsCline() {
-		if !account.clineAccountAPISupported() {
-			return infraerrors.New(http.StatusBadRequest, "CN_QUOTA_NOT_CODING_PLAN", "cline usage is only available for api key accounts on the official host")
-		}
-		return nil
 	}
 	if account.IsOpenCodeGoPlan() {
 		return nil

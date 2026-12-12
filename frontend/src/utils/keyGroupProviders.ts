@@ -12,17 +12,6 @@ const PROVIDER_BY_PLATFORM: Record<GroupPlatform, KeyGroupProvider> = {
   zhipu: 'domestic',
   deepseek: 'domestic',
   minimax: 'domestic',
-  glm: 'domestic',
-  modelscope: 'domestic',
-  dashscope: 'domestic',
-  volcengine: 'domestic',
-  sensenova: 'domestic',
-  agnes: 'other',
-  nvidia: 'other',
-  tokenrhythm: 'other',
-  tierflow: 'other',
-  senseaudio: 'other',
-  chatanywhere: 'other',
   gemini: 'other',
   grok: 'other',
   antigravity: 'other',
@@ -30,7 +19,8 @@ const PROVIDER_BY_PLATFORM: Record<GroupPlatform, KeyGroupProvider> = {
   opencode_go: 'other',
   typesafe: 'other',
   command_code: 'other',
-  cline: 'other'
+  cline: 'other',
+  ollama_cloud: 'other'
 }
 
 export function getKeyGroupProvider(platform: GroupPlatform): KeyGroupProvider {

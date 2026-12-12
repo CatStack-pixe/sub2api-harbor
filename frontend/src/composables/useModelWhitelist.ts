@@ -283,30 +283,11 @@ const yiModels = [
 
 // Moonshot/Kimi
 const moonshotModels = [
-  'kimi-k3', 'kimi-k2.6', 'kimi-k2.5', 'kimi-k2-thinking',
+  'k3.1-pro', 'k3.1-pro-highspeed',
   'moonshot-v1-8k', 'moonshot-v1-32k', 'moonshot-v1-128k',
   'kimi-latest',
   'kimi-for-coding',
   'kimi-k2'
-]
-
-// TokenRhythm's known channel models are DeepSeek V4. Keep them available
-// when the provider model-list endpoint is unavailable.
-const tokenRhythmModels = [
-  'deepseek-v4-pro', 'deepseek-v4-flash'
-]
-
-// ChatAnywhere exposes a mixed OpenAI/Anthropic catalog; these IDs provide a
-// useful initial whitelist while account model sync can add newer IDs.
-const chatAnywhereModels = [
-  'gpt-5.5', 'gpt-5.1', 'gpt-4.1', 'claude-sonnet-4-5', 'deepseek-v3-2'
-]
-
-// GLM official Z.AI models. Account sync can extend this list from /models.
-const glmModels = [
-  'glm-5.2', 'glm-5.1', 'glm-5', 'glm-5-turbo',
-  'glm-4.7', 'glm-4.7-flash', 'glm-4.6', 'glm-4.5', 'glm-4.5-air',
-  'glm-4.5-flash', 'glm-4.1v-thinking-flashx', 'glm-4.1v-thinking-flash'
 ]
 
 // 字节跳动 豆包
@@ -333,9 +314,14 @@ const volcengineModels = [
 
 // MiniMax
 const minimaxModels = [
-  'MiniMax-M2', 'MiniMax-M2.1', 'MiniMax-M2.1-highspeed',
-  'MiniMax-M2.5', 'MiniMax-M2.5-highspeed', 'MiniMax-M2.7',
-  'MiniMax-M2.7-highspeed', 'MiniMax-M3',
+  'MiniMax-M3',
+  'MiniMax-M2.7',
+  'MiniMax-M2.7-highspeed',
+  'MiniMax-M2.5',
+  'MiniMax-M2.5-highspeed',
+  'MiniMax-M2.1',
+  'MiniMax-M2.1-highspeed',
+  'MiniMax-M2',
   'abab6.5-chat', 'abab6.5s-chat', 'abab6.5s-chat-pro',
   'abab6-chat',
   'abab5.5-chat', 'abab5.5s-chat'
@@ -640,6 +626,31 @@ export function getModelsByPlatform(platform: string): string[] {
       'hy4-preview', 'hy3', 'omen-alpha'
     ]
     case 'typesafe': return ['jev-latest']
+    // 与后端同源静态表：backend/internal/service/ollama_cloud_models.go 的
+    // DefaultOllamaCloudModelIDs()（/v1/models 实测目录）——两侧集合必须一致，
+    // 各有测试钉住（对侧：ollama_cloud_models_test.go），改任一侧须同步另一侧。
+    case 'ollama_cloud': return [
+      'nemotron-3-super',
+      'glm-5.3',
+      'gpt-oss:120b',
+      'glm-5.3-flash',
+      'kimi-k2.6',
+      'kimi-k3',
+      'deepseek-v4.1-flash',
+      'minimax-m2.7',
+      'mistral-large-3:675b',
+      'glm-5.1',
+      'glm-5.2',
+      'gpt-oss:20b',
+      'qwen3.5:397b',
+      'kimi-k2.7-code',
+      'nemotron-3-nano:30b',
+      'minimax-m3',
+      'gemma4:31b',
+      'nemotron-3-ultra',
+      'deepseek-v4-flash:0731',
+      'deepseek-v4-pro:0813'
+    ]
     case 'doubao': return doubaoModels
     case 'volcengine': return volcengineModels
     case 'minimax': return minimaxModels
