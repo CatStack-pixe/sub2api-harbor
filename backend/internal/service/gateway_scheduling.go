@@ -1211,7 +1211,8 @@ func (s *GatewayService) listSchedulableAccountsSinglePlatform(ctx context.Conte
 		accounts, err = s.accountRepo.ListSchedulableByPlatform(ctx, platform)
 	} else if groupID != nil {
 		platforms := accountPlatformsForGroupPlatform(platform)
-		if !hasForcePlatform && len(platforms) > 1 {
+		_, pinned := ResolvedTargetPlatformFromContext(ctx)
+		if !hasForcePlatform && !pinned && len(platforms) > 1 {
 			accounts, err = s.accountRepo.ListSchedulableByGroupIDAndPlatforms(ctx, *groupID, platforms)
 		} else {
 			accounts, err = s.accountRepo.ListSchedulableByGroupIDAndPlatform(ctx, *groupID, platform)

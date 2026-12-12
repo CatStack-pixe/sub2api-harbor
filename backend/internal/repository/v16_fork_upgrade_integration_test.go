@@ -191,6 +191,7 @@ VALUES ($1, $2, $3, $4, 'v16-harbor-trace', 'v16-client-trace',
 	}
 	require.Equal(t, []string{
 		"242_group_i18n.sql", "243_gemini_cached_contents.sql",
+		"243_ollama_cloud_channel_monitor_provider.sql",
 		"244_gemini_cached_contents_channel_usage.sql", "245_gemini_cached_contents_mutation_lease.sql",
 	}, applied)
 	for _, table := range tables {

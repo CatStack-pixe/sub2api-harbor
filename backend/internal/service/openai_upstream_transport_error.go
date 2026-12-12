@@ -137,7 +137,7 @@ func (s *OpenAIGatewayService) handleOpenAIUpstreamTransportError(ctx context.Co
 		return err
 	}
 
-	switch classifyUpstreamTransportError(err) {
+	switch classifyOpenAITransportError(err) {
 	case upstreamTransportReachability:
 		// A pool-mode upstream (e.g. a self-hosted cluster restarting) is expected
 		// to come back on its own, so reachability failures only fail the attempt
