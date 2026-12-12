@@ -239,13 +239,9 @@ func (c *openAIProxyStreamCircuit) ensureCapacityLocked(now time.Time) {
 	}
 }
 
-// openAIProxyStreamCircuitKeyForAccount derives the circuit key from the
-// account that owned the failed stream. Accounts without a static proxy keep
-// bypassing the circuit, matching the previous proxy-only behaviour.
-func openAIProxyStreamCircuitKeyForAccount(account *Account) (openAIProxyStreamCircuitKey, bool) {
-	if account == nil || account.Platform != PlatformOpenAI || account.ID <= 0 ||
-		account.ProxyID == nil || *account.ProxyID <= 0 {
-		return openAIProxyStreamCircuitKey{}, false
+func openAIProxyStreamCircuitProxyID(account *Account) (int64, bool) {
+	if account == nil || !account.IsOpenAICompatible() || account.ProxyID == nil || *account.ProxyID <= 0 {
+		return 0, false
 	}
 	return openAIProxyStreamCircuitKey{accountID: account.ID, proxyID: *account.ProxyID}, true
 }
@@ -308,22 +304,6 @@ func (s *OpenAIGatewayService) isOpenAIProxyStreamQuarantined(ctx context.Contex
 	}
 	circuit := s.getOpenAIProxyStreamCircuit()
 	return circuit != nil && circuit.isBlocked(key, time.Now())
-}
-
-// logOpenAIProxyStreamQuarantineFailOpen emits a rate-limited warning when a
-// selection pass had to re-admit quarantined proxies to serve at all.
-func (s *OpenAIGatewayService) logOpenAIProxyStreamQuarantineFailOpen(requestedModel string, blockedProxies int) {
-	now := time.Now().UnixNano()
-	last := s.openaiProxyStreamFailOpenLogAt.Load()
-	if now-last < int64(openAIProxyStreamFailOpenLogInterval) ||
-		!s.openaiProxyStreamFailOpenLogAt.CompareAndSwap(last, now) {
-		return
-	}
-	logger.L().With(zap.String("component", "service.openai_gateway")).Warn(
-		"openai.proxy_stream_quarantine_fail_open",
-		zap.Int("blocked_proxies", blockedProxies),
-		zap.String("model", requestedModel),
-	)
 }
 
 // logOpenAIProxyStreamQuarantineFailOpen emits a rate-limited warning when a

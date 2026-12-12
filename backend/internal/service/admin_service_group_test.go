@@ -213,11 +213,12 @@ func TestAdminServiceSimpleModeRejectsCompositeCreateAndConversionDirectly(t *te
 
 func TestAdminServiceSimpleModeNormalizesAllUnsupportedCreateFieldsDirectly(t *testing.T) {
 	one := 1.0
+	truth := true
 	fallbackID := int64(44)
 	input := &CreateGroupInput{
 		Name: "simple", Description: "allowed", Platform: PlatformAnthropic,
 		RateMultiplier: 9, IsExclusive: true, SubscriptionType: SubscriptionTypeSubscription,
-		DailyLimitUSD: &one, LongContextPricingEnabled: true,
+		DailyLimitUSD: &one, LongContextPricingEnabled: &truth,
 		ModelPricing:    []ChannelModelPricing{{Models: []string{"claude"}}},
 		PeakRateEnabled: true, PeakStart: "00:00", PeakEnd: "01:00", PeakRateMultiplier: &one,
 		ImageRateIndependent: true, ImageRateMultiplier: &one, VideoRateIndependent: true, VideoRateMultiplier: &one,
@@ -241,6 +242,7 @@ func TestAdminServiceSimpleModeNormalizesAllUnsupportedCreateFieldsDirectly(t *t
 	require.Equal(t, 1.0, created.RateMultiplier)
 	require.Equal(t, SubscriptionTypeStandard, created.SubscriptionType)
 	require.False(t, created.IsExclusive)
+	require.False(t, created.LongContextPricingEnabled)
 	require.Nil(t, created.FallbackGroupID)
 	require.Empty(t, created.ModelPricing)
 	require.Zero(t, created.RPMLimit)
@@ -591,6 +593,42 @@ func TestAdminService_CreateGroup_DefaultsGrokMediaGenerationEnabled(t *testing.
 	require.NotNil(t, repo.created)
 	require.True(t, repo.created.AllowImageGeneration)
 	require.True(t, group.AllowImageGeneration)
+}
+
+func TestAdminService_CreateGroup_LongContextPricingHonorsRunModeAndExplicitValue(t *testing.T) {
+	disabled := false
+	enabled := true
+	tests := []struct {
+		name  string
+		cfg   *config.Config
+		value *bool
+		want  bool
+	}{
+		{name: "omitted defaults enabled", want: true},
+		{name: "explicit false remains disabled", value: &disabled, want: false},
+		{name: "explicit true remains enabled", value: &enabled, want: true},
+		{name: "simple omitted defaults disabled", cfg: &config.Config{RunMode: config.RunModeSimple}, want: false},
+		{name: "simple ignores explicit true", cfg: &config.Config{RunMode: config.RunModeSimple}, value: &enabled, want: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := &groupRepoStubForAdmin{}
+			svc := &adminServiceImpl{cfg: tt.cfg, groupRepo: repo}
+
+			group, err := svc.CreateGroup(context.Background(), &CreateGroupInput{
+				Name:                      "long-context",
+				Platform:                  PlatformOpenAI,
+				RateMultiplier:            1,
+				LongContextPricingEnabled: tt.value,
+			})
+
+			require.NoError(t, err)
+			require.NotNil(t, group)
+			require.Equal(t, tt.want, group.LongContextPricingEnabled)
+			require.Equal(t, tt.want, repo.created.LongContextPricingEnabled)
+		})
+	}
 }
 
 func TestAdminService_CreateGroup_DefaultsGeminiFamilyImageGenerationEnabled(t *testing.T) {
@@ -1373,70 +1411,6 @@ func TestAdminService_CreateCompositeGroupPreservesLive(t *testing.T) {
 	require.NotNil(t, group)
 	require.NotNil(t, repo.created)
 	require.True(t, repo.created.AllowLive)
-}
-
-func TestAdminService_CreateGroup_NormalizesForceOpenAIFastByPlatform(t *testing.T) {
-	for _, tt := range []struct {
-		name     string
-		platform string
-		want     bool
-	}{
-		{name: "openai", platform: PlatformOpenAI, want: true},
-		{name: "composite", platform: PlatformComposite, want: true},
-		{name: "anthropic", platform: PlatformAnthropic, want: false},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			repo := &groupRepoStubForAdmin{}
-			svc := &adminServiceImpl{groupRepo: repo}
-
-			group, err := svc.CreateGroup(context.Background(), &CreateGroupInput{
-				Name: "fast-" + tt.name, Platform: tt.platform, RateMultiplier: 1, ForceOpenAIFast: true, FreeOpenAIFast: true,
-			})
-
-			require.NoError(t, err)
-			require.NotNil(t, group)
-			require.Equal(t, tt.want, repo.created.ForceOpenAIFast)
-			require.Equal(t, tt.want, repo.created.FreeOpenAIFast)
-		})
-	}
-}
-
-func TestAdminService_UpdateGroup_ClearsForceOpenAIFastWhenPlatformChanges(t *testing.T) {
-	existingGroup := &Group{
-		ID: 1, Name: "existing-fast", Platform: PlatformOpenAI, Status: StatusActive, ForceOpenAIFast: true, FreeOpenAIFast: true,
-	}
-	repo := &groupRepoStubForAdmin{getByID: existingGroup}
-	svc := &adminServiceImpl{groupRepo: repo}
-
-	group, err := svc.UpdateGroup(context.Background(), existingGroup.ID, &UpdateGroupInput{
-		Platform: PlatformAnthropic,
-	})
-
-	require.NoError(t, err)
-	require.NotNil(t, group)
-	require.False(t, repo.updated.ForceOpenAIFast)
-	require.False(t, repo.updated.FreeOpenAIFast)
-}
-
-func TestAdminService_UpdateGroup_ForceOpenAIFastInvalidatesAuthCache(t *testing.T) {
-	existingGroup := &Group{
-		ID: 1, Name: "existing-fast", Platform: PlatformOpenAI, Status: StatusActive,
-	}
-	repo := &groupRepoStubForAdmin{getByID: existingGroup}
-	invalidator := &authCacheInvalidatorStub{}
-	svc := &adminServiceImpl{groupRepo: repo, authCacheInvalidator: invalidator}
-	enabled := true
-
-	group, err := svc.UpdateGroup(context.Background(), existingGroup.ID, &UpdateGroupInput{
-		ForceOpenAIFast: &enabled,
-		FreeOpenAIFast:  &enabled,
-	})
-
-	require.NoError(t, err)
-	require.NotNil(t, group)
-	require.True(t, repo.updated.ForceOpenAIFast)
-	require.True(t, repo.updated.FreeOpenAIFast)
-	require.Equal(t, []int64{existingGroup.ID}, invalidator.groupIDs)
 }
 
 func TestAdminService_UpdateCompositeGroupPreservesLive(t *testing.T) {

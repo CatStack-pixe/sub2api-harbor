@@ -308,83 +308,8 @@ func NormalizeOpenAICompatiblePlatform(platform string) string {
 	return PlatformOpenAI
 }
 
-// ---- composite account_pool 契约接入点（增量2A） ----
-//
-// 池上下文与模型能力谓词的所有权在增量1（composite_platform.go /
-// composite_account_claims.go）：WithCompositeCandidatePlatforms /
-// CompositeCandidatePlatformsFromContext 携带 immutable 候选池，
-// CompositeAccountClaimsModel 是构池与选号共用的能力谓词。以下辅助函数直接调用
-// 契约函数：池请求（ctx 携带候选池）在 OpenAI 兼容族内做跨平台调度，无池请求
-// 行为与增量2A 之前一致。
-
-// openAICompositePoolActive 报告当前请求是否按「composite account_pool」调度。
-// 显式 force/单 target 路由（ctx 已带 ResolvedTargetPlatform，含 Gemini pin 语义）
-// 优先于池：resolved 平台不允许被池成员资格绕过；此时即使 ctx 残留候选池也按
-// 单平台旧行为调度，选号/重试不得写 resolved 把池缩小（池 immutable）。
-func openAICompositePoolActive(ctx context.Context) bool {
-	if _, resolved := ResolvedTargetPlatformFromContext(ctx); resolved {
-		return false
-	}
-	return len(CompositeCandidatePlatformsFromContext(ctx)) > 0
-}
-
-// openAICompositePoolAllowsAccount 判定账号是否属于本次请求的候选池。
-// 无池时恒为 false，调用方据此保持原平台相等门行为。
-func openAICompositePoolAllowsAccount(ctx context.Context, account *Account) bool {
-	if account == nil || !account.IsOpenAICompatible() {
-		return false
-	}
-	if compositePoolPlatformDenied(ctx, account.Platform) {
-		return false
-	}
-	for _, platform := range CompositeCandidatePlatformsFromContext(ctx) {
-		if platform == account.Platform {
-			return true
-		}
-	}
-	return false
-}
-
-// openAISchedulingPlatformMatchesAccount 是调度选号/sticky 的账号平台门：
-// 单平台请求保持原 NormalizeOpenAICompatiblePlatform 相等语义；
-// 池请求改为候选池成员校验（池 immutable，选号/重试不塌缩）。
-func openAISchedulingPlatformMatchesAccount(ctx context.Context, account *Account, platform string) bool {
-	if openAICompositePoolActive(ctx) {
-		return openAICompositePoolAllowsAccount(ctx, account)
-	}
-	return account != nil && account.Platform == NormalizeOpenAICompatiblePlatform(platform)
-}
-
-// openAISchedulingModelSupported 是选号/sticky 的模型能力门：
-// 池请求使用契约共享谓词（非空 mapping 精确/通配命中，空 mapping 仅 native
-// 平台命中），单平台请求保持 IsModelSupported 原语义。
-//
-// 选号期 passthrough 例外：passthrough 账号只替换认证、模型语义交由上游决定，
-// credentials 残留旧的非空 mapping 未命中时不得误踢出候选（#4936 语义在池路径
-// 的等价保留）。该例外仅在池成员资格已另行验证的「选号期」生效；构池/ownership
-// 谓词 CompositeAccountClaimsModel 保持严格——passthrough 不得据此在构建候选池
-// 时 claim 所有模型。
-//
-// requireCompact 透传给上游 supportsOpenAIRequestModel：GPT-5.5 退役判定按
-// compact 语义解析公开别名投影后的上游模型名。
-func openAISchedulingModelSupported(ctx context.Context, account *Account, requestedModel string, requireCompact bool) bool {
-	if account == nil || requestedModel == "" {
-		return true
-	}
-	claimModel := requestedModel
-	if openAICompositePoolActive(ctx) {
-		if publicModel, ok := RequestedPublicModelFromContext(ctx); ok && publicModel != "" {
-			claimModel = publicModel
-		}
-		passthroughUnfiltered := account.IsOpenAIPassthroughEnabled() && !account.IsOpenAIPassthroughModelFilterEnabled() && !account.IsOpenAIOAuthLike()
-		if !CompositeAccountMeetsClaimTier(ctx, account, claimModel) && !passthroughUnfiltered {
-			return false
-		}
-	}
-	if claimModel != requestedModel && supportsOpenAIRequestModel(account, claimModel, requireCompact) {
-		return true
-	}
-	return supportsOpenAIRequestModel(account, requestedModel, requireCompact)
+func normalizeOpenAICompatiblePlatform(platform string) string {
+	return NormalizeOpenAICompatiblePlatform(platform)
 }
 
 // noAvailableOpenAISelectionError builds the standard "no account available" error
@@ -485,7 +410,7 @@ func openAICompatibleAccountEligibilityFailureReasonBeforeProfit(ctx context.Con
 			return "account_model_not_owned"
 		}
 	}
-	if !account.IsOpenAICompatible() || !openAISchedulingPlatformMatchesAccount(ctx, account, platform) {
+	if !accountPlatformMatchesGroup(platform, account.Platform) || !account.IsOpenAICompatible() {
 		return "platform_mismatch"
 	}
 	if !account.IsSchedulableForModelWithContext(ctx, requestedModel) {

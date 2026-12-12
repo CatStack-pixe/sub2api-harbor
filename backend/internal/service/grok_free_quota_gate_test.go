@@ -115,7 +115,11 @@ func TestFilterGrokFreeQuotaAccountsOnlyBlocksExplicitFreeOAuth(t *testing.T) {
 	filtered := scheduler.filterGrokFreeQuotaAccounts(context.Background(), accounts)
 	require.Equal(t, []int64{1, 2, 3, 4}, accountIDs(filtered), "miss fails open on hot path")
 
-	waitGrokFreeQuotaRefresh(t, &scheduler.grokFreeQuotaGateCache)
+	require.Eventually(t, func() bool {
+		cached, ok := scheduler.grokFreeQuotaGateCache.Load(int64(1))
+		entry, valid := cached.(grokFreeQuotaGateCacheEntry)
+		return ok && valid && entry.known && entry.tokens == 475_000
+	}, 2*time.Second, 10*time.Millisecond)
 
 	// Second pass: uses refreshed cache and blocks over-gate free OAuth.
 	filtered = scheduler.filterGrokFreeQuotaAccounts(context.Background(), accounts)

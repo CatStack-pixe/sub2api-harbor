@@ -38,26 +38,53 @@ const (
 
 // Platform constants
 const (
-	PlatformAnthropic   = domain.PlatformAnthropic
-	PlatformOpenAI      = domain.PlatformOpenAI
-	PlatformGemini      = domain.PlatformGemini
-	PlatformAntigravity = domain.PlatformAntigravity
-	PlatformGrok        = domain.PlatformGrok
-	// 国产 OpenAI 兼容供应商（与 grok 一样经 OpenAI 网关转发）。
-	PlatformKimi        = domain.PlatformKimi
-	PlatformZhipu       = domain.PlatformZhipu
-	PlatformDeepseek    = domain.PlatformDeepseek
-	PlatformMiniMax     = domain.PlatformMiniMax
-	PlatformOpenCodeGo  = domain.PlatformOpenCodeGo
-	PlatformTypeSafe    = domain.PlatformTypeSafe
-	PlatformCommandCode = domain.PlatformCommandCode
-	PlatformCline       = domain.PlatformCline
-	// PlatformOllamaCloud 是 Ollama Cloud 订阅制聚合上游。
-	PlatformOllamaCloud = domain.PlatformOllamaCloud
-	PlatformComposite   = domain.PlatformComposite
-	// PlatformKiro is retained for unsupported-platform threshold tests and legacy
-	// account rows. Scheduling-threshold evaluation never pauses kiro accounts.
-	PlatformKiro = "kiro"
+	PlatformAnthropic         = domain.PlatformAnthropic
+	PlatformOpenAI            = domain.PlatformOpenAI
+	PlatformGemini            = domain.PlatformGemini
+	PlatformAntigravity       = domain.PlatformAntigravity
+	PlatformGrok              = domain.PlatformGrok
+	PlatformAgnes             = domain.PlatformAgnes
+	PlatformDeepSeek          = domain.PlatformDeepSeek
+	PlatformNvidia            = domain.PlatformNvidia
+	PlatformTokenRhythm       = domain.PlatformTokenRhythm
+	PlatformKimi              = domain.PlatformKimi
+	PlatformZhipu             = domain.PlatformZhipu
+	PlatformDeepseek          = domain.PlatformDeepseek
+	PlatformChatAnywhere      = domain.PlatformChatAnywhere
+	PlatformGLM               = domain.PlatformGLM
+	PlatformModelScope        = domain.PlatformModelScope
+	PlatformDashScope         = domain.PlatformDashScope
+	PlatformMiniMax           = domain.PlatformMiniMax
+	PlatformTypeSafe          = domain.PlatformTypeSafe
+	PlatformVolcengine        = domain.PlatformVolcengine
+	PlatformSenseNova         = domain.PlatformSenseNova
+	PlatformSenseAudio        = domain.PlatformSenseAudio
+	PlatformTierflow          = domain.PlatformTierflow
+	PlatformCline             = domain.PlatformCline
+	PlatformOllamaCloud       = domain.PlatformOllamaCloud
+	PlatformCommandCode       = domain.PlatformCommandCode
+	PlatformComposite         = domain.PlatformComposite
+	PlatformKiro              = "kiro"
+	AgnesDefaultBaseURL       = domain.AgnesDefaultBaseURL
+	AgnesDefaultModel         = domain.AgnesDefaultModel
+	DeepSeekDefaultBaseURL    = domain.DeepSeekDefaultBaseURL
+	NvidiaDefaultBaseURL      = domain.NvidiaDefaultBaseURL
+	NvidiaDefaultModel        = domain.NvidiaDefaultModel
+	TokenRhythmDefaultBaseURL = domain.TokenRhythmDefaultBaseURL
+	KimiDefaultBaseURL        = domain.KimiDefaultBaseURL
+	KimiInternationalBaseURL  = domain.KimiInternationalBaseURL
+	ChatAnywhereChinaBaseURL  = domain.ChatAnywhereChinaBaseURL
+	ChatAnywhereGlobalBaseURL = domain.ChatAnywhereGlobalBaseURL
+	GLMDefaultBaseURL         = domain.GLMDefaultBaseURL
+	ModelScopeDefaultBaseURL  = domain.ModelScopeDefaultBaseURL
+	DashScopeDefaultBaseURL   = domain.DashScopeDefaultBaseURL
+	MiniMaxDefaultBaseURL     = domain.MiniMaxDefaultBaseURL
+	VolcengineDefaultBaseURL  = domain.VolcengineDefaultBaseURL
+	SenseNovaDefaultBaseURL   = domain.SenseNovaDefaultBaseURL
+	SenseAudioDefaultBaseURL  = domain.SenseAudioDefaultBaseURL
+	TierflowDefaultBaseURL    = domain.TierflowDefaultBaseURL
+	DefaultClineBaseURL       = domain.DefaultClineBaseURL
+	PlatformOpenCodeGo        = domain.PlatformOpenCodeGo
 )
 
 // 账号接入模式（国产供应商）：按量付费 vs Coding Plan。
@@ -97,8 +124,6 @@ const (
 	DefaultOllamaCloudBaseURL = "https://ollama.com/v1"
 	// Command Code Provider API：Chat Completions / Responses / models 共用 /provider/v1 基址。
 	DefaultCommandCodeBaseURL = "https://api.commandcode.ai/provider/v1"
-	// Cline API：只提供 Chat Completions（{base}/chat/completions）与模型列表。
-	DefaultClineBaseURL = "https://api.cline.bot/api/v1"
 )
 
 // 国产供应商 Anthropic 协议端点的默认 base_url（上游路径为 {base}/v1/messages）。
@@ -118,8 +143,7 @@ const (
 	DefaultCommandCodeAnthropicBaseURL = "https://api.commandcode.ai/provider"
 )
 
-// IsCNProvider 报告 platform 是否为国产 OpenAI 兼容供应商（kimi/zhipu/deepseek/minimax），
-// 以平台清单（domain/platforms.go）为准。
+// IsCNProvider reports membership of the native CN protocol family in the catalog.
 func IsCNProvider(platform string) bool {
 	return domain.IsCNProviderPlatform(platform)
 }
@@ -141,9 +165,60 @@ func IsMultiProtocolAPIKeyProvider(platform string) bool {
 	return LookupProviderProfile(platform) != nil
 }
 
-// AllowedQuotaPlatforms 是允许设置 user × platform quota 的平台列表：全部已登记的
-// 具体平台（domain/platforms.go），ent/schema/user_platform_quota.go 的校验同源。
+// AllowedQuotaPlatforms shares the concrete catalog with Ent and admin validation.
 var AllowedQuotaPlatforms = domain.ConcretePlatformIDs()
+
+// Default model IDs keep provider-specific account creation and model sync
+// usable before a live provider catalog has been fetched.
+func DeepSeekDefaultModelIDs() []string {
+	return []string{"deepseek-v4-pro", "deepseek-v4-flash"}
+}
+
+func KimiDefaultModelIDs() []string {
+	return []string{"kimi-k2.6", "kimi-k2.5"}
+}
+
+func ChatAnywhereDefaultModelIDs() []string {
+	return []string{"gpt-5.5", "gpt-5.1", "gpt-4.1", "claude-sonnet-4-5", "deepseek-v3-2"}
+}
+
+func GLMDefaultModelIDs() []string {
+	return []string{"glm-5.2", "glm-5.1", "glm-5", "glm-5-turbo", "glm-4.7", "glm-4.5-air", "glm-4.7-flashx", "glm-4.7-flash"}
+}
+
+func ModelScopeDefaultModelIDs() []string {
+	return []string{
+		"Qwen/Qwen3.5-397B-A17B",
+		"Qwen/Qwen3.5-122B-A10B",
+		"Qwen/Qwen3-235B-A22B-Instruct-2507",
+		"Qwen/Qwen3-Coder-30B-A3B-Instruct",
+		"deepseek-ai/DeepSeek-V4-Pro",
+		"deepseek-ai/DeepSeek-V4-Flash-0731",
+		"ZhipuAI/GLM-5.2",
+	}
+}
+
+func DashScopeDefaultModelIDs() []string {
+	return []string{"qwen-plus", "qwen-max", "qwen3.5-plus", "qwen3.5-flash", "qwen3-max", "qwen3-coder-plus", "deepseek-v3.2", "deepseek-r1", "glm-5.2", "kimi-k2.6"}
+}
+
+func MiniMaxDefaultModelIDs() []string {
+	return []string{"MiniMax-M2", "MiniMax-M2.1", "MiniMax-M2.1-highspeed", "MiniMax-M2.5", "MiniMax-M2.5-highspeed", "MiniMax-M2.7", "MiniMax-M2.7-highspeed", "MiniMax-M3"}
+}
+
+func VolcengineDefaultModelIDs() []string {
+	return []string{"doubao-seed-2-0-code-preview-260215", "doubao-seed-2-0-pro-260215", "doubao-seed-2-1-pro-260628", "doubao-seed-2-1-turbo-260628", "deepseek-v3-2-251201", "deepseek-v4-pro-ga-260813", "glm-5-2-260617", "kimi-k2-thinking-251104"}
+}
+
+// SenseNovaDefaultModelIDs mirrors the models documented by SenseNova's
+// OpenAI-compatible endpoint. Live model sync may replace this list.
+func SenseNovaDefaultModelIDs() []string {
+	return []string{"SenseChat-5", "SenseChat", "SenseChat-Turbo", "SenseNova-V6.5-Pro", "SenseNova-V6.5-Turbo", "SenseChat-Vision", "SenseChat-Character-Pro", "SenseChat-Character"}
+}
+
+func TokenRhythmDefaultModelIDs() []string {
+	return []string{"deepseek-v4-pro", "deepseek-v4-flash"}
+}
 
 // AllowedSchedulingThresholdPlatforms 是允许设置账号自动停调阈值的平台列表。
 // openai/anthropic/grok 有原生用量窗口；kimi/zhipu/minimax 的 Coding Plan 同样暴露
@@ -161,6 +236,15 @@ var AllowedSchedulingThresholdPlatforms = []string{
 	PlatformOpenCodeGo,
 	PlatformCommandCode,
 	PlatformOllamaCloud,
+}
+
+func NvidiaDefaultModelIDs() []string {
+	return []string{
+		NvidiaDefaultModel,
+		"meta/llama-3.1-8b-instruct",
+		"meta/llama-3.1-70b-instruct",
+		"meta/llama-3.3-70b-instruct",
+	}
 }
 
 // IsAllowedQuotaPlatform 报告 s 是否为合法的 quota platform 标识。
@@ -601,8 +685,6 @@ const (
 
 	// SettingKeyRateLimit429CooldownSettings stores JSON config for 429 fallback cooldown handling.
 	SettingKeyRateLimit429CooldownSettings = "rate_limit_429_cooldown_settings"
-	// SettingKeyOpenAIImagesOAuthUnavailableCooldownSettings stores the cooldown applied when the OAuth image tool is unavailable.
-	SettingKeyOpenAIImagesOAuthUnavailableCooldownSettings = "openai_images_oauth_unavailable_cooldown_settings"
 	// SettingKeyOpenAIAPIKeyHealthBreakerSettings stores the opt-in OpenAI pool API-key breaker config.
 	SettingKeyOpenAIAPIKeyHealthBreakerSettings = "openai_apikey_health_breaker_settings"
 

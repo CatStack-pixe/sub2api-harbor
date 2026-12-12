@@ -305,6 +305,31 @@ func defaultModelsListCandidateIDs(platform string) []string {
 		return ids
 	case PlatformGrok:
 		return xai.DefaultModelIDs()
+	case PlatformAgnes:
+		return []string{AgnesDefaultModel}
+	case PlatformNvidia:
+		return NvidiaDefaultModelIDs()
+	case PlatformChatAnywhere:
+		return ChatAnywhereDefaultModelIDs()
+	case PlatformGLM:
+		return GLMDefaultModelIDs()
+	case PlatformTokenRhythm:
+		return TokenRhythmDefaultModelIDs()
+	case PlatformModelScope:
+		return ModelScopeDefaultModelIDs()
+	case PlatformDashScope:
+		return DashScopeDefaultModelIDs()
+	case PlatformMiniMax:
+		return MiniMaxDefaultModelIDs()
+	case PlatformVolcengine:
+		return VolcengineDefaultModelIDs()
+	case PlatformSenseNova:
+		return SenseNovaDefaultModelIDs()
+	case PlatformSenseAudio:
+		return nil // Model availability depends on the account API key.
+	case PlatformTierflow:
+		// Relay catalogs are account-specific; never advertise invented model IDs.
+		return nil
 	case PlatformOpenCodeGo:
 		return DefaultOpenCodeGoModelIDs()
 	case PlatformTypeSafe:
@@ -405,6 +430,9 @@ func normalizeUpdateGroupInputForSimpleMode(input *UpdateGroupInput) {
 }
 
 func (s *adminServiceImpl) CreateGroup(ctx context.Context, input *CreateGroupInput) (*Group, error) {
+	if err := ValidateGroupGlobalPrompt(input.GlobalPrompt); err != nil {
+		return nil, err
+	}
 	if s.cfg != nil && s.cfg.RunMode == config.RunModeSimple && NormalizeGroupPlatform(input.Platform) == PlatformComposite {
 		return nil, infraerrors.BadRequest("SIMPLE_MODE_GROUP_NOT_BINDABLE", "composite groups are not supported in simple mode")
 	}
@@ -428,6 +456,10 @@ func (s *adminServiceImpl) CreateGroup(ctx context.Context, input *CreateGroupIn
 	modelPricing, err := normalizeGroupModelPricing(platform, input.ModelPricing)
 	if err != nil {
 		return nil, err
+	}
+	longContextPricingEnabled := s.cfg == nil || s.cfg.RunMode != config.RunModeSimple
+	if input.LongContextPricingEnabled != nil {
+		longContextPricingEnabled = *input.LongContextPricingEnabled
 	}
 	maxReasoningEffort, err := normalizeMaxReasoningEffortForPlatform(platform, input.MaxReasoningEffort)
 	if err != nil {
@@ -600,7 +632,7 @@ func (s *adminServiceImpl) CreateGroup(ctx context.Context, input *CreateGroupIn
 		DailyLimitUSD:                   dailyLimit,
 		WeeklyLimitUSD:                  weeklyLimit,
 		MonthlyLimitUSD:                 monthlyLimit,
-		LongContextPricingEnabled:       input.LongContextPricingEnabled,
+		LongContextPricingEnabled:       longContextPricingEnabled,
 		ModelPricing:                    modelPricing,
 		AllowImageGeneration:            allowImageGeneration,
 		AllowBatchImageGeneration:       allowBatchImageGeneration,
@@ -645,6 +677,7 @@ func (s *adminServiceImpl) CreateGroup(ctx context.Context, input *CreateGroupIn
 		RequirePrivacySet:               input.RequirePrivacySet,
 		DefaultMappedModel:              input.DefaultMappedModel,
 		MessagesDispatchModelConfig:     normalizeOpenAIMessagesDispatchModelConfig(input.MessagesDispatchModelConfig),
+		ModelsListConfig:                normalizeGroupModelsListConfig(input.ModelsListConfig),
 		ModelAllowlist:                  modelAllowlist,
 		// 固定账号 manifest 配置：账号绑定发生在分组创建之后，创建路径禁止开启，
 		// 成员关系无从校验（前端创建对话框也不展示）。
@@ -836,6 +869,12 @@ func (s *adminServiceImpl) UpdateGroup(ctx context.Context, id int64, input *Upd
 	}
 	if input.ModelPricing != nil {
 		modelPricing, normalizeErr := normalizeGroupModelPricing(group.Platform, *input.ModelPricing)
+		if normalizeErr != nil {
+			return nil, normalizeErr
+		}
+		group.ModelPricing = modelPricing
+	} else if group.Platform != previousPlatform && len(group.ModelPricing) > 0 {
+		modelPricing, normalizeErr := normalizeGroupModelPricing(group.Platform, group.ModelPricing)
 		if normalizeErr != nil {
 			return nil, normalizeErr
 		}
@@ -1055,15 +1094,8 @@ func (s *adminServiceImpl) UpdateGroup(ctx context.Context, id int64, input *Upd
 	if input.MessagesDispatchModelConfig != nil {
 		group.MessagesDispatchModelConfig = normalizeOpenAIMessagesDispatchModelConfig(*input.MessagesDispatchModelConfig)
 	}
-	if input.ModelAllowlist != nil {
-		modelAllowlist, err := normalizeGroupModelAllowlist(*input.ModelAllowlist)
-		if err != nil {
-			return nil, err
-		}
-		group.ModelAllowlist = modelAllowlist
-	}
-	if input.CodexModelsManifestConfig != nil {
-		group.CodexModelsManifestConfig = *input.CodexModelsManifestConfig
+	if input.ModelsListConfig != nil {
+		group.ModelsListConfig = normalizeGroupModelsListConfig(*input.ModelsListConfig)
 	}
 	if input.ModelAllowlist != nil {
 		modelAllowlist, err := normalizeGroupModelAllowlist(*input.ModelAllowlist)
@@ -1207,14 +1239,12 @@ func normalizeGroupModelPricing(platform string, pricing []ChannelModelPricing) 
 		out[i] = pricing[i].Clone()
 		out[i].ID = 0
 		out[i].ChannelID = 0
+		out[i].Platform = platform
 		if out[i].TimePricing != nil && len(out[i].TimePricing.Periods) > 0 {
 			return nil, infraerrors.BadRequest(
 				"GROUP_MODEL_TIME_PRICING_UNSUPPORTED",
 				"group model pricing does not support time pricing",
 			)
-		}
-		if strings.TrimSpace(out[i].Platform) == "" {
-			out[i].Platform = platform
 		}
 		for j := range out[i].Models {
 			out[i].Models[j] = strings.TrimSpace(out[i].Models[j])

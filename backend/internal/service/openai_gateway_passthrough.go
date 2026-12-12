@@ -528,6 +528,8 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 		UpstreamResponseModelConflict: observedUpstreamResponseModelConflict(c),
 		UpstreamResponseServiceTier:   observedUpstreamResponseServiceTier(c),
 		ServiceTier:                   resolvedOpenAIUpstreamServiceTier(c, serviceTier),
+		RequestedServiceTier:          serviceTier,
+		RequestedServiceTierKnown:     true,
 		ReasoningEffort:               reasoningEffort,
 		Stream:                        reqStream,
 		OpenAIWSMode:                  false,
@@ -578,16 +580,8 @@ func (s *OpenAIGatewayService) buildUpstreamRequestOpenAIPassthrough(
 	}
 	targetURL = appendOpenAIResponsesRequestPathSuffix(targetURL, openAIResponsesRequestPathSuffix(c))
 
-	// DeepSeek / Kimi / Ollama Cloud 原生 Responses 端点为无状态实现
-	// （见 normalizeDeepSeekResponsesRequestBody）；conversation 显式 400。
-	body, normalizeErr := normalizeDeepSeekResponsesRequestBody(account, body)
-	if normalizeErr != nil {
-		var statelessErr *openAIResponsesStatelessFieldError
-		if errors.As(normalizeErr, &statelessErr) {
-			respondOpenAIStatelessFieldError(c, statelessErr)
-		}
-		return nil, normalizeErr
-	}
+	// DeepSeek 原生 Responses 端点为无状态实现（见 normalizeDeepSeekResponsesRequestBody）。
+	body = normalizeDeepSeekResponsesRequestBody(account, body)
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, targetURL, bytes.NewReader(body))
 	if err != nil {
@@ -750,6 +744,25 @@ func stripOpenAILegacyResponsesBeta(headers http.Header) {
 	}
 }
 
+// isDeepSeekDeterministicPassthroughError identifies DeepSeek responses that
+// describe the request/model rather than a transient upstream condition. They
+// must not be retried on the same account (or needlessly replayed) even when a
+// pool has a broad custom retry-status list.
+func isDeepSeekDeterministicPassthroughError(account *Account, statusCode int, _ []byte) bool {
+	if account == nil || account.Platform != PlatformDeepSeek {
+		return false
+	}
+	if statusCode == http.StatusTooManyRequests || statusCode == http.StatusBadRequest ||
+		statusCode == http.StatusNotFound || statusCode == http.StatusUnprocessableEntity ||
+		statusCode == http.StatusConflict {
+		return true
+	}
+	// Other 4xx responses are deterministic unless they are account access
+	// failures (401/403), which remain eligible for credential failover.
+	return statusCode >= http.StatusBadRequest && statusCode < http.StatusInternalServerError &&
+		statusCode != http.StatusUnauthorized && statusCode != http.StatusForbidden
+}
+
 func shouldFailoverOpenAIPassthroughResponse(account *Account, statusCode int, responseBody []byte) bool {
 	if hit, _, _ := detectOpenAICyberPolicy(responseBody); hit {
 		return false
@@ -762,6 +775,12 @@ func shouldFailoverOpenAIPassthroughResponse(account *Account, statusCode int, r
 	}
 	if isOpenAIRequestBodyTooLargeError(statusCode, "", responseBody) {
 		return true
+	}
+	if isOpenAIProxyFramingError(statusCode, "", responseBody) {
+		return true
+	}
+	if isDeepSeekDeterministicPassthroughError(account, statusCode, responseBody) {
+		return false
 	}
 	if account != nil && account.IsPoolMode() && account.IsPoolModeRetryableStatus(statusCode) {
 		return true
@@ -1066,7 +1085,8 @@ func (s *OpenAIGatewayService) handleFailoverErrorResponsePassthrough(
 		body,
 		upstreamMsg,
 		shouldDisable,
-		!shouldDisable && account.IsPoolMode() && account.IsPoolModeRetryableStatus(resp.StatusCode),
+		!shouldDisable && account.IsPoolMode() && account.IsPoolModeRetryableStatus(resp.StatusCode) &&
+			!isDeepSeekDeterministicPassthroughError(account, resp.StatusCode, body),
 	)
 }
 
@@ -1462,8 +1482,10 @@ func openAIStreamDataStartsVisibleOutput(data, eventType string) bool {
 	return false
 }
 
-// openAIStreamDataStartsSemanticTTFT 保留 900194fab 之前的 first_token_ms
-// 口径：跳过 Responses preamble 后，首个语义 SSE 事件即视为首 token。
+// openAIStreamFailedEventErrorCode 提取流内 failed 事件的错误码（小写），
+// 兼容 response.failed 的嵌套形态与裸 error 形态。
+// openAIStreamDataStartsSemanticTTFT reports the first meaningful Responses
+// event for semantic TTFT accounting.
 func openAIStreamDataStartsSemanticTTFT(data, eventType string) bool {
 	trimmed := strings.TrimSpace(data)
 	if trimmed == "" || trimmed == "[DONE]" {
@@ -1503,8 +1525,6 @@ func openAIStreamDataStartsTTFT(data, eventType string, forceOutput bool, mode s
 	return forceOutput || openAIStreamDataStartsSemanticTTFT(data, eventType)
 }
 
-// openAIStreamFailedEventErrorCode 提取流内 failed 事件的错误码（小写），
-// 兼容 response.failed 的嵌套形态与裸 error 形态。
 func openAIStreamFailedEventErrorCode(payload []byte) string {
 	code := strings.ToLower(strings.TrimSpace(gjson.GetBytes(payload, "response.error.code").String()))
 	if code == "" {
@@ -1992,8 +2012,7 @@ func (s *OpenAIGatewayService) handleOpenAIStreamTerminalAccountSideEffects(
 		}
 		accountHeaders := headers
 		if statusCode == http.StatusTooManyRequests {
-			// 普通模型的流式 429 不能继承外层 HTTP 200 的全局 quota 快照；
-			// 只有 OAuth/SetupToken 的 Spark 配额 429 才需要保留 headers 读取明确的 5h/7d reset。
+			// Preserve only quota headers that belong to the semantic 429.
 			accountHeaders = openAIWSSemantic429Headers(account, model, headers)
 		}
 		return statusCode, s.handleOpenAIAccountUpstreamError(ctx, account, statusCode, accountHeaders, payload, model)
@@ -2017,6 +2036,9 @@ func openAIStreamFailedEventRetryableOnSameAccountWithHeaders(account *Account, 
 		if openAICapacityShedAllowsSameAccountRetry(upstreamRetryAfter) {
 			return true
 		}
+	}
+	if isDeepSeekDeterministicPassthroughError(account, openAIStreamFailedEventSemanticStatus(payload, message), payload) {
+		return false
 	}
 	if !account.IsPoolMode() {
 		return false
@@ -2142,47 +2164,7 @@ func (s *OpenAIGatewayService) newOpenAIStreamFailoverErrorWithModel(
 	return failoverErr
 }
 
-// nonStreamingTerminalFailureFailover applies the streaming path's terminal-event
-// verdict to a stream=false request whose upstream answered with SSE anyway
-// (other sub2api instances and several OpenAI-compatible upstreams do this).
-//
-// Both handleSSEToJSON and handlePassthroughSSEToJSON collapsed every terminal
-// `response.failed` / `error` frame into writeOpenAINonStreamingProtocolError, a
-// fixed 502. The streaming readers sitting a few hundred lines away classify the
-// very same frame with openAIStreamFailedEventShouldFailover /
-// openAIStreamErrorEventShouldFailover and return an UpstreamFailoverError, so an
-// upstream capacity error switched accounts when stream=true and was handed to the
-// caller verbatim when stream=false — with other schedulable accounts still in the
-// pool. Same event, same upstream, opposite outcome, decided only by a request flag
-// the upstream never saw.
-//
-// Dispatching on terminalType keeps the two verdicts distinct exactly as the
-// streaming readers do: a bare `error` frame goes through the conservative
-// classifier that fails over only on positively transient markers, while
-// `response.failed` uses the fuller one.
-//
-// Replay is safe here because the body was fully buffered by
-// ReadUpstreamResponseBody and this runs before any semantic byte is written.
-// Whether a failover actually happens stays the handler's call:
-// openAIForwardMayFailover compares OpenAICompactKeepaliveAdjustedWrittenSize
-// against its pre-Forward snapshot, so a request that already emitted output is
-// refused there (#3887). This function only declines to propose failover once the
-// service has explicitly committed a response, and never re-implements the
-// keepalive accounting — a second copy of that rule would drift from the handler's.
-//
-// A nil account means there is nothing to fail over from: newOpenAIStreamFailoverError
-// records ops attribution and account health against it, so those callers keep the
-// protocol-error behaviour.
-func (s *OpenAIGatewayService) nonStreamingTerminalFailureFailover(
-	c *gin.Context,
-	resp *http.Response,
-	account *Account,
-	passthrough bool,
-	terminalType string,
-	payload []byte,
-	message string,
-	canonicalModel ...string,
-) *UpstreamFailoverError {
+func (s *OpenAIGatewayService) nonStreamingTerminalFailureFailover(c *gin.Context, resp *http.Response, account *Account, passthrough bool, terminalType string, payload []byte, message string, canonicalModel ...string) *UpstreamFailoverError {
 	if account == nil || IsResponseCommitted(c) {
 		return nil
 	}
@@ -2190,16 +2172,19 @@ func (s *OpenAIGatewayService) nonStreamingTerminalFailureFailover(
 	if terminalType == "error" {
 		shouldFailover = openAIStreamErrorEventShouldFailover(payload, message)
 	}
+	if isDeepSeekDeterministicPassthroughError(account, openAIStreamFailedEventSemanticStatus(payload, message), payload) {
+		shouldFailover = false
+	}
 	if !shouldFailover {
 		return nil
 	}
 	var headers http.Header
-	upstreamRequestID := ""
+	requestID := ""
 	if resp != nil {
 		headers = resp.Header
-		upstreamRequestID = strings.TrimSpace(resp.Header.Get("x-request-id"))
+		requestID = strings.TrimSpace(resp.Header.Get("x-request-id"))
 	}
-	return s.newOpenAIStreamFailoverErrorWithModel(c, account, passthrough, upstreamRequestID, payload, message, firstNonEmpty(canonicalModel...), headers)
+	return s.newOpenAIStreamFailoverErrorWithModel(c, account, passthrough, requestID, payload, message, firstNonEmpty(canonicalModel...), headers)
 }
 
 func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
@@ -2485,6 +2470,9 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 							shouldFailover = openAIStreamErrorEventShouldFailover(dataBytes, failedMessage)
 						} else {
 							shouldFailover = openAIStreamFailedEventShouldFailover(dataBytes, failedMessage)
+						}
+						if isDeepSeekDeterministicPassthroughError(account, openAIStreamFailedEventSemanticStatus(dataBytes, failedMessage), dataBytes) {
+							shouldFailover = false
 						}
 					}
 					if shouldFailover {

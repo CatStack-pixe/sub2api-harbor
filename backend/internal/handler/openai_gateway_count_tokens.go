@@ -259,10 +259,7 @@ func (h *OpenAIGatewayHandler) CountTokens(c *gin.Context) {
 	setOpsRequestContext(c, reqModel, false)
 	setOpsEndpointContext(c, "", int16(service.RequestTypeFromLegacy(false, false)))
 
-	channelMapping, _ := h.gatewayService.ResolveChannelMappingAndRestrict(c.Request.Context(), apiKey.GroupID, reqModel)
-	if compositePoolAttemptPolicyApplies(c, apiKey) {
-		channelMapping = service.ChannelMappingResult{MappedModel: reqModel}
-	}
+	channelMapping, _ := h.gatewayService.ResolveChannelMappingAndRestrict(c.Request.Context(), apiKey.GroupID, routingModel)
 	mappedBodyForMessages := newOpenAIModelMappedBodyCache(body, h.gatewayService.ReplaceModelInBody)
 
 	subscription, _ := middleware2.GetSubscriptionFromContext(c)
@@ -317,13 +314,8 @@ func (h *OpenAIGatewayHandler) CountTokens(c *gin.Context) {
 		return
 	}
 	setOpsSelectedAccount(c, account.ID, account.Platform)
-	attemptMapping := channelMapping
-	if compositePoolAttemptPolicyApplies(c, apiKey) {
-		attemptMapping = h.gatewayService.CompositePoolAttemptChannelMapping(
-			compositePoolAttemptContext(c.Request.Context(), account), apiKey.GroupID, reqModel)
-	}
-	forwardBody := mappedBodyForMessages(attemptMapping.Mapped, attemptMapping.MappedModel)
-	defaultMappedModel := preferredMappedModel
+	forwardBody := mappedBodyForMessages(channelMapping.Mapped, channelMapping.MappedModel)
+	defaultMappedModel := currentRoutingModel
 
 	if err := h.gatewayService.ForwardCountTokensAsAnthropic(c.Request.Context(), c, account, forwardBody, defaultMappedModel); err != nil {
 		reqLog.Error("openai_count_tokens.forward_failed", zap.Int64("account_id", account.ID), zap.Error(err))

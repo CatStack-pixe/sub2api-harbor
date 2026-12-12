@@ -195,8 +195,10 @@ func (a *Account) modelRateLimitKeysForRequest(ctx context.Context, requestedMod
 		if isAnthropicFableModel(modelKey) && modelKey != anthropicFableRateLimitKey {
 			keys = append(keys, anthropicFableRateLimitKey)
 		}
+	case PlatformChatAnywhere:
+		keys = append(keys, chatAnywhereContextRateLimitKey)
 	case PlatformCline:
-		if walletKey := clineWalletRateLimitKey(modelKey); walletKey != "" {
+		if walletKey := clineWalletRateLimitKey(modelKey); walletKey != "" && walletKey != modelKey {
 			keys = append(keys, walletKey)
 		}
 	}
@@ -312,7 +314,6 @@ func (a *Account) modelRateLimitResetAt(scope string) *time.Time {
 	return &resetAt
 }
 
-// modelRateLimitReason 返回指定 scope 冷却记录中的原因；没有记录时为空。
 func (a *Account) modelRateLimitReason(scope string) string {
 	if a == nil || a.Extra == nil {
 		return ""
@@ -320,7 +321,7 @@ func (a *Account) modelRateLimitReason(scope string) string {
 	rawLimits, _ := a.Extra[modelRateLimitsKey].(map[string]any)
 	rawLimit, _ := rawLimits[scope].(map[string]any)
 	reason, _ := rawLimit["reason"].(string)
-	return reason
+	return strings.TrimSpace(reason)
 }
 
 // setAccountModelRateLimitSnapshot 把模型级限流写进本账号对象的 Extra 快照。

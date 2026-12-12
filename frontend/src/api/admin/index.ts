@@ -20,6 +20,7 @@ import geminiAPI from './gemini'
 import antigravityAPI from './antigravity'
 import grokAPI from './grok'
 import cnProvidersAPI from './cnProviders'
+import sensenovaAPI from './sensenova'
 import userAttributesAPI from './userAttributes'
 import opsAPI from './ops'
 import errorPassthroughAPI from './errorPassthrough'
@@ -36,6 +37,7 @@ import affiliatesAPI from './affiliates'
 import riskControlAPI from './riskControl'
 import adminComplianceAPI from './compliance'
 import auditAPI from './audit'
+import heartbeatAPI from './heartbeat'
 import pluginsAPI from './plugins'
 
 /**
@@ -59,6 +61,7 @@ export const adminAPI = {
   antigravity: antigravityAPI,
   grok: grokAPI,
   cnProviders: cnProvidersAPI,
+  sensenova: sensenovaAPI,
   userAttributes: userAttributesAPI,
   ops: opsAPI,
   errorPassthrough: errorPassthroughAPI,
@@ -75,6 +78,7 @@ export const adminAPI = {
   riskControl: riskControlAPI,
   compliance: adminComplianceAPI,
   audit: auditAPI,
+  heartbeat: heartbeatAPI,
   plugins: pluginsAPI
 }
 
@@ -96,6 +100,7 @@ export {
   antigravityAPI,
   grokAPI,
   cnProvidersAPI,
+  sensenovaAPI,
   userAttributesAPI,
   opsAPI,
   errorPassthroughAPI,
@@ -112,6 +117,7 @@ export {
   riskControlAPI,
   adminComplianceAPI,
   auditAPI,
+  heartbeatAPI,
   pluginsAPI
 }
 
@@ -130,3 +136,13 @@ export type {
   PluginUISession,
   PluginTestResult
 } from './plugins'
+export type {
+  HeartbeatConfig,
+  HeartbeatConfigUpdate,
+  HeartbeatGroupOption,
+  HeartbeatOptions,
+  HeartbeatProxyGroupOption,
+  HeartbeatStatus,
+  HeartbeatTarget,
+  HeartbeatProvisioningLog
+} from './heartbeat'

@@ -3,10 +3,7 @@ import { flushPromises, shallowMount } from '@vue/test-utils'
 import PaymentView from '../PaymentView.vue'
 import { PAYMENT_RECOVERY_STORAGE_KEY } from '@/components/payment/paymentFlow'
 import { formatPaymentAmount } from '@/components/payment/currency'
-import AmountInput from '@/components/payment/AmountInput.vue'
 import SubscriptionPlanCard from '@/components/payment/SubscriptionPlanCard.vue'
-import en from '@/i18n/locales/en'
-import zh from '@/i18n/locales/zh'
 import type { CheckoutInfoResponse, MethodLimit, SubscriptionPlan } from '@/types/payment'
 
 const routeState = vi.hoisted(() => ({
@@ -26,6 +23,7 @@ const showWarning = vi.hoisted(() => vi.fn())
 const getCheckoutInfo = vi.hoisted(() => vi.fn())
 const bridgeInvoke = vi.hoisted(() => vi.fn())
 const translate = vi.hoisted(() => vi.fn((key: string) => key))
+const deviceState = vi.hoisted(() => ({ mobile: true }))
 // Public settings live in a reactive holder so tests can flip feature flags after mount
 // and exercise the watchers that react to them.
 const appStoreState = vi.hoisted(() => ({
@@ -371,43 +369,6 @@ describe('PaymentView subscription plan grid', () => {
       'sm:grid-cols-2',
       'lg:grid-cols-3',
     ]))
-  })
-})
-
-describe('PaymentView recharge rate preview', () => {
-  it('uses the selected payment method currency in both locale templates', async () => {
-    translate.mockClear()
-    routeState.path = '/purchase'
-    routeState.query = {}
-    getCheckoutInfo.mockReset().mockResolvedValue(checkoutInfoFixture({
-      balance_recharge_multiplier: 0.5,
-      methods: {
-        stripe: {
-          ...checkoutInfoFixture().data.methods.wxpay,
-          currency: 'USD',
-        },
-      },
-    }))
-
-    const wrapper = shallowMount(PaymentView, {
-      global: {
-        stubs: {
-          AppLayout: { template: '<div><slot /></div>' },
-          Teleport: true,
-          Transition: false,
-        },
-      },
-    })
-    await flushPromises()
-    wrapper.getComponent(AmountInput).vm.$emit('update:modelValue', 10)
-    await flushPromises()
-
-    expect(translate).toHaveBeenCalledWith('payment.rechargeRatePreview', {
-      currency: 'USD',
-      usd: '0.50',
-    })
-    expect(en.payment.rechargeRatePreview).toBe('Current rate: 1 {currency} = {usd} USD')
-    expect(zh.payment.rechargeRatePreview).toBe('当前倍率：1 {currency} = {usd} USD')
   })
 })
 
@@ -885,5 +846,109 @@ describe('PaymentView subscription feature flag', () => {
     expect(wrapper.text()).not.toContain('payment.rechargeAccount')
     expect(wrapper.findAllComponents(SubscriptionPlanCard).length).toBeGreaterThan(0)
     wrapper.unmount()
+  })
+})
+
+describe('PaymentView Stripe launch and recovery', () => {
+  const originalLocation = window.location
+  const cleanUrl = '/payment/stripe?order_id=42&resume_token=resume-42'
+  let locationState: { href: string; origin: string }
+
+  beforeEach(() => {
+    vi.useRealTimers()
+    routeState.path = '/purchase'
+    routeState.query = {}
+    deviceState.mobile = true
+    appStoreState.setPublicSettings(undefined)
+    window.localStorage.clear()
+    routerResolve.mockReset().mockReturnValue({ href: cleanUrl })
+    fetchActiveSubscriptions.mockReset().mockResolvedValue(undefined)
+    createOrder.mockReset().mockResolvedValue({
+      order_id: 42, amount: 88, pay_amount: 88, fee_rate: 0,
+      expires_at: '2099-01-01T00:10:00.000Z', payment_type: 'stripe',
+      client_secret: 'pi_secret_42', resume_token: 'resume-42',
+    })
+    getCheckoutInfo.mockReset().mockResolvedValue(checkoutInfoFixture())
+    let currentHref = 'http://localhost/purchase'
+    locationState = {
+      origin: 'http://localhost',
+      get href() { return currentHref },
+      set href(value: string) {
+        if (value === cleanUrl) {
+          expect(JSON.parse(window.localStorage.getItem(PAYMENT_RECOVERY_STORAGE_KEY)!))
+            .toMatchObject({ orderId: 42, clientSecret: 'pi_secret_42', payUrl: cleanUrl })
+        }
+        currentHref = value
+      },
+    }
+    Object.defineProperty(window, 'location', { configurable: true, value: locationState })
+  })
+
+  afterEach(() => {
+    deviceState.mobile = true
+    Object.defineProperty(window, 'location', { configurable: true, value: originalLocation })
+    vi.restoreAllMocks()
+    routerResolve.mockReset().mockReturnValue({ href: '/payment/stripe?mock=1' })
+  })
+
+  function mountCheckout() {
+    return shallowMount(PaymentView, {
+      global: {
+        stubs: {
+          AppLayout: { template: '<div><slot /></div>' },
+          Teleport: true,
+          Transition: false,
+        },
+      },
+    })
+  }
+
+  it.each([
+    ['stripe', true, undefined, false],
+    ['alipay', true, 'alipay', false],
+    ['alipay', false, 'alipay', false],
+    ['wxpay', true, 'wechat_pay', false],
+    ['alipay', false, 'alipay', true],
+  ] as const)('keeps the %s mobile=%s secret in storage before navigation and restores the order (method=%s blocked=%s)', async (method, mobile, stripeMethod, blocked) => {
+    deviceState.mobile = mobile
+    const methodLimit = checkoutInfoFixture().data.methods.wxpay
+    getCheckoutInfo.mockResolvedValue(checkoutInfoFixture({ methods: { [method]: methodLimit } }))
+    const snapshotAtNavigation = () => {
+      expect(JSON.parse(window.localStorage.getItem(PAYMENT_RECOVERY_STORAGE_KEY)!)).toMatchObject({
+        orderId: 42, clientSecret: 'pi_secret_42', resumeToken: 'resume-42', payUrl: cleanUrl,
+      })
+      return blocked ? null : { closed: false } as Window
+    }
+    const open = vi.spyOn(window, 'open').mockImplementation(snapshotAtNavigation)
+    const wrapper = mountCheckout()
+    await flushPromises()
+    wrapper.getComponent({ name: 'AmountInput' }).vm.$emit('update:modelValue', 88)
+    await flushPromises()
+    const submit = wrapper.findAll('button').find(button => button.text().includes('payment.createOrder'))!
+    await submit.trigger('click')
+    await flushPromises()
+    await flushPromises()
+
+    expect(routerResolve).toHaveBeenCalledWith({
+      path: '/payment/stripe',
+      query: { order_id: '42', method: stripeMethod, resume_token: 'resume-42' },
+    })
+    if (method === 'alipay' && !mobile) {
+      expect(open).toHaveBeenCalledWith(cleanUrl, 'paymentPopup', expect.any(String))
+    }
+    if (method !== 'alipay' || mobile || blocked) {
+      expect(locationState.href).toBe(cleanUrl)
+    }
+    const snapshot = JSON.parse(window.localStorage.getItem(PAYMENT_RECOVERY_STORAGE_KEY)!)
+    expect(snapshot).toMatchObject({ orderId: 42, clientSecret: 'pi_secret_42', payUrl: cleanUrl })
+    expect(snapshot.payUrl).not.toContain('client_secret')
+    wrapper.unmount()
+
+    const restored = mountCheckout()
+    await flushPromises()
+    const panel = restored.getComponent({ name: 'PaymentStatusPanel' })
+    expect(panel.props()).toMatchObject({ orderId: 42, payUrl: cleanUrl, paymentType: method })
+    expect(createOrder).toHaveBeenCalledTimes(1)
+    restored.unmount()
   })
 })

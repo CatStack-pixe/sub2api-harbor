@@ -540,10 +540,6 @@ export interface PaginationConfig {
 
 // ==================== API Key & Group Types ====================
 
-/**
- * 分组平台：具体平台或 composite。具体平台以平台清单（constants/platformCatalog）
- * 为准，后端新登记的平台是 KnownAccountPlatform 之外的字符串。
- */
 export type GroupPlatform = AccountPlatform | 'composite'
 
 export type VideoModelPrices = Record<string, Record<string, number>>
@@ -640,13 +636,15 @@ export interface Group {
 }
 
 export interface AdminGroup extends Group {
-  // 管理端的 name / description 始终是原字段，各语言译文另放在 i18n 里
+  // Admin names and descriptions retain their source text; translations are stored separately.
   i18n?: GroupI18n
   force_openai_fast: boolean
   force_openai_ultrafast: boolean
   free_openai_fast: boolean
   model_pricing: import('@/api/admin/channels').ChannelModelPricing[]
-  // 分组利润控制（openai/anthropic/gemini/grok/antigravity 分组可启用；margin/buffer 为小数存储）。
+  global_prompt_enabled: boolean
+  global_prompt?: string
+  // 分组利润控制（支持的 token 计费平台分组可启用；margin/buffer 为小数存储）。
   // 仅管理员可见：与 rate_multiplier 相乘即可反推上游成本上限，不得下放到 Group。
   profit_control_enabled: boolean
   profit_min_margin: number
@@ -670,6 +668,7 @@ export interface AdminGroup extends Group {
   // OpenAI Messages 调度配置（仅 openai 平台使用）
   default_mapped_model?: string
   messages_dispatch_model_config?: OpenAIMessagesDispatchModelConfig
+  models_list_config?: ModelsListConfig
   model_allowlist?: ModelAllowlist
   codex_models_manifest_config?: CodexModelsManifestConfig
 
@@ -677,7 +676,7 @@ export interface AdminGroup extends Group {
   sort_order: number
 }
 
-export interface ModelAllowlist {
+export interface ModelsListConfig {
   enabled: boolean
   models: string[]
   model_mapping_enabled?: boolean
@@ -687,13 +686,6 @@ export interface ModelAllowlist {
 export interface ModelAllowlist {
   enabled: boolean
   models: string[]
-}
-
-// 固定账号获取 Codex Model Manifest 配置（仅 openai 分组）
-export interface CodexModelsManifestConfig {
-  enabled: boolean
-  account_ids: number[]
-  fallback_to_scheduler: boolean
 }
 
 // 固定账号获取 Codex Model Manifest 配置（仅 openai 分组）
@@ -842,6 +834,8 @@ export interface CreateGroupRequest {
   force_openai_ultrafast?: boolean
   free_openai_fast?: boolean
   model_pricing?: import('@/api/admin/channels').ChannelModelPricing[]
+  global_prompt_enabled?: boolean
+  global_prompt?: string
   allow_image_generation?: boolean
   allow_batch_image_generation?: boolean
   image_count_billing?: boolean
@@ -876,6 +870,7 @@ export interface CreateGroupRequest {
   fallback_group_id_on_invalid_request?: number | null
   mcp_xml_inject?: boolean
   supported_model_scopes?: string[]
+  models_list_config?: ModelsListConfig
   model_allowlist?: ModelAllowlist
   codex_models_manifest_config?: CodexModelsManifestConfig
   allow_messages_dispatch?: boolean
@@ -911,6 +906,8 @@ export interface UpdateGroupRequest {
   force_openai_ultrafast?: boolean
   free_openai_fast?: boolean
   model_pricing?: import('@/api/admin/channels').ChannelModelPricing[]
+  global_prompt_enabled?: boolean
+  global_prompt?: string
   allow_image_generation?: boolean
   allow_batch_image_generation?: boolean
   image_count_billing?: boolean
@@ -945,6 +942,7 @@ export interface UpdateGroupRequest {
   fallback_group_id_on_invalid_request?: number | null
   mcp_xml_inject?: boolean
   supported_model_scopes?: string[]
+  models_list_config?: ModelsListConfig
   model_allowlist?: ModelAllowlist
   codex_models_manifest_config?: CodexModelsManifestConfig
   allow_messages_dispatch?: boolean
@@ -964,12 +962,8 @@ export interface UpdateGroupRequest {
 
 // ==================== Account & Proxy Types ====================
 
-/** 前端内置专属界面（图标、配色、表单等）的平台。 */
-export type KnownAccountPlatform = 'anthropic' | 'openai' | 'gemini' | 'antigravity' | 'grok' | 'kimi' | 'zhipu' | 'deepseek' | 'minimax' | 'opencode_go' | 'typesafe' | 'command_code' | 'cline' | 'ollama_cloud'
-/**
- * 账号平台：内置平台，或后端平台清单中新登记的平台（任意字符串）。
- * `string & {}` 保留内置平台的字面量补全。
- */
+export type KnownAccountPlatform = 'anthropic' | 'openai' | 'gemini' | 'antigravity' | 'grok' | 'agnes' | 'deepseek' | 'kimi' | 'nvidia' | 'tokenrhythm' | 'tierflow' | 'senseaudio' | 'zhipu' | 'chatanywhere' | 'glm' | 'modelscope' | 'dashscope' | 'minimax' | 'volcengine' | 'sensenova' | 'opencode_go' | 'typesafe' | 'command_code' | 'cline'
+/** Registered platforms retain literal completion while accepting catalog extensions. */
 export type AccountPlatform = KnownAccountPlatform | (string & {})
 export type AccountType = 'oauth' | 'setup-token' | 'apikey' | 'upstream' | 'bedrock' | 'service_account'
 export type OAuthAddMethod = 'oauth' | 'setup-token'

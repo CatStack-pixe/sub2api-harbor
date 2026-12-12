@@ -33,7 +33,7 @@ func TestOpenAICompatibleTextTargetAllowsCompositeProviders(t *testing.T) {
 		{model: "grok-4.3", platform: service.PlatformGrok},
 		{model: "kimi-k2-thinking", platform: service.PlatformKimi},
 		{model: "k3", platform: service.PlatformKimi},
-		{model: "glm-5.2", platform: service.PlatformZhipu},
+		{model: "glm-5.2", platform: service.PlatformGLM},
 		{model: "deepseek-v3.2", platform: service.PlatformDeepseek},
 		{model: "MiniMax-M3", platform: service.PlatformMiniMax},
 	}
@@ -139,9 +139,6 @@ func TestOpenAIReasoningEffortPolicyForCompositeTarget(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, changed)
 	require.JSONEq(t, `{"reasoning":{"effort":"medium"}}`, string(got))
-	requested := service.RequestedReasoningEffortFromContext(openAICtx.Request.Context())
-	require.NotNil(t, requested)
-	require.Equal(t, "max", *requested)
 
 	bindOpenAIReasoningEffortPolicyForMessagesRequest(openAICtx, apiKey, []byte(`{"output_config":{"effort":"max"}}`))
 	bound, changed, err := service.ApplyOpenAIReasoningEffortPolicyFromContext(openAICtx.Request.Context(), body)

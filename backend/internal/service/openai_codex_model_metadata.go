@@ -26,6 +26,8 @@ func applyCodexToolCapabilities(dst, src map[string]json.RawMessage, overwrite b
 		if len(value) == 0 {
 			continue
 		}
+		// Codex decodes service_tiers as a required array and rejects the whole
+		// models manifest on null, so an undeclared tier list is advertised as [].
 		if field == "service_tiers" && bytes.Equal(value, []byte("null")) {
 			value = []byte("[]")
 		}
@@ -165,7 +167,10 @@ func codexModelRoutingAccountIDs(group *Group, modelID string) []int64 {
 }
 
 func codexAccountServesPlatformModel(account *Account, platform, modelID string) bool {
-	return account.Platform == platform ||
+	if account == nil {
+		return false
+	}
+	return codexAccountPlatformMatches(platform, account) ||
 		(account.Platform == PlatformAntigravity && mixedListingAccountAllowed(platform, account) &&
 			mixedListingModelAllowed(platform, modelID))
 }
@@ -263,6 +268,12 @@ func groupCodexModelMetadata(
 			}
 			missingMetadata = true
 		}
+		// ChatAnywhere uses the OpenAI-compatible gateway but does not expose
+		// multimodal input through this Codex surface. Keep that restriction
+		// even when an upstream metadata snapshot claims image support.
+		if account.Platform == PlatformChatAnywhere {
+			metadata.InputModalities = []string{"text"}
+		}
 		metadata.CodexToolCapabilities = accountCodexToolCapabilities(account, lookupModel)
 		candidates = append(candidates, metadata)
 	}
@@ -350,6 +361,7 @@ func intersectUpstreamModelMetadata(modelID string, candidates []UpstreamModelMe
 			case "supports_search_tool", "use_responses_lite":
 				fallback = json.RawMessage("false")
 			case "service_tiers":
+				// Conflicting peers must not advertise any tier, and Codex requires an array.
 				fallback = json.RawMessage("[]")
 			}
 			result.CodexToolCapabilities[field] = fallback

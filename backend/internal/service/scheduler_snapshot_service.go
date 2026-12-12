@@ -705,15 +705,8 @@ func (s *SchedulerSnapshotService) handleBulkAccountEvent(ctx context.Context, p
 			continue
 		}
 		accountGroupIDs := s.normalizeGroupIDs(account.GroupIDs)
-		switch {
-		case account.Platform != PlatformAntigravity && isConcreteRequestPlatform(account.Platform):
-			addPlatformGroups(account.Platform, accountGroupIDs)
-		case account.Platform == PlatformAntigravity:
-			// 批量更新可能刚关闭 mixed_scheduling，仍需清理两个兼容平台的旧快照。
-			addPlatformGroups(PlatformAntigravity, accountGroupIDs)
-			addPlatformGroups(PlatformAnthropic, accountGroupIDs)
-			addPlatformGroups(PlatformGemini, accountGroupIDs)
-		default:
+		platforms := schedulerPlatformsForAccount(account)
+		if len(platforms) == 0 {
 			return s.rebuildByGroupIDs(ctx, rebuildGroupIDs, "account_bulk_change", seen)
 		}
 		if account.Platform == PlatformAntigravity {
@@ -936,9 +929,34 @@ func (s *SchedulerSnapshotService) rebuildByAccount(ctx context.Context, account
 	return s.rebuildBuckets(ctx, buckets, reason)
 }
 
-// schedulerSnapshotPlatforms 返回需要维护调度快照的全部具体平台（平台清单）。
 func schedulerSnapshotPlatforms() []string {
 	return domain.CompositePrecedencePlatformIDs()
+}
+
+// schedulerPlatformsForAccount returns each request-platform bucket whose
+// capability/protocol pool can contain account. Group membership is
+// intentionally independent from this routing projection.
+func schedulerPlatformsForAccount(account *Account) []string {
+	if account == nil {
+		return nil
+	}
+	accountPlatform := strings.TrimSpace(account.Platform)
+	if !isConcreteRequestPlatform(accountPlatform) {
+		return nil
+	}
+	platforms := schedulerSnapshotPlatforms()
+	out := make([]string, 0, len(platforms))
+	for _, groupPlatform := range platforms {
+		if accountPlatformMatchesGroup(groupPlatform, accountPlatform) {
+			out = append(out, groupPlatform)
+			continue
+		}
+		if accountPlatform == PlatformAntigravity && account.IsMixedSchedulingEnabled() &&
+			(groupPlatform == PlatformAnthropic || groupPlatform == PlatformGemini) {
+			out = append(out, groupPlatform)
+		}
+	}
+	return out
 }
 
 // 生命周期辅助函数有意排除 group0；full rebuild 构造 group0 canonical 集时必须显式调用 canonical helper。
@@ -1590,6 +1608,13 @@ func (s *SchedulerSnapshotService) loadAccountsFromDB(ctx context.Context, bucke
 	if useMixed {
 		platforms = append(platforms, PlatformAntigravity)
 	}
+	if groupID != nil {
+		platforms = accountPlatformsForGroupPlatform(bucket.Platform)
+		if useMixed {
+			platforms = append(platforms, PlatformAntigravity)
+		}
+	}
+
 	// Cache the configured pool, as model availability does. Time-based blocks
 	// must be checked on each read so expiry needs no write or outbox event.
 	accounts, err := s.accountRepo.ListModelAvailabilityCandidates(ctx, groupID, platforms, s.cfg.UsesSharedSimpleModePool())

@@ -534,9 +534,19 @@ export default {
       kimi: 'Kimi',
       zhipu: 'Zhipu GLM',
       deepseek: 'DeepSeek',
+      agnes: 'Agnes',
+      nvidia: 'NVIDIA',
+      tokenrhythm: 'TokenRhythm',
+      tierflow: 'Tierflow',
+      senseaudio: 'SenseAudio',
+      chatanywhere: 'ChatAnywhere',
+      glm: 'GLM',
+      modelscope: 'ModelScope',
+      dashscope: 'DashScope',
       minimax: 'MiniMax',
-      opencode_go: 'OpenCode',
-      ollama_cloud: 'Ollama Cloud'
+      volcengine: 'Volcengine Ark',
+      sensenova: 'SenseNova',
+      opencode_go: 'OpenCode'
     },
     // Check modes (how a monitor performs its checks)
     checkMode: {
@@ -547,6 +557,7 @@ export default {
     // Quota snapshot rendering (MonitorQuotaView, shared by admin + user views)
     quota: {
       unavailable: 'Quota unavailable',
+      resetSoon: 'resetting',
       windows: {
         '5h': '5h',
         '7d': '7d',

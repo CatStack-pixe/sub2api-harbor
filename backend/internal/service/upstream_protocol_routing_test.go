@@ -60,7 +60,11 @@ func TestResolveUpstreamProtocol(t *testing.T) {
 		// 按入站协议分流（国产单一厂商 adaptive）
 		{"kimi adaptive anthropic inbound", adaptive(PlatformKimi), anthropic, "", anthropic},
 		{"kimi adaptive cc inbound", adaptive(PlatformKimi), cc, "", cc},
-		{"kimi adaptive responses inbound", adaptive(PlatformKimi), responses, "", responses},
+		{"kimi adaptive responses inbound bridges by default", adaptive(PlatformKimi), responses, "", cc},
+		{"kimi adaptive responses inbound explicit native endpoint", routingTestAccount(PlatformKimi, AccountTypeAPIKey, map[string]any{
+			"api_protocol":  APIProtocolAdaptive,
+			"api_base_urls": map[string]any{APIProtocolResponses: "https://native.example/v1"},
+		}, nil), responses, "", responses},
 		{"zhipu adaptive responses inbound falls back to cc", adaptive(PlatformZhipu), responses, "", cc},
 		{"zhipu adaptive anthropic inbound", adaptive(PlatformZhipu), anthropic, "", anthropic},
 

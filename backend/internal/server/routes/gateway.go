@@ -82,13 +82,31 @@ func RegisterGatewayRoutes(
 	// 合成路由改写之前，白名单的拒绝响应保持不变。
 	rejectConflictingFields := middleware.RejectConflictingRequestFields()
 
-	// 单目标与账号池统一走 dispatcher：池候选全属 OpenAI 兼容族进 OpenAI
-	// CountTokens，其余（跨族池 / 非兼容族单目标）落通用网关。
-	countTokensHandler := func(c *gin.Context) {
-		dispatchOpenAICompatibleCountTokens(c, h.OpenAIGateway.CountTokens, h.OpenAIGateway.GrokCountTokens, h.Gateway.CountTokens)
+	isOpenAIResponsesCompatibleGatewayPlatform := func(c *gin.Context) bool {
+		// openai、grok 与多协议 API Key 供应商经 OpenAI 网关转发（平台清单）。
+		return domain.UsesOpenAIGateway(getGroupPlatform(c))
 	}
-	codexModelsHandler := func(c *gin.Context) {
-		dispatchCodexModelsGateway(c, h.OpenAIGateway.CodexModels, h.Gateway.CodexModels)
+	isOpenAIMessagesCompatibleGatewayPlatform := func(c *gin.Context) bool {
+		return isOpenAIMessagesCompatiblePlatform(getGroupPlatform(c))
+	}
+	isOpenAIChatCompatibleGatewayPlatform := func(c *gin.Context) bool {
+		if isOpenAIResponsesCompatibleGatewayPlatform(c) {
+			return true
+		}
+		return getGroupPlatform(c) == service.PlatformNvidia
+	}
+	countTokensHandler := func(c *gin.Context) {
+		switch platform := getGroupPlatform(c); {
+		case platform == service.PlatformGrok || platform == service.PlatformAgnes || platform == service.PlatformNvidia ||
+			platform == service.PlatformChatAnywhere || platform == service.PlatformGLM || platform == service.PlatformModelScope ||
+			platform == service.PlatformDashScope || platform == service.PlatformVolcengine || platform == service.PlatformSenseNova ||
+			platform == service.PlatformSenseAudio || platform == service.PlatformTierflow:
+			h.OpenAIGateway.GrokCountTokens(c)
+		case domain.UsesOpenAIGateway(platform):
+			h.OpenAIGateway.CountTokens(c)
+		default:
+			h.Gateway.CountTokens(c)
+		}
 	}
 	codexModelsHandler := func(c *gin.Context) {
 		dispatchCodexModelsGateway(c, h.OpenAIGateway.CodexModels, h.Gateway.CodexModels)
@@ -233,7 +251,11 @@ func RegisterGatewayRoutes(
 	{
 		// /v1/messages: auto-route based on group platform
 		gateway.POST("/messages", func(c *gin.Context) {
-			dispatchOpenAICompatibleGateway(c, h.OpenAIGateway.Messages, h.Gateway.Messages)
+			if isOpenAIMessagesCompatibleGatewayPlatform(c) {
+				h.OpenAIGateway.Messages(c)
+				return
+			}
+			h.Gateway.Messages(c)
 		})
 		// System One carries only JSON text; groupBodyLimit applies the text body limit.
 		gateway.POST("/systemone", h.Gateway.SystemOne)
@@ -263,7 +285,11 @@ func RegisterGatewayRoutes(
 		})
 		// OpenAI Chat Completions API: auto-route based on group platform
 		gateway.POST("/chat/completions", func(c *gin.Context) {
-			dispatchOpenAICompatibleGateway(c, h.OpenAIGateway.ChatCompletions, h.Gateway.ChatCompletions)
+			if isOpenAIChatCompatibleGatewayPlatform(c) {
+				h.OpenAIGateway.ChatCompletions(c)
+				return
+			}
+			h.Gateway.ChatCompletions(c)
 		})
 		gateway.POST("/embeddings", func(c *gin.Context) {
 			if !isOpenAIOnlyEndpointGatewayPlatform(c) {
@@ -424,7 +450,11 @@ func RegisterGatewayRoutes(
 	}
 	// OpenAI Chat Completions API（不带v1前缀的别名）— auto-route based on group platform
 	rootRoute(http.MethodPost, "/chat/completions", bodyLimit, func(c *gin.Context) {
-		dispatchOpenAICompatibleGateway(c, h.OpenAIGateway.ChatCompletions, h.Gateway.ChatCompletions)
+		if isOpenAIChatCompatibleGatewayPlatform(c) {
+			h.OpenAIGateway.ChatCompletions(c)
+			return
+		}
+		h.Gateway.ChatCompletions(c)
 	})
 	rootRoute(http.MethodPost, "/embeddings", textBodyLimit, func(c *gin.Context) {
 		if !isOpenAIOnlyEndpointGatewayPlatform(c) {

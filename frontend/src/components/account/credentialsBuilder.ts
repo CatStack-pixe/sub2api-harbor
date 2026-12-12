@@ -51,7 +51,26 @@ export interface HeaderOverrideRow {
 
 /** 请求头覆写资格（与后端 IsHeaderOverrideEligible 保持一致） */
 export function isHeaderOverrideCapable(platform: string, type: string): boolean {
-  if (platform === 'anthropic' || platform === 'openai' || isMultiProtocolApiKeyPlatform(platform)) {
+  if (
+    platform === 'anthropic' ||
+    platform === 'openai' ||
+    platform === 'agnes' ||
+    platform === 'kimi' ||
+    platform === 'zhipu' ||
+    platform === 'deepseek' ||
+    platform === 'nvidia' ||
+    platform === 'tokenrhythm' ||
+    platform === 'tierflow' ||
+    platform === 'senseaudio' ||
+    platform === 'chatanywhere' ||
+    platform === 'glm' ||
+    platform === 'modelscope' ||
+    platform === 'dashscope' ||
+    platform === 'minimax' ||
+    platform === 'volcengine' ||
+    platform === 'sensenova' ||
+    isMultiProtocolApiKeyPlatform(platform)
+  ) {
     return type === 'apikey'
   }
   if (platform === 'grok') {
@@ -365,6 +384,11 @@ export function isMultiProtocolApiKeyPlatform(platform: string): boolean {
   return !!getProviderProfile(platform)
 }
 
+/** Harbor keeps its dedicated SenseNova / SenseAudio credential editors. */
+export function usesMultiProtocolAccountForm(platform: string): boolean {
+  return isMultiProtocolApiKeyPlatform(platform) && platform !== 'sensenova' && platform !== 'senseaudio'
+}
+
 /** 供应商在该接入模式下是否提供某协议的原生端点（未知模式按默认模式）。 */
 export function providerSupportsProtocol(platform: string, mode: string | undefined, protocol: CnNativeApiProtocol): boolean {
   return !!getProviderMode(platform, mode)?.base_urls[protocol]
@@ -523,9 +547,12 @@ export function cloneOpenCodeGoProtocolRules(
   return rules.map(rule => buildRule(rule.pattern, rule.protocol, rule.extraProtocols))
 }
 
-export function parseOpenCodeGoProtocolRules(raw: unknown): OpenCodeGoProtocolRule[] | null {
+export function parseOpenCodeGoProtocolRules(
+  raw: unknown,
+  fallbackRules: OpenCodeGoProtocolRule[] = DEFAULT_OPENCODE_GO_PROTOCOL_RULES
+): OpenCodeGoProtocolRule[] | null {
   if (raw == null) return null
-  if (!Array.isArray(raw)) return cloneOpenCodeGoProtocolRules()
+  if (!Array.isArray(raw)) return cloneOpenCodeGoProtocolRules(fallbackRules)
   const rules: OpenCodeGoProtocolRule[] = []
   for (const item of raw) {
     if (!item || typeof item !== 'object') continue
@@ -559,7 +586,7 @@ export function applyOpenCodeGoProtocolRules(
       return entry
     })
     .filter(rule => rule.pattern.length > 0)
-  if (serialized.length > 0 || mode === 'edit') {
+  if (serialized.length > 0 || mode === 'edit' || rules.length === 0) {
     credentials[OPENCODE_GO_PROTOCOL_RULES_KEY] = serialized
   }
 }
@@ -577,10 +604,8 @@ export const CN_BASE_URL_PRESETS: Record<CnProviderPlatform, CnBaseUrlPreset[]> 
   kimi: [
     { mode: 'payg', protocol: 'chat_completions', label: 'Moonshot', url: 'https://api.moonshot.cn/v1' },
     { mode: 'payg', protocol: 'anthropic', label: 'Moonshot Anthropic', url: 'https://api.moonshot.cn/anthropic' },
-    { mode: 'payg', protocol: 'responses', label: 'Moonshot Responses', url: 'https://api.moonshot.cn/v1' },
     { mode: 'coding', protocol: 'chat_completions', label: 'Kimi For Coding', url: 'https://api.kimi.com/coding/v1' },
-    { mode: 'coding', protocol: 'anthropic', label: 'Kimi Coding Anthropic', url: 'https://api.kimi.com/coding' },
-    { mode: 'coding', protocol: 'responses', label: 'Kimi Coding Responses', url: 'https://api.kimi.com/coding/v1' }
+    { mode: 'coding', protocol: 'anthropic', label: 'Kimi Coding Anthropic', url: 'https://api.kimi.com/coding' }
   ],
   zhipu: [
     { mode: 'payg', protocol: 'chat_completions', label: 'GLM PaaS', url: 'https://open.bigmodel.cn/api/paas/v4' },

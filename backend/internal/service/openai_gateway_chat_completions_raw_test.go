@@ -734,7 +734,9 @@ func TestForwardAsRawChatCompletions_TruncatedStreamAfterOutputFailsRequest(t *t
 	require.NotEmpty(t, message)
 	// 已写出的内容保持原样透传，客户端拿到的仍是它已经收到的那部分。
 	require.Contains(t, rec.Body.String(), `"content":"half an ans"`)
-	require.NotContains(t, rec.Body.String(), "data: [DONE]")
+	// Keep the fork's explicit SSE error and closing sentinel for direct callers.
+	require.Contains(t, rec.Body.String(), `"upstream_stream_truncated"`)
+	require.Contains(t, rec.Body.String(), "data: [DONE]")
 
 	rawEvents, ok := c.Get(OpsUpstreamErrorsKey)
 	require.True(t, ok)
@@ -961,6 +963,9 @@ func TestForwardAsRawChatCompletions_ClientDisconnectTruncationStillBills(t *tes
 	result, err := svc.forwardAsRawChatCompletions(context.Background(), c, rawChatCompletionsTestAccount(), body, "")
 	require.NoError(t, err)
 	require.NotNil(t, result)
+	require.True(t, result.ClientDisconnect)
+	_, recorded := c.Get(OpsUpstreamErrorsKey)
+	require.False(t, recorded, "client disconnect must not be recorded as an upstream failure")
 }
 
 // 客户端取消会连带取消上游请求，上游读因此报 context.Canceled：同样不判为上游截断。
@@ -968,9 +973,11 @@ func TestForwardAsRawChatCompletions_ClientCancelTruncationStillBills(t *testing
 	gin.SetMode(gin.TestMode)
 
 	body := []byte(`{"model":"deepseek-v4-pro","messages":[{"role":"user","content":"hello"}],"stream":true}`)
-	rec := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(rec)
-	c.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", bytes.NewReader(body))
+	requestCtx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	writer := &cancelOnFirstWriteResponseWriter{cancel: cancel}
+	c, _ := gin.CreateTestContext(writer)
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", bytes.NewReader(body)).WithContext(requestCtx)
 	c.Request.Header.Set("Content-Type", "application/json")
 
 	upstream := &httpUpstreamRecorder{resp: &http.Response{
@@ -990,6 +997,45 @@ func TestForwardAsRawChatCompletions_ClientCancelTruncationStillBills(t *testing
 	result, err := svc.forwardAsRawChatCompletions(context.Background(), c, rawChatCompletionsTestAccount(), body, "")
 	require.NoError(t, err)
 	require.NotNil(t, result)
+	require.ErrorIs(t, requestCtx.Err(), context.Canceled)
+	require.True(t, result.ClientDisconnect)
+	_, recorded := c.Get(OpsUpstreamErrorsKey)
+	require.False(t, recorded, "client cancellation must not be recorded as an upstream failure")
+}
+
+func TestStreamRawChatCompletions_UpstreamContextErrorWithLiveClientRemainsIncomplete(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, upstreamErr := range []error{context.Canceled, context.DeadlineExceeded} {
+		t.Run(upstreamErr.Error(), func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(rec)
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+			proxyID := int64(31)
+			account := rawChatCompletionsTestAccount()
+			account.ProxyID = &proxyID
+			svc := &OpenAIGatewayService{cfg: rawChatCompletionsTestConfig()}
+			svc.openaiProxyStreamCircuit = newOpenAIProxyStreamCircuit(openAIProxyStreamCircuitSettings{
+				failureThreshold: 1, failureWindow: time.Minute, quarantineTTL: time.Minute, maxEntries: 16,
+			})
+			resp := &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     http.Header{"Content-Type": []string{"text/event-stream"}},
+				Body: &openAIChatStreamReadErrorCloser{
+					payload: []byte(`data: {"choices":[{"index":0,"delta":{"content":"partial"}}]}` + "\n\n"),
+					err:     upstreamErr,
+				},
+			}
+
+			result, err := svc.streamRawChatCompletions(c, resp, account, "gpt-5.4", "gpt-5.4", "gpt-5.4", nil, nil, time.Now(), 0)
+			require.ErrorIs(t, err, upstreamErr)
+			require.Contains(t, err.Error(), "stream usage incomplete")
+			require.NotNil(t, result)
+			require.False(t, result.ClientDisconnect)
+			require.NoError(t, c.Request.Context().Err())
+			require.Contains(t, rec.Body.String(), `"content":"partial"`)
+			require.Zero(t, svc.getOpenAIProxyStreamCircuit().activeBlockCount(time.Now()))
+		})
+	}
 }
 
 func TestOpenAIRawStreamTerminalState(t *testing.T) {

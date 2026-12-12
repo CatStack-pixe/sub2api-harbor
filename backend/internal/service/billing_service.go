@@ -18,6 +18,14 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/xai"
 )
 
+// GPT-5.4 long-context billing switches to the higher published multipliers
+// once the input context exceeds the long-context threshold.
+const (
+	openAIGPT54LongContextInputThreshold   = 272000
+	openAIGPT54LongContextInputMultiplier  = 2.0
+	openAIGPT54LongContextOutputMultiplier = 1.5
+)
+
 // APIKeyRateLimitCacheData holds rate limit usage data cached in Redis.
 type APIKeyRateLimitCacheData struct {
 	Usage5h  float64 `json:"usage_5h"`
@@ -600,6 +608,9 @@ func (s *BillingService) initFallbackPricing() {
 		CacheReadPricePerToken:         0.25e-6, // $0.25 per MTok
 		CacheReadPricePerTokenPriority: 0.5e-6,  // $0.5 per MTok
 		SupportsCacheBreakdown:         false,
+		LongContextInputThreshold:      openAIGPT54LongContextInputThreshold,
+		LongContextInputMultiplier:     openAIGPT54LongContextInputMultiplier,
+		LongContextOutputMultiplier:    openAIGPT54LongContextOutputMultiplier,
 	}
 	// OpenAI GPT-5.5 官方价格；Fast 为标准价 2.5 倍。
 	// Source: https://platform.openai.com/docs/pricing
@@ -607,18 +618,24 @@ func (s *BillingService) initFallbackPricing() {
 		InputPricePerToken:  5e-6,
 		OutputPricePerToken: 30e-6,
 		// 官方未列独立 cache-write 价；内部出现 cache creation token 时按输入价兜底。
-		CacheCreationPricePerToken: 5e-6,
-		CacheReadPricePerToken:     0.5e-6,
-		SupportsCacheBreakdown:     false,
+		CacheCreationPricePerToken:  5e-6,
+		CacheReadPricePerToken:      0.5e-6,
+		SupportsCacheBreakdown:      false,
+		LongContextInputThreshold:   openAIGPT54LongContextInputThreshold,
+		LongContextInputMultiplier:  openAIGPT54LongContextInputMultiplier,
+		LongContextOutputMultiplier: openAIGPT54LongContextOutputMultiplier,
 	}, 2.5)
 	// GPT-5.5 Pro 当前不提供 Fast；保留标准、Flex 和长上下文 fallback 价格。
 	s.fallbackPrices["gpt-5.5-pro"] = &ModelPricing{
 		InputPricePerToken:  30e-6,
 		OutputPricePerToken: 180e-6,
 		// 官方未列独立 cached-input/cache-write 价；内部出现对应 token 时按输入价兜底。
-		CacheCreationPricePerToken: 30e-6,
-		CacheReadPricePerToken:     30e-6,
-		SupportsCacheBreakdown:     false,
+		CacheCreationPricePerToken:  30e-6,
+		CacheReadPricePerToken:      30e-6,
+		SupportsCacheBreakdown:      false,
+		LongContextInputThreshold:   openAIGPT54LongContextInputThreshold,
+		LongContextInputMultiplier:  openAIGPT54LongContextInputMultiplier,
+		LongContextOutputMultiplier: openAIGPT54LongContextOutputMultiplier,
 	}
 
 	s.fallbackPrices["gpt-6-astra"] = &ModelPricing{
@@ -811,12 +828,6 @@ func (s *BillingService) initFallbackPricing() {
 		SupportsCacheBreakdown: false,
 	}
 
-	// TypeSafe Jev bills input tokens only: $0.042 per million tokens.
-	s.fallbackPrices["jev-latest"] = &ModelPricing{
-		InputPricePerToken:  0.042 / 1_000_000,
-		OutputPricePerToken: 0,
-	}
-
 	// ---- 智谱 GLM（中国大陆开放平台）----
 	// Source: https://bigmodel.cn/pricing (CNY per 1M tokens)
 	// 注意：CacheReadPricePerToken 即"缓存命中"价格，CacheCreationPricePerToken 留空（智谱未公开写入价，按 0 处理）。
@@ -830,18 +841,6 @@ func (s *BillingService) initFallbackPricing() {
 		SupportsCacheBreakdown: false,
 	}
 	s.fallbackPrices["glm-5.3"] = &ModelPricing{
-		InputPricePerToken:     1.4e-6, // $1.40 per MTok
-		OutputPricePerToken:    4.4e-6, // $4.40 per MTok
-		CacheReadPricePerToken: 0.26e-6,
-		SupportsCacheBreakdown: false,
-	}
-	s.fallbackPrices["glm-5.2"] = &ModelPricing{
-		InputPricePerToken:     1.4e-6, // $1.40 per MTok
-		OutputPricePerToken:    4.4e-6, // $4.40 per MTok
-		CacheReadPricePerToken: 0.26e-6,
-		SupportsCacheBreakdown: false,
-	}
-	s.fallbackPrices["glm-5.1"] = &ModelPricing{
 		InputPricePerToken:     1.4e-6, // $1.40 per MTok
 		OutputPricePerToken:    4.4e-6, // $4.40 per MTok
 		CacheReadPricePerToken: 0.26e-6,
@@ -1255,7 +1254,10 @@ func (s *BillingService) initFallbackPricing() {
 // getFallbackPricing 根据模型系列获取回退价格
 func (s *BillingService) getFallbackPricing(model string) *ModelPricing {
 	modelLower := normalizeAntigravityClaudeTierAlias(strings.ToLower(model))
-	if isGPTImage26Model(modelLower) {
+	if modelLower == AgnesDefaultModel {
+		return s.fallbackPrices[AgnesDefaultModel]
+	}
+	if modelLower == "gpt-image-2.6-flare" || modelLower == "gpt-image-2.6-sunburst" {
 		p := openAIGPTImage25FallbackPricing
 		return &ModelPricing{
 			InputPricePerToken: p.InputCostPerToken, CacheReadPricePerToken: p.CacheReadInputTokenCost,
@@ -1868,21 +1870,7 @@ func applyChannelTokenPriceOverrides(pricing *ModelPricing, channelPricing *Chan
 		pricing.CacheCreationPricePerTokenPriority = priority
 		pricing.CacheCreationPriceExplicit = true
 		pricing.CacheCreation5mPrice = *channelPricing.CacheWritePrice
-		if channelPricing.CacheWrite1hPrice == nil {
-			// Preserve the pre-split behavior for existing configurations: a lone
-			// cache_write_price continues to override both TTL tiers.
-			pricing.CacheCreation1hPrice = *channelPricing.CacheWritePrice
-		}
-	}
-	if channelPricing.CacheWrite1hPrice != nil {
-		pricing.CacheCreation1hPrice = *channelPricing.CacheWrite1hPrice
-		pricing.SupportsCacheBreakdown = true
-	}
-	if channelPricing.CacheWrite12hPrice != nil {
-		pricing.CacheCreation12hPricePerToken = channelPricing.CacheWrite12hPrice
-	} else if channelPricing.CacheWritePrice != nil {
-		// An existing flat operator price remains flat until 12h is configured.
-		pricing.CacheCreation12hPricePerToken = nil
+		pricing.CacheCreation1hPrice = *channelPricing.CacheWritePrice
 	}
 	if channelPricing.CacheWrite1hPrice != nil {
 		enableCacheCreationBreakdown(pricing)
@@ -1899,6 +1887,17 @@ func applyChannelTokenPriceOverrides(pricing *ModelPricing, channelPricing *Chan
 		pricing.CacheReadPricePerToken = *channelPricing.CacheReadPrice
 		pricing.CacheReadPricePerTokenPriority = priority
 	}
+}
+
+// Preserve the unsplit price when an explicit TTL override first enables
+// breakdown billing. Configuring only 1h must not make legacy 5m writes free.
+func enableCacheCreationBreakdown(pricing *ModelPricing) {
+	if pricing.SupportsCacheBreakdown {
+		return
+	}
+	pricing.CacheCreation5mPrice = pricing.CacheCreationPricePerToken
+	pricing.CacheCreation1hPrice = pricing.CacheCreationPricePerToken
+	pricing.SupportsCacheBreakdown = true
 }
 
 // --- 统一计费入口 ---
@@ -1946,9 +1945,10 @@ func (s *BillingService) CalculateCostUnified(input CostInput) (*CostBreakdown, 
 	resolved := input.Resolved
 	if resolved == nil {
 		resolved = input.Resolver.Resolve(input.Ctx, PricingInput{
-			Model:   input.Model,
-			GroupID: input.GroupID,
-			Group:   input.Group,
+			Model:     input.Model,
+			GroupID:   input.GroupID,
+			Group:     input.Group,
+			PricingAt: input.PricingAt,
 		})
 	}
 
@@ -2419,14 +2419,6 @@ func enforceOpenAIFastPricingRatio(pricing *ModelPricing, ratio float64) {
 	if pricing.CacheCreationPricePerToken > 0 {
 		pricing.CacheCreationPricePerTokenPriority = pricing.CacheCreationPricePerToken * ratio
 	}
-}
-
-// longContextMultiplierOrOne 把未配置（≤0）的长上下文倍率归一为 1。
-func longContextMultiplierOrOne(m float64) float64 {
-	if m <= 0 {
-		return 1
-	}
-	return m
 }
 
 func (s *BillingService) shouldApplySessionLongContextPricing(tokens UsageTokens, pricing *ModelPricing) bool {

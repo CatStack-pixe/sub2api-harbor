@@ -523,23 +523,6 @@ func (s *defaultOpenAIAccountScheduler) Select(
 		}
 	}
 
-	if req.GuardianParentAccountID > 0 {
-		parentReq := req
-		parentReq.StickyAccountID = req.GuardianParentAccountID
-		parentReq.PreserveStickyBinding = true
-		selection, _, err := s.selectBySessionHash(ctx, parentReq)
-		if err != nil {
-			return nil, decision, err
-		}
-		if selection != nil && selection.Account != nil {
-			decision.Layer = openAIAccountScheduleLayerGuardianParent
-			decision.StickySessionHit = true
-			decision.SelectedAccountID = selection.Account.ID
-			decision.SelectedAccountType = selection.Account.Type
-			return selection, decision, nil
-		}
-	}
-
 	if !req.StickyWeighted {
 		selection, escapedSticky, err := s.selectBySessionHash(ctx, req)
 		if err != nil {
@@ -617,13 +600,7 @@ func (s *defaultOpenAIAccountScheduler) selectBySessionHash(
 		clearBinding()
 		return nil, false, nil
 	}
-	// composite pool denied 平台：sticky 账号只是暂时排除——必须在
-	// shouldClearStickySession / recheck 等会 clearBinding 的分支之前跳过，
-	// 保留绑定回落其它候选。
-	if compositePoolPlatformDenied(ctx, account.Platform) {
-		return nil, false, nil
-	}
-	if shouldClearStickySession(account, req.RequestedModel) || !openAISchedulingPlatformMatchesAccount(ctx, account, req.Platform) || !account.IsOpenAICompatible() || !account.IsSchedulable() {
+	if shouldClearStickySession(account, req.RequestedModel) || !accountPlatformMatchesGroup(NormalizeOpenAICompatiblePlatform(req.Platform), account.Platform) || !account.IsOpenAICompatible() || !account.IsSchedulable() {
 		clearBinding()
 		return nil, false, nil
 	}
@@ -1602,7 +1579,7 @@ func (s *defaultOpenAIAccountScheduler) selectByLoadBalance(
 			filterStats.exclude("not_schedulable")
 			continue
 		}
-		if !openAISchedulingPlatformMatchesAccount(ctx, account, req.Platform) || !account.IsOpenAICompatible() {
+		if !accountPlatformMatchesGroup(NormalizeOpenAICompatiblePlatform(req.Platform), account.Platform) || !account.IsOpenAICompatible() {
 			filterStats.exclude("platform_mismatch")
 			continue
 		}
@@ -2784,6 +2761,21 @@ func (s *OpenAIGatewayService) ReportOpenAIAccountScheduleResult(account *Accoun
 	return healthTripped
 }
 
+// ReportOpenAIAccountScheduleLatency feeds measured stage latency into the
+// scheduler's bounded EWMA health signal. Missing or non-positive samples are
+// ignored, allowing callers to report only the stages they measured.
+func (s *OpenAIGatewayService) ReportOpenAIAccountScheduleLatency(account *Account, routingMs, upstreamMs int64) {
+	if s == nil || account == nil {
+		return
+	}
+	scheduler := s.getOpenAIAccountScheduler(context.Background())
+	if reporter, ok := scheduler.(interface {
+		ReportLatency(int64, int64, int64)
+	}); ok {
+		reporter.ReportLatency(account.ID, routingMs, upstreamMs)
+	}
+}
+
 // ObserveOpenAIAccountHealthFailure records failures that cannot reach the
 // scheduler-result path, for example after semantic response bytes were sent.
 func (s *OpenAIGatewayService) ObserveOpenAIAccountHealthFailure(ctx context.Context, account *Account, observedErr error) bool {
@@ -3011,6 +3003,7 @@ func buildOpenAIAccountSchedulerScoreSnapshot(
 	weights GatewayOpenAIWSSchedulerScoreWeightsView,
 	stickyWeightedEnabled bool,
 	oauthSchedulingRateMultiplier *float64,
+	runtimeStats ...*openAIAccountRuntimeStats,
 ) map[int64]OpenAIAccountSchedulerScoreSnapshot {
 	if len(accounts) == 0 {
 		return nil

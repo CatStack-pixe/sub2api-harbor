@@ -373,57 +373,28 @@ func TestBuildSchedulerMetadataAccount_KeepsGrokMediaEligibility(t *testing.T) {
 	})
 }
 
-func TestBuildSchedulerMetadataAccount_ProjectsGrokSubscriptionTier(t *testing.T) {
-	jwt := func(tier int) string {
-		return "e30." + base64.RawURLEncoding.EncodeToString([]byte(fmt.Sprintf(`{"tier":%d}`, tier))) + ".signature"
-	}
-
-	cases := []struct {
-		name         string
-		platform     string
-		token        string
-		saved        string
-		wantTier     string
-		wantEligible bool
-	}{
-		{"paid_live_jwt", service.PlatformGrok, jwt(7), "free", "supergrok_plus", true},
-		{"paid_saved_tier", service.PlatformGrok, "", "supergrok_plus", "supergrok_plus", true},
-		{"live_free_downgrade", service.PlatformGrok, jwt(0), "supergrok_plus", "free", false},
-		{"live_basic_downgrade", service.PlatformGrok, jwt(2), "supergrok_plus", "x_basic", false},
-		{"unclassified_billing", service.PlatformGrok, "", "", "", false},
-		{"malformed_token_fallback", service.PlatformGrok, "invalid", "supergrok_plus", "supergrok_plus", true},
-		{"other_platform_unchanged", service.PlatformOpenAI, jwt(7), "supergrok_plus", "", false},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			account := service.Account{
-				Platform: tc.platform,
-				Type:     service.AccountTypeOAuth,
-				Credentials: map[string]any{
-					"access_token":      tc.token,
-					"refresh_token":     "never-copy",
-					"subscription_tier": tc.saved,
+func TestBuildSchedulerMetadataAccount_KeepsUpstreamBillingProbeEnabled(t *testing.T) {
+	account := service.Account{
+		ID:       45,
+		Platform: service.PlatformTokenRhythm,
+		Type:     service.AccountTypeAPIKey,
+		Extra: map[string]any{
+			service.UpstreamBillingProbeEnabledExtraKey: true,
+			service.UpstreamBillingProbeExtraKey: map[string]any{
+				"status": service.UpstreamBillingProbeStatusOK,
+				"data": map[string]any{
+					"available_balance_cny": 1.5,
 				},
-				Extra: map[string]any{
-					"grok_billing_snapshot": map[string]any{
-						"status_code":         200,
-						"monthly_limit_cents": 0,
-					},
-				},
-			}
-
-			meta := buildSchedulerMetadataAccount(account)
-
-			require.Equal(t, tc.wantTier, meta.GetCredential("subscription_tier"))
-			require.NotContains(t, meta.Credentials, "access_token")
-			require.NotContains(t, meta.Credentials, "refresh_token")
-
-			eligible, _ := meta.GrokMediaGenerationEligibility()
-			require.Equal(t, tc.wantEligible, eligible)
-			require.Equal(t, tc.saved, account.GetCredential("subscription_tier"), "projection must not mutate original credentials")
-		})
+			},
+		},
 	}
+
+	got := buildSchedulerMetadataAccount(account)
+
+	require.Equal(t, true, got.Extra[service.UpstreamBillingProbeEnabledExtraKey])
+	probe, ok := got.Extra[service.UpstreamBillingProbeExtraKey].(map[string]any)
+	require.True(t, ok)
+	require.Equal(t, service.UpstreamBillingProbeStatusOK, probe["status"])
 }
 
 func TestBuildSchedulerMetadataAccount_KeepsSlimGroupMembership(t *testing.T) {

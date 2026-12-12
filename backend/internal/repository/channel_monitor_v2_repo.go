@@ -115,13 +115,6 @@ type channelMonitorV2Histogram struct {
 }
 
 func (r *channelMonitorV2Repository) GetDimensions(ctx context.Context, filter service.ChannelMonitorV2Filter, cfg service.ChannelMonitorV2Config) (*service.ChannelMonitorV2Dimensions, error) {
-	if channelMonitorV2RestrictedGroupScopeEmpty(filter, cfg) {
-		return &service.ChannelMonitorV2Dimensions{
-			Platforms: []service.ChannelMonitorV2Dimension{},
-			Groups:    []service.ChannelMonitorV2GroupDimension{},
-			Models:    []service.ChannelMonitorV2Dimension{},
-		}, nil
-	}
 	coverage, err := r.loadCoverage(ctx, filter)
 	if err != nil {
 		return nil, err
@@ -218,9 +211,6 @@ func (r *channelMonitorV2Repository) GetDimensions(ctx context.Context, filter s
 }
 
 func (r *channelMonitorV2Repository) GetSnapshot(ctx context.Context, filter service.ChannelMonitorV2Filter, cfg service.ChannelMonitorV2Config, admin bool) (*service.ChannelMonitorV2Snapshot, error) {
-	if channelMonitorV2RestrictedGroupScopeEmpty(filter, cfg) {
-		return &service.ChannelMonitorV2Snapshot{Trend: []service.ChannelMonitorV2TrendPoint{}}, nil
-	}
 	coverage, err := r.loadCoverage(ctx, filter)
 	if err != nil {
 		return nil, err
@@ -285,9 +275,6 @@ func (r *channelMonitorV2Repository) GetSnapshot(ctx context.Context, filter ser
 }
 
 func (r *channelMonitorV2Repository) GetModels(ctx context.Context, filter service.ChannelMonitorV2Filter, cfg service.ChannelMonitorV2Config, admin bool) (*service.ChannelMonitorV2List[service.ChannelMonitorV2ModelRow], error) {
-	if channelMonitorV2RestrictedGroupScopeEmpty(filter, cfg) {
-		return &service.ChannelMonitorV2List[service.ChannelMonitorV2ModelRow]{Items: []service.ChannelMonitorV2ModelRow{}}, nil
-	}
 	coverage, err := r.loadCoverage(ctx, filter)
 	if err != nil {
 		return nil, err
@@ -366,9 +353,6 @@ type channelMonitorV2MatrixAccumulator struct {
 }
 
 func (r *channelMonitorV2Repository) GetMatrix(ctx context.Context, filter service.ChannelMonitorV2Filter, cfg service.ChannelMonitorV2Config, groupBy service.ChannelMonitorV2GroupBy, admin bool) (*service.ChannelMonitorV2Matrix, error) {
-	if channelMonitorV2RestrictedGroupScopeEmpty(filter, cfg) {
-		return &service.ChannelMonitorV2Matrix{GroupBy: groupBy, Items: []service.ChannelMonitorV2MatrixRow{}}, nil
-	}
 	coverage, err := r.loadCoverage(ctx, filter)
 	if err != nil {
 		return nil, err
@@ -386,7 +370,7 @@ func (r *channelMonitorV2Repository) GetMatrix(ctx context.Context, filter servi
 	seedGroupIDs := configuredChannelMonitorV2GroupIDs(filter, cfg)
 	// Empty config group list means all groups — load active groups so matrix seed
 	// can materialize real platform/group rows (not bare platform placeholders).
-	if len(seedGroupIDs) == 0 && !filter.RestrictGroups &&
+	if len(seedGroupIDs) == 0 &&
 		(groupBy == service.ChannelMonitorV2GroupByPlatformGroup || groupBy == service.ChannelMonitorV2GroupByPlatformGroupModel) {
 		allIDs, loadErr := r.listActiveGroupIDs(ctx)
 		if loadErr != nil {
@@ -519,7 +503,7 @@ func seedChannelMonitorV2MatrixAccumulators(filter service.ChannelMonitorV2Filte
 	groupIDs := []int64{0}
 	if needsGroup {
 		groupIDs = configuredChannelMonitorV2GroupIDs(filter, cfg)
-		if len(groupIDs) == 0 && !filter.RestrictGroups {
+		if len(groupIDs) == 0 {
 			// Empty config group list means "all groups": use discovered active groups.
 			for id := range groupInfo {
 				groupIDs = append(groupIDs, id)
@@ -597,44 +581,15 @@ func channelMonitorV2CatalogFilter(filter service.ChannelMonitorV2Filter) servic
 }
 
 func configuredChannelMonitorV2GroupIDs(filter service.ChannelMonitorV2Filter, cfg service.ChannelMonitorV2Config) []int64 {
-	groups, empty := channelMonitorV2ScopedGroupIDs(filter, cfg)
-	if empty {
-		return []int64{}
-	}
-	return groups
-}
-
-func channelMonitorV2ScopedGroupIDs(filter service.ChannelMonitorV2Filter, cfg service.ChannelMonitorV2Config) ([]int64, bool) {
 	groups := append([]int64(nil), cfg.GroupIDs...)
-	if filter.RestrictGroups {
-		if len(groups) > 0 {
-			groups = intersectInt64(groups, filter.AllowedGroupIDs)
-		} else {
-			groups = append([]int64(nil), filter.AllowedGroupIDs...)
-		}
-		if len(groups) == 0 {
-			return nil, true
-		}
-	}
 	if len(filter.GroupIDs) > 0 {
 		if len(groups) > 0 {
 			groups = intersectInt64(groups, filter.GroupIDs)
 		} else {
 			groups = append([]int64(nil), filter.GroupIDs...)
 		}
-		if len(groups) == 0 {
-			return nil, true
-		}
 	}
-	return groups, false
-}
-
-func channelMonitorV2RestrictedGroupScopeEmpty(filter service.ChannelMonitorV2Filter, cfg service.ChannelMonitorV2Config) bool {
-	if !filter.RestrictGroups {
-		return false
-	}
-	_, empty := channelMonitorV2ScopedGroupIDs(filter, cfg)
-	return empty
+	return groups
 }
 
 type channelMonitorV2GroupInfo struct {
@@ -749,13 +704,6 @@ func (r *channelMonitorV2Repository) loadErrorDetails(ctx context.Context, filte
 		"current_error.created_at < $2",
 		"NOT current_error.is_count_tokens",
 		"(COALESCE(current_error.status_code, 0) >= 400 OR current_error.error_type = 'cyber_policy')",
-		`(NULLIF(current_error.request_id, '') IS NULL OR NOT EXISTS (
-				SELECT 1 FROM ops_error_logs newer
-				WHERE newer.request_id = current_error.request_id
-				  AND NOT newer.is_count_tokens
-				  AND (COALESCE(newer.status_code, 0) >= 400 OR newer.error_type = 'cyber_policy')
-				  AND (newer.created_at, newer.id) > (current_error.created_at, current_error.id)
-		))`,
 	}
 	args := []any{filter.Start, filter.End}
 	platforms := channelMonitorV2EnabledPlatforms(cfg)
@@ -768,14 +716,32 @@ func (r *channelMonitorV2Repository) loadErrorDetails(ctx context.Context, filte
 	} else {
 		conditions = append(conditions, "FALSE")
 	}
-	groups, groupScopeEmpty := channelMonitorV2ScopedGroupIDs(filter, cfg)
+	groups := cfg.GroupIDs
+	groupScopeEmpty := false
+	if len(filter.GroupIDs) > 0 {
+		if len(groups) > 0 {
+			groups = intersectInt64(groups, filter.GroupIDs)
+			groupScopeEmpty = len(groups) == 0
+		} else {
+			groups = filter.GroupIDs
+		}
+	}
 	if groupScopeEmpty {
 		conditions = append(conditions, "FALSE")
 	} else if len(groups) > 0 {
 		args = append(args, pq.Array(groups))
 		conditions = append(conditions, fmt.Sprintf("COALESCE(current_error.group_id, 0) = ANY($%d)", len(args)))
 	}
-	query := `SELECT
+	query := `WITH latest_request_errors AS (
+			SELECT DISTINCT ON (request_id)
+				request_id, created_at, id
+			FROM ops_error_logs
+			WHERE NULLIF(request_id, '') IS NOT NULL
+			  AND NOT is_count_tokens
+			  AND (COALESCE(status_code, 0) >= 400 OR error_type = 'cyber_policy')
+			ORDER BY request_id, created_at DESC, id DESC
+		)
+		SELECT
 			lower(COALESCE(NULLIF(TRIM(current_error.platform), ''), 'unknown')) AS platform,
 			COALESCE(current_error.group_id, 0) AS group_id,
 			COALESCE(NULLIF(TRIM(current_error.requested_model), ''), NULLIF(TRIM(current_error.model), ''), 'unknown') AS model,
@@ -787,7 +753,11 @@ func (r *channelMonitorV2Repository) loadErrorDetails(ctx context.Context, filte
 			LEFT(COALESCE(NULLIF(current_error.upstream_error_message, ''), NULLIF(current_error.error_message, ''), NULLIF(current_error.upstream_error_detail, ''), NULLIF(current_error.error_body, ''), current_error.error_type, ''), 600) AS message,
 			COUNT(*) AS count
 		FROM ops_error_logs current_error
+		LEFT JOIN latest_request_errors newer
+			ON newer.request_id = current_error.request_id
+			AND (newer.created_at, newer.id) > (current_error.created_at, current_error.id)
 		WHERE ` + strings.Join(conditions, " AND ") + `
+		  AND (NULLIF(current_error.request_id, '') IS NULL OR newer.request_id IS NULL)
 		GROUP BY 1,2,3,4,5,6,7,8,9
 		ORDER BY count DESC
 		LIMIT 400`
@@ -1172,7 +1142,16 @@ func channelMonitorV2Where(filter service.ChannelMonitorV2Filter, cfg service.Ch
 	} else {
 		conditions = append(conditions, "FALSE")
 	}
-	groups, groupScopeEmpty := channelMonitorV2ScopedGroupIDs(filter, cfg)
+	groups := cfg.GroupIDs
+	groupScopeEmpty := false
+	if len(filter.GroupIDs) > 0 {
+		if len(groups) > 0 {
+			groups = intersectInt64(groups, filter.GroupIDs)
+			groupScopeEmpty = len(groups) == 0
+		} else {
+			groups = filter.GroupIDs
+		}
+	}
 	if groupScopeEmpty {
 		conditions = append(conditions, "FALSE")
 	} else if len(groups) > 0 {

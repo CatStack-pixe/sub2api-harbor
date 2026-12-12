@@ -539,9 +539,19 @@ export default {
       kimi: 'Kimi',
       zhipu: '智谱 GLM',
       deepseek: 'DeepSeek',
+      agnes: 'Agnes',
+      nvidia: 'NVIDIA',
+      tokenrhythm: 'TokenRhythm',
+      tierflow: 'Tierflow / 清枢智汇',
+      senseaudio: 'SenseAudio',
+      chatanywhere: 'ChatAnywhere',
+      glm: 'GLM',
+      modelscope: 'ModelScope',
+      dashscope: 'DashScope',
       minimax: 'MiniMax',
-      opencode_go: 'OpenCode',
-      ollama_cloud: 'Ollama Cloud'
+      volcengine: 'Volcengine Ark',
+      sensenova: 'SenseNova',
+      opencode_go: 'OpenCode'
     },
     // 检查模式（监控条目的工作方式）
     checkMode: {
@@ -552,6 +562,7 @@ export default {
     // 配额快照展示（MonitorQuotaView，管理端与用户端共用）
     quota: {
       unavailable: '配额信息不可用',
+      resetSoon: '即将重置',
       windows: {
         '5h': '5 小时',
         '7d': '7 天',

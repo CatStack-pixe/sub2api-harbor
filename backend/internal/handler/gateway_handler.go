@@ -1162,7 +1162,6 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 				inboundEndpoint := GetInboundEndpoint(c)
 				upstreamEndpoint := GetUpstreamEndpoint(c, account.Platform)
 
-				stampForwardRequestedReasoningEffort(result, service.NormalizeClaudeOutputEffort(attemptParsedReq.OutputEffort))
 				if result.ReasoningEffort == nil {
 					result.ReasoningEffort = service.NormalizeClaudeOutputEffort(attemptParsedReq.OutputEffort)
 				}
@@ -1400,18 +1399,16 @@ func (h *GatewayHandler) Models(c *gin.Context) {
 
 	if platform == service.PlatformOpenAI && apiKey != nil && apiKey.Group != nil &&
 		apiKey.Group.Platform == service.PlatformOpenAI && apiKey.Group.CodexModelsManifestConfig.Enabled {
-		h.pinnedOpenAIModels(c, apiKey.Group)
+		h.pinnedOpenAIModels(c, apiKey)
 		return
 	}
 
 	if platform == service.PlatformComposite {
-		availableModels := h.compositeAvailableModels(c.Request.Context(), groupID, "", true)
-		if apiKey != nil && apiKey.Group != nil && apiKey.Group.ModelAllowlistEnabled() {
-			source := availableModels
-			if len(source) == 0 {
-				source = defaultModelIDsForPlatform(service.PlatformComposite)
-			}
-			writeAllowlistedModelsList(c, service.PlatformComposite, apiKey.Group.ModelAllowlist.FilterForListing(source))
+		availableModels, literalAliases := h.compositeAvailableModelsAndAliases(c.Request.Context(), groupID, "", true)
+		if apiKey != nil && apiKey.Group != nil && apiKey.Group.CustomModelsListEnabled() {
+			availableModels = filterModelsByCustomListWithLiteralAliases(availableModels, defaultModelIDsForPlatform(service.PlatformComposite), apiKey.Group.ModelsListConfig.Models, literalAliases)
+			availableModels = filterAPIKeyModels(apiKey, availableModels)
+			writeCustomModelsList(c, service.PlatformComposite, availableModels)
 			return
 		}
 		if apiKey != nil && apiKey.Group != nil && apiKey.Group.ModelAllowlistEnabled() {
@@ -1432,12 +1429,16 @@ func (h *GatewayHandler) Models(c *gin.Context) {
 	}
 
 	// Get available models from account configurations for the selected group platform.
-	availableModels := h.gatewayService.GetAvailableModels(c.Request.Context(), groupID, platform)
+	directory := h.gatewayService.GetAvailableModelDirectory(c.Request.Context(), groupID, platform)
+	availableModels := directory.ModelIDs
+	group := (*service.Group)(nil)
+	if apiKey != nil {
+		group = apiKey.Group
+	}
+	if group != nil && group.RequestModelMappingEnabled() {
+		availableModels = groupRequestModelAliases(group)
+	}
 	if platform == service.PlatformAnthropic {
-		var group *service.Group
-		if apiKey != nil {
-			group = apiKey.Group
-		}
 		source := availableModels
 		if group != nil && group.ModelAllowlistEnabled() {
 			source = modelListingSource(platform, availableModels, defaultModelIDsForPlatform(platform))
@@ -1449,9 +1450,13 @@ func (h *GatewayHandler) Models(c *gin.Context) {
 			availableModels = expanded
 		}
 	}
-	if apiKey != nil && apiKey.Group != nil && apiKey.Group.ModelAllowlistEnabled() {
-		source := modelListingSource(platform, availableModels, defaultModelIDsForPlatform(platform))
-		writeAllowlistedModelsList(c, platform, apiKey.Group.ModelAllowlist.FilterForListing(source))
+	if apiKey != nil && apiKey.Group != nil && apiKey.Group.RequestModelMappingEnabled() {
+		if apiKey.Group.CustomModelsListEnabled() {
+			availableModels = filterModelsByCustomList(availableModels, nil, apiKey.Group.ModelsListConfig.Models)
+		}
+		availableModels = directory.FilterRetiredModelsForGroup(availableModels, apiKey.Group)
+		availableModels = filterAPIKeyModels(apiKey, availableModels)
+		writeCustomModelsList(c, platform, availableModels)
 		return
 	}
 	if group != nil && group.CustomModelsListEnabled() {
@@ -1469,19 +1474,20 @@ func (h *GatewayHandler) Models(c *gin.Context) {
 		return
 	}
 
-	if len(availableModels) > 0 || (platform == service.PlatformOpenAI && availableModels != nil) {
+	availableModels = filterAPIKeyModels(apiKey, availableModels)
+	if len(availableModels) > 0 || (domain.UsesOpenAIGateway(platform) && availableModels != nil) {
 		writeModelsList(c, platform, availableModels)
 		return
 	}
 
 	// Fallback to default models
 	if platform == service.PlatformOpenAI {
-		writeModelsListResponse(c, openai.DefaultModels)
+		writeOpenAIModelsList(c, filterAPIKeyModels(apiKey, directory.FilterRetiredModels(defaultModelIDsForPlatform(platform))))
 		return
 	}
 
 	if platform == service.PlatformGemini {
-		writeModelsListResponse(c, geminicli.DefaultModels)
+		writeModelsList(c, platform, filterAPIKeyModels(apiKey, defaultModelIDsForPlatform(platform)))
 		return
 	}
 	if platform == service.PlatformGrok {
@@ -1492,99 +1498,26 @@ func (h *GatewayHandler) Models(c *gin.Context) {
 		writeModelsList(c, platform, []string{typesafe.JevLatestModel})
 		return
 	}
-	if platform == service.PlatformTypeSafe {
-		writeModelsList(c, platform, []string{typesafe.JevLatestModel})
-		return
-	}
 
-	// ollama_cloud 账号侧清单缺失时回落实测默认目录（DefaultOllamaCloudModelIDs），
-	// 不得回落 Claude 默认模型。
-	if platform == service.PlatformOllamaCloud {
-		writeModelsList(c, platform, service.DefaultOllamaCloudModelIDs())
-		return
-	}
-
-	writeModelsListResponse(c, claude.DefaultModels)
+	writeModelsList(c, platform, filterAPIKeyModels(apiKey, directory.FilterRetiredModels(defaultModelIDsForPlatform(platform))))
 }
 
-// CodexModels returns the effective group model list using the manifest shape
-// expected by Codex custom providers. Official OpenAI groups continue to use
-// OpenAIGatewayHandler.CodexModels so their live upstream metadata is preserved.
-func (h *GatewayHandler) CodexModels(c *gin.Context) {
-	apiKey, ok := middleware2.GetAPIKeyFromContext(c)
-	if !ok || apiKey == nil || apiKey.Group == nil {
-		h.errorResponse(c, http.StatusUnauthorized, "invalid_request_error", "API key group is required")
-		return
+func filterAPIKeyModels(apiKey *service.APIKey, modelIDs []string) []string {
+	// nil asks the caller to use defaults; a non-nil empty catalog is authoritative.
+	if apiKey == nil || modelIDs == nil {
+		return modelIDs
 	}
-
-	forcedPlatform := ""
-	if value, exists := middleware2.GetForcePlatformFromContext(c); exists {
-		forcedPlatform = strings.TrimSpace(value)
+	filtered := make([]string, 0, len(modelIDs))
+	for _, modelID := range modelIDs {
+		if apiKey.AllowsModel(modelID) && (apiKey.Group == nil || apiKey.Group.ModelAllowlist.Allows(modelID)) {
+			filtered = append(filtered, modelID)
+		}
 	}
-	modelIDs := h.codexModelIDsForGroup(c.Request.Context(), apiKey.Group, forcedPlatform)
-	modelIDs = service.FilterCodexModelIDsForGroup(modelIDs, apiKey.Group)
-	body, err := h.gatewayService.BuildCodexModelsManifestForGroup(
-		c.Request.Context(),
-		apiKey.Group,
-		forcedPlatform,
-		modelIDs,
-	)
-	if err != nil {
-		h.errorResponse(c, http.StatusInternalServerError, "api_error", "Failed to build Codex models manifest")
-		return
-	}
-	etag := service.CodexModelsManifestETag(body)
-	c.Header("ETag", etag)
-	if service.CodexModelsManifestETagMatches(c.GetHeader("If-None-Match"), etag) {
-		c.Status(http.StatusNotModified)
-		c.Writer.WriteHeaderNow()
-		return
-	}
-	c.Data(http.StatusOK, "application/json", body)
+	return filtered
 }
 
-func (h *GatewayHandler) codexModelIDsForGroup(ctx context.Context, group *service.Group, platformOverride string) []string {
-	if h == nil || h.gatewayService == nil || group == nil {
-		return nil
-	}
-
-	groupID := &group.ID
-	platform := strings.TrimSpace(platformOverride)
-	if platform == "" {
-		platform = group.Platform
-	}
-	if platform == service.PlatformComposite {
-		availableModels := h.compositeAvailableModels(ctx, groupID, service.CompositeRouteEndpointResponses, false)
-		fallbackModels := defaultCodexModelIDsForPlatform(service.PlatformComposite)
-		models := availableModels
-		if len(models) == 0 {
-			models = fallbackModels
-		}
-		if group.ModelAllowlistEnabled() {
-			models = group.ModelAllowlist.FilterForListing(models)
-		}
-		if filtered, err := h.gatewayService.FilterCompositeCodexModels(ctx, group.ID, models); err == nil {
-			return filtered
-		}
-		return models
-	}
-
-	availableModels := h.gatewayService.GetAvailableModels(ctx, groupID, platform)
-	fallbackModels := defaultCodexModelIDsForPlatform(platform)
-	if group.ModelAllowlistEnabled() {
-		return group.ModelAllowlist.FilterForListing(modelListingSource(platform, availableModels, fallbackModels))
-	}
-	if len(availableModels) > 0 {
-		return availableModels
-	}
-	return fallbackModels
-}
-
-// compositeAvailableModels lists the models the composite group can serve.
-// includeSystemOne adds TypeSafe models, which only work through /v1/systemone;
-// LLM client catalogs (Codex) must exclude them.
-func (h *GatewayHandler) compositeAvailableModels(ctx context.Context, groupID *int64, endpoint string, includeSystemOne bool) []string {
-	if h == nil || h.gatewayService == nil {
+func groupRequestModelAliases(group *service.Group) []string {
+	if group == nil || !group.RequestModelMappingEnabled() {
 		return nil
 	}
 	aliases := make([]string, 0, len(group.ModelsListConfig.ModelMapping))
@@ -1711,7 +1644,7 @@ func (h *GatewayHandler) compositeAvailableModelsAndAliases(ctx context.Context,
 		if platform == service.PlatformTypeSafe && !includeSystemOne {
 			continue
 		}
-		platformModels := h.gatewayService.GetAvailableModels(ctx, groupID, platform)
+		platformModels := h.gatewayService.GetAvailableModelsForExactPlatform(ctx, groupID, platform)
 		if len(platformModels) == 0 && (platform != service.PlatformOpenAI || platformModels == nil) {
 			// CN 供应商没有静态默认模型列表（defaultModelIDsForPlatform 的
 			// default 分支是 Claude 列表），composite 下只暴露账号映射键。
@@ -1737,11 +1670,12 @@ func (h *GatewayHandler) compositeAvailableModelsAndAliases(ctx context.Context,
 		for _, model := range routeModels {
 			if _, ok := seen[model]; !ok {
 				seen[model] = struct{}{}
+				literalAliases[model] = true
 				models = append(models, model)
 			}
 		}
 	}
-	return models
+	return models, literalAliases
 }
 
 func writeModelsList(c *gin.Context, platform string, modelIDs []string) {
@@ -1861,7 +1795,7 @@ func writeOpenAIModelsList(c *gin.Context, modelIDs []string) {
 // 与平台默认列表（fallbackModels）。账号映射为空时回落默认列表；Anthropic
 // 平台两者取并集，其余平台以账号映射键为准。
 func modelListingSource(platform string, availableModels, fallbackModels []string) []string {
-	if platform == service.PlatformOpenAI && availableModels != nil {
+	if domain.UsesOpenAIGateway(platform) && availableModels != nil {
 		return availableModels
 	}
 	if len(availableModels) == 0 {
@@ -1905,12 +1839,42 @@ func defaultModelIDsForPlatform(platform string) []string {
 		return claude.DefaultModelIDs()
 	case service.PlatformGrok:
 		return xai.DefaultModelIDs()
+	case service.PlatformAgnes:
+		return []string{service.AgnesDefaultModel}
+	case service.PlatformDeepSeek:
+		return service.DeepSeekDefaultModelIDs()
+	case service.PlatformNvidia:
+		return service.NvidiaDefaultModelIDs()
+	case service.PlatformTokenRhythm:
+		return openai.DefaultModelIDs()
+	case service.PlatformKimi:
+		return service.KimiDefaultModelIDs()
+	case service.PlatformZhipu:
+		return nil
+	case service.PlatformChatAnywhere:
+		return service.ChatAnywhereDefaultModelIDs()
+	case service.PlatformGLM:
+		return service.GLMDefaultModelIDs()
+	case service.PlatformModelScope:
+		return service.ModelScopeDefaultModelIDs()
+	case service.PlatformDashScope:
+		return service.DashScopeDefaultModelIDs()
+	case service.PlatformMiniMax:
+		return service.MiniMaxDefaultModelIDs()
+	case service.PlatformVolcengine:
+		return service.VolcengineDefaultModelIDs()
+	case service.PlatformSenseNova:
+		return service.SenseNovaDefaultModelIDs()
+	case service.PlatformSenseAudio:
+		return nil // The account-specific /v1/models catalog is authoritative.
+	case service.PlatformTierflow:
+		return nil // Use synced account mappings instead of an invented relay catalog.
 	case service.PlatformOpenCodeGo:
 		return service.DefaultOpenCodeGoModelIDs()
 	case service.PlatformTypeSafe:
 		return []string{"jev-latest"}
-	case service.PlatformOllamaCloud:
-		return service.DefaultOllamaCloudModelIDs()
+	case service.PlatformCline:
+		return nil // Cline account mappings/catalogs are authoritative.
 	case service.PlatformComposite:
 		ids := make([]string, 0)
 		seen := make(map[string]struct{})
@@ -1963,10 +1927,10 @@ func mergeModelIDs(primary, secondary []string) []string {
 // 分组级模型白名单开启时按白名单过滤。
 func (h *GatewayHandler) AntigravityModels(c *gin.Context) {
 	models := antigravity.DefaultModels()
-	if apiKey, ok := middleware2.GetAPIKeyFromContext(c); ok && apiKey != nil && apiKey.Group != nil && apiKey.Group.ModelAllowlistEnabled() {
+	if apiKey, ok := middleware2.GetAPIKeyFromContext(c); ok {
 		filtered := make([]antigravity.ClaudeModel, 0, len(models))
 		for _, model := range models {
-			if apiKey.Group.ModelAllowlist.Allows(model.ID) {
+			if apiKey.AllowsModel(model.ID) && (apiKey.Group == nil || apiKey.Group.ModelAllowlist.Allows(model.ID)) {
 				filtered = append(filtered, model)
 			}
 		}

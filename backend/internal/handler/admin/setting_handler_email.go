@@ -92,6 +92,7 @@ type SendTestEmailRequest struct {
 	SMTPPassword string `json:"smtp_password"`
 	SMTPFrom     string `json:"smtp_from_email"`
 	SMTPFromName string `json:"smtp_from_name"`
+	SMTPReplyTo  string `json:"smtp_reply_to"`
 	SMTPUseTLS   *bool  `json:"smtp_use_tls"`
 }
 
@@ -153,6 +154,7 @@ func (h *SettingHandler) SendTestEmail(c *gin.Context) {
 		Password: password,
 		From:     req.SMTPFrom,
 		FromName: req.SMTPFromName,
+		ReplyTo:  req.SMTPReplyTo,
 		UseTLS:   resolveSMTPUseTLS(req.SMTPUseTLS, savedConfig),
 	}
 

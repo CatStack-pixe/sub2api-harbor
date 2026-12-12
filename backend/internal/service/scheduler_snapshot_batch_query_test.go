@@ -56,8 +56,36 @@ func (r *batchAccountQueryRepo) ListSchedulableUngroupedByPlatforms(_ context.Co
 	return r.run(batchAccountQueryKey{platform: batchQueryPlatform(platforms), mixed: batchQueryIsMixed(platforms)})
 }
 
+func batchQueryIsMixed(platforms []string) bool {
+	if len(platforms) <= 1 {
+		return false
+	}
+	if batchQueryContains(platforms, PlatformOpenAI) {
+		// OpenAI-compatible grouped buckets share the complete compatible
+		// account pool; Anthropic/Gemini mixed pools add Antigravity explicitly.
+		return false
+	}
+	return true
+}
+
+func batchQueryPlatform(platforms []string) string {
+	if batchQueryContains(platforms, PlatformOpenAI) {
+		return PlatformOpenAI
+	}
+	return platforms[0]
+}
+
+func batchQueryContains(platforms []string, platform string) bool {
+	for _, candidate := range platforms {
+		if candidate == platform {
+			return true
+		}
+	}
+	return false
+}
+
 func (r *batchAccountQueryRepo) ListModelAvailabilityCandidates(_ context.Context, groupID *int64, platforms []string, _ bool) ([]Account, error) {
-	key := batchAccountQueryKey{platform: platforms[0], mixed: len(platforms) > 1}
+	key := batchAccountQueryKey{platform: batchQueryPlatform(platforms), mixed: batchQueryIsMixed(platforms)}
 	if groupID != nil {
 		key.groupID = *groupID
 	}

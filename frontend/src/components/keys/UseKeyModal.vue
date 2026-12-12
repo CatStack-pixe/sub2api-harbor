@@ -369,6 +369,10 @@ const defaultClientTab = computed(() => {
       return 'claude'
     case 'typesafe':
       return 'systemone'
+    case 'deepseek':
+      return 'opencode'
+    case 'nvidia':
+      return 'opencode'
     default:
       return 'claude'
   }
@@ -575,6 +579,8 @@ const platformDescription = computed(() => {
         return t('keys.useKeyModal.grok.codexDescription')
       }
       return t('keys.useKeyModal.grok.description')
+    case 'nvidia':
+      return t('keys.useKeyModal.nvidia.description')
     case 'deepseek':
       return activeClientTab.value === 'codex'
         ? t('keys.useKeyModal.deepseek.codexDescription')
@@ -634,6 +640,8 @@ const platformNote = computed(() => {
         return t('keys.useKeyModal.grok.noteWindows')
       }
       return t('keys.useKeyModal.grok.note')
+    case 'nvidia':
+      return t('keys.useKeyModal.note')
     case 'deepseek':
       return activeClientTab.value === 'codex'
         ? t('keys.useKeyModal.deepseek.codexNote')
@@ -871,7 +879,7 @@ Invoke-RestMethod -Method Post -Uri "${endpoint}" -Headers $headers -ContentType
       content: `curl -X POST "${endpoint}" ^
   -H "Authorization: Bearer ${apiKey}" ^
   -H "Content-Type: application/json" ^
-  --data "{\"model\":\"jev-latest\",\"state\":\"Text to evaluate\",\"questions\":{\"safety\":{\"type\":\"noul\",\"instructions\":\"Evaluate whether the text is unsafe\"}}}"`
+  --data "{\\"model\\":\\"jev-latest\\",\\"state\\":\\"Text to evaluate\\",\\"questions\\":{\\"safety\\":{\\"type\\":\\"noul\\",\\"instructions\\":\\"Evaluate whether the text is unsafe\\"}}}"`
     }
   }
   return {
@@ -1070,6 +1078,7 @@ function generateCodexProviderAuthConfig(apiKey: string): string {
 
   return 'requires_openai_auth = true'
 }
+
 
 function buildOpenAICodexFileConfigs(
   configDir: string,
@@ -1322,10 +1331,21 @@ function generateRoutedCodexFiles(
     gemini: 'gemini-2.5-pro',
     antigravity: 'claude-sonnet-4-6',
     grok: 'grok-4.5',
+    agnes: 'agnes-2.0-flash',
+    nvidia: 'nvidia/llama-3.1-nemotron-nano-8b-v1',
+    tokenrhythm: 'deepseek-v4-pro',
+    tierflow: 'YOUR_MODEL_ID',
+    senseaudio: 'YOUR_MODEL_ID',
     kimi: 'kimi-k2.5',
     zhipu: 'glm-4.7',
     deepseek: 'deepseek-v4-pro',
-    minimax: 'MiniMax-M3',
+    chatanywhere: 'gpt-5.5',
+    glm: 'glm-5.2',
+    modelscope: 'Qwen/Qwen3-235B-A22B',
+    dashscope: 'qwen-plus',
+    minimax: 'MiniMax-M2.5',
+    volcengine: 'doubao-seed-1-6-251015',
+    sensenova: 'SenseChat-5',
     opencode_go: 'glm-5.3',
     ollama_cloud: 'gpt-oss:120b',
     composite: 'gpt-6.1-sol'
@@ -1338,10 +1358,21 @@ function generateRoutedCodexFiles(
     gemini: 'Gemini',
     antigravity: 'Antigravity',
     grok: 'Grok',
+    agnes: 'Agnes',
+    nvidia: 'NVIDIA',
+    tokenrhythm: 'TokenRhythm',
+    tierflow: 'Tierflow',
+    senseaudio: 'SenseAudio',
     kimi: 'Kimi',
     zhipu: 'Zhipu',
     deepseek: 'DeepSeek',
+    chatanywhere: 'ChatAnywhere',
+    glm: 'GLM',
+    modelscope: 'ModelScope',
+    dashscope: 'DashScope',
     minimax: 'MiniMax',
+    volcengine: 'Volcengine Ark',
+    sensenova: 'SenseNova',
     opencode_go: 'OpenCode',
     typesafe: 'TypeSafe / Jev',
     command_code: 'Command Code',
@@ -1349,7 +1380,7 @@ function generateRoutedCodexFiles(
     ollama_cloud: 'Ollama Cloud',
     composite: 'Composite'
   }
-  const label = labels[platform]
+  const label = labels[platform] ?? platform
   const envContent = isWindows
     ? `$env:SUB2API_API_KEY="${apiKey}"`
     : `export SUB2API_API_KEY="${apiKey}"`
@@ -1994,6 +2025,41 @@ function generateOpenCodeConfig(platform: string, baseUrl: string, apiKey: strin
     'grok-composer-2.5-fast': {
       name: 'Grok Composer 2.5 Fast',
       limit: { context: 500000, output: 64000 }
+    }
+  }
+  const agnesModels = {
+    'agnes-2.0-flash': {
+      name: 'Agnes 2.0 Flash',
+      limit: { context: 524288, output: 65536 },
+      modalities: { input: ['text', 'image'], output: ['text'] }
+    }
+  }
+  const deepseekModels = {
+    'deepseek-v4-pro': {
+      name: 'DeepSeek V4 Pro',
+      limit: { context: 1000000, output: 384000 }
+    },
+    'deepseek-v4-flash': {
+      name: 'DeepSeek V4 Flash',
+      limit: { context: 1000000, output: 384000 }
+    }
+  }
+  const nvidiaModels = {
+    'nvidia/llama-3.1-nemotron-nano-8b-v1': {
+      name: 'NVIDIA Llama 3.1 Nemotron Nano',
+      limit: { context: 128000, output: 32768 }
+    },
+    'meta/llama-3.1-8b-instruct': {
+      name: 'Llama 3.1 8B Instruct',
+      limit: { context: 131072, output: 8192 }
+    },
+    'meta/llama-3.1-70b-instruct': {
+      name: 'Llama 3.1 70B Instruct',
+      limit: { context: 131072, output: 8192 }
+    },
+    'meta/llama-3.3-70b-instruct': {
+      name: 'Llama 3.3 70B Instruct',
+      limit: { context: 131072, output: 8192 }
     }
   }
   if (platform === 'gemini') {

@@ -246,8 +246,10 @@ type CreateGroupInput struct {
 	DailyLimitUSD             *float64 // 日限额 (USD)
 	WeeklyLimitUSD            *float64 // 周限额 (USD)
 	MonthlyLimitUSD           *float64 // 月限额 (USD)
-	LongContextPricingEnabled bool
+	LongContextPricingEnabled *bool
 	ModelPricing              []ChannelModelPricing
+	GlobalPromptEnabled       bool
+	GlobalPrompt              string
 	// 图片生成计费配置（仅 antigravity 平台使用）
 	AllowImageGeneration         bool
 	AllowBatchImageGeneration    bool
@@ -299,6 +301,7 @@ type CreateGroupInput struct {
 	RequireOAuthOnly            bool
 	RequirePrivacySet           bool
 	MessagesDispatchModelConfig OpenAIMessagesDispatchModelConfig
+	ModelsListConfig            GroupModelsListConfig
 	ModelAllowlist              GroupModelAllowlist
 	// CodexModelsManifestConfig 固定账号 manifest 配置；创建路径禁止开启，仅编辑可配置。
 	CodexModelsManifestConfig GroupCodexModelsManifestConfig
@@ -332,6 +335,8 @@ type UpdateGroupInput struct {
 	MonthlyLimitUSD           *float64 // 月限额 (USD)
 	LongContextPricingEnabled *bool
 	ModelPricing              *[]ChannelModelPricing
+	GlobalPromptEnabled       *bool
+	GlobalPrompt              *string
 	// 图片生成计费配置（仅 antigravity 平台使用）
 	AllowImageGeneration         *bool
 	AllowBatchImageGeneration    *bool
@@ -383,6 +388,7 @@ type UpdateGroupInput struct {
 	RequireOAuthOnly            *bool
 	RequirePrivacySet           *bool
 	MessagesDispatchModelConfig *OpenAIMessagesDispatchModelConfig
+	ModelsListConfig            *GroupModelsListConfig
 	ModelAllowlist              *GroupModelAllowlist
 	// CodexModelsManifestConfig nil 表示不修改；非 openai 平台会被归一化为关闭。
 	CodexModelsManifestConfig *GroupCodexModelsManifestConfig
@@ -560,19 +566,21 @@ type CreateProxyInput struct {
 // UpdateProxyInput preserves omitted expiry/backup values; Clear flags explicitly
 // remove them. A nil ExpiryWarnDays preserves the current warning period.
 type UpdateProxyInput struct {
-	Name           string
-	Protocol       string
-	Host           string
-	Port           int
-	Username       *string
-	Password       *string
-	Status         string
-	ExpiresAt      *time.Time
-	ClearExpiresAt bool
-	FallbackMode   string
-	BackupProxyID  *int64
-	ClearBackupID  bool
-	ExpiryWarnDays *int
+	Name            string
+	Protocol        string
+	Host            string
+	Port            int
+	Username        *string
+	Password        *string
+	Status          string
+	ExpiresAt       *time.Time
+	ClearExpiresAt  bool
+	FallbackMode    string
+	BackupProxyID   *int64
+	ClearBackupID   bool
+	ExpiryWarnDays  *int
+	ProxyGroupID    *int64
+	ProxyGroupIDSet bool
 }
 
 type GenerateRedeemCodesInput struct {

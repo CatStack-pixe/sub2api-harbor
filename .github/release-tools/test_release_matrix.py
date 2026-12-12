@@ -113,6 +113,9 @@ class ReleaseMatrixTest(unittest.TestCase):
         Path('Dockerfile.goreleaser').write_text('FROM scratch\nCOPY sub2api /sub2api\n')
         Path('deploy').mkdir()
         Path('deploy/docker-entrypoint.sh').write_text('#!/bin/sh\nexec /app/sub2api\n')
+        Path('deploy/harden-ca-trust.sh').write_text('#!/bin/sh\nupdate-ca-certificates --fresh\n')
+        Path('.github/security-tools/x509check').mkdir(parents=True)
+        Path('.github/security-tools/x509check/main.go').write_text('package main\nfunc main() {}\n')
         Path('backend/resources').mkdir()
         Path('backend/resources/data').write_text('fixture')
         release.contexts(args)
@@ -201,6 +204,25 @@ class ReleaseMatrixTest(unittest.TestCase):
                     self.assertIn('fixturehub/sub2api:9.8', log)
                     self.assertIn('ghcr.io/exampleowner/sub2api:9', log)
 
+
+
+class ReleaseWorkflowBoundaryTest(unittest.TestCase):
+    def test_image_inspection_uses_resolved_release_plan_and_skips_dry_run(self):
+        workflow = yaml.safe_load(
+            (ROOT / '.github/workflows/release.yml').read_text(encoding='utf-8')
+        )
+        publish = workflow['jobs']['release']
+        step = next(
+            item for item in publish['steps']
+            if item.get('name') == 'Pull and inspect the published GHCR image'
+        )
+        self.assertEqual(step['if'], "${{ env.DRY_RUN != 'true' }}")
+        self.assertEqual(
+            step['env']['GHCR_IMAGE'],
+            'ghcr.io/${{ needs.prepare.outputs.owner_lower }}/sub2api',
+        )
+        self.assertNotIn('RELEASE_TAG', step['env'])
+        self.assertEqual(publish['env']['RELEASE_TAG'], '${{ needs.prepare.outputs.tag }}')
 
 
 if __name__ == '__main__':

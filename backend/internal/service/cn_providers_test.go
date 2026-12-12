@@ -752,20 +752,18 @@ func TestCNProviderQuotaSnapshotReset(t *testing.T) {
 	require.Nil(t, cnProviderQuotaSnapshotReset(payg, now))
 }
 
-// TestNormalizeOpenAICompatiblePlatform_SchedulerExactMatch 回归保护：
-// grok 与国产供应商原样保留，其余归一为 openai —— 保证 kimi/zhipu/deepseek 分组请求
-// 精确匹配同名账号（与 openai/grok 当前行为一致），不会错误并入 openai 池。
+// TestNormalizeOpenAICompatiblePlatform_SchedulerExactMatch protects exact
+// platform matching for every OpenAI-compatible provider.
 func TestNormalizeOpenAICompatiblePlatform_SchedulerExactMatch(t *testing.T) {
 	t.Parallel()
-	require.Equal(t, PlatformGrok, NormalizeOpenAICompatiblePlatform(PlatformGrok))
-	require.Equal(t, PlatformKimi, NormalizeOpenAICompatiblePlatform(PlatformKimi))
-	require.Equal(t, PlatformZhipu, NormalizeOpenAICompatiblePlatform(PlatformZhipu))
-	require.Equal(t, PlatformDeepseek, NormalizeOpenAICompatiblePlatform(PlatformDeepseek))
-	require.Equal(t, PlatformOpenCodeGo, NormalizeOpenAICompatiblePlatform(PlatformOpenCodeGo))
-	// ollama_cloud 同样保留原值：归一为 openai 会让 ollama_cloud 分组查 openai
-	// 候选桶 → 静默空池（调度不到账号）。
-	require.Equal(t, PlatformOllamaCloud, NormalizeOpenAICompatiblePlatform(PlatformOllamaCloud))
-	// 其他平台（含空、anthropic、未知）一律归一为 openai。
+	for _, platform := range []string{
+		PlatformGrok, PlatformAgnes, PlatformDeepSeek, PlatformNvidia,
+		PlatformTokenRhythm, PlatformKimi, PlatformZhipu, PlatformChatAnywhere,
+		PlatformGLM, PlatformModelScope, PlatformDashScope, PlatformMiniMax, PlatformVolcengine, PlatformSenseNova, PlatformTierflow, PlatformOpenCodeGo,
+	} {
+		require.Equal(t, platform, NormalizeOpenAICompatiblePlatform(platform))
+	}
+	// Non-OpenAI-compatible platforms and unknown values use the OpenAI default.
 	require.Equal(t, PlatformOpenAI, NormalizeOpenAICompatiblePlatform(""))
 	require.Equal(t, PlatformOpenAI, NormalizeOpenAICompatiblePlatform(PlatformAnthropic))
 	require.Equal(t, PlatformOpenAI, NormalizeOpenAICompatiblePlatform("something-else"))
@@ -825,7 +823,9 @@ func TestBuildUpstreamModelsRequest_CNProviders(t *testing.T) {
 		{"kimi coding", PlatformKimi, AccountModeCoding, "https://api.kimi.com/coding/v1/models"},
 		{"zhipu default", PlatformZhipu, "", "https://open.bigmodel.cn/api/paas/v4/models"},
 		{"zhipu coding", PlatformZhipu, AccountModeCoding, "https://open.bigmodel.cn/api/coding/paas/v4/models"},
-		{"deepseek", PlatformDeepseek, "", "https://api.deepseek.com/v1/models"},
+		// DeepSeek keeps the fork's provider-native model endpoint instead of
+		// being folded into the generic OpenAI-compatible /v1/models builder.
+		{"deepseek", PlatformDeepseek, "", "https://api.deepseek.com/models"},
 		{"minimax default", PlatformMiniMax, "", "https://api.minimaxi.com/v1/models"},
 		{"minimax coding", PlatformMiniMax, AccountModeCoding, "https://api.minimaxi.com/v1/models"},
 		{"opencode go", PlatformOpenCodeGo, AccountModeGo, "https://opencode.ai/zen/go/v1/models"},
@@ -848,7 +848,7 @@ func TestBuildUpstreamModelsRequest_CNProviders(t *testing.T) {
 }
 
 // TestGetAPIProtocol 验证协议凭证维度的平台校验矩阵：
-// responses 仅 deepseek / kimi；缺失/非法值回退 chat_completions（与旧行为一致）。
+// responses 仅 deepseek；缺失/非法值回退 chat_completions（与旧行为一致）。
 func TestGetAPIProtocol(t *testing.T) {
 	t.Parallel()
 
@@ -871,6 +871,8 @@ func TestGetAPIProtocol(t *testing.T) {
 	require.Equal(t, APIProtocolAdaptive, mk(PlatformMiniMax, APIProtocolAdaptive).GetAPIProtocol())
 	require.Equal(t, APIProtocolAdaptive, mk(PlatformZhipu, APIProtocolAdaptive).GetAPIProtocol())
 	require.Equal(t, APIProtocolAdaptive, mk(PlatformDeepseek, APIProtocolAdaptive).GetAPIProtocol())
+	require.Equal(t, APIProtocolResponses, mk(PlatformKimi, APIProtocolResponses).GetAPIProtocol(), "kimi native responses endpoint")
+	require.True(t, (&Account{Platform: PlatformSenseNova, Type: AccountTypeAPIKey}).IsCNProvider(), "SenseNova uses the CN provider protocol family")
 	require.Equal(t, APIProtocolChatCompletions, mk(PlatformZhipu, APIProtocolResponses).GetAPIProtocol(), "zhipu 无 responses 端点")
 	require.Equal(t, APIProtocolChatCompletions, mk(PlatformKimi, "bogus").GetAPIProtocol(), "非法值回退默认")
 	require.Equal(t, APIProtocolChatCompletions, (&Account{Platform: PlatformOpenAI, Type: AccountTypeAPIKey}).GetAPIProtocol(), "非 CN 供应商恒为默认")
@@ -880,8 +882,21 @@ func TestGetAPIProtocol(t *testing.T) {
 	require.Equal(t, APIProtocolResponses, mk(PlatformOllamaCloud, APIProtocolResponses).GetAPIProtocol(), "ollama cloud 原生 Responses 端点，显式 responses 不被吞成 adaptive")
 }
 
-func TestSupportsNativeCNResponses(t *testing.T) {
+func TestSenseNovaDefaultProtocolBaseURL(t *testing.T) {
 	t.Parallel()
+
+	account := &Account{
+		Platform: PlatformSenseNova,
+		Type:     AccountTypeAPIKey,
+		Credentials: map[string]any{
+			"api_key": "sk-test",
+		},
+	}
+
+	require.Equal(t, SenseNovaDefaultBaseURL, account.GetCNProtocolBaseURL(APIProtocolChatCompletions))
+}
+
+func TestProvidersSupportNativeResponses(t *testing.T) {
 	require.True(t, (&Account{Platform: PlatformDeepseek}).SupportsNativeCNResponses())
 	require.True(t, (&Account{Platform: PlatformKimi}).SupportsNativeCNResponses())
 	require.True(t, (&Account{Platform: PlatformKimi, Credentials: map[string]any{"account_mode": AccountModeCoding}}).SupportsNativeCNResponses())
@@ -890,6 +905,34 @@ func TestSupportsNativeCNResponses(t *testing.T) {
 	require.True(t, (&Account{Platform: PlatformOllamaCloud, Type: AccountTypeAPIKey}).SupportsNativeCNResponses(), "ollama cloud 有原生 /v1/responses 端点")
 	require.False(t, (&Account{Platform: PlatformZhipu}).SupportsNativeCNResponses())
 	require.False(t, (&Account{Platform: PlatformOpenAI}).SupportsNativeCNResponses())
+}
+
+func TestForkAndUpstreamPlatformsRemainValid(t *testing.T) {
+	for _, platform := range AllowedQuotaPlatforms {
+		t.Run(platform, func(t *testing.T) {
+			require.NoError(t, ValidateAccountPlatform(platform))
+			require.NoError(t, ValidateGroupPlatform(platform))
+			require.True(t, isConcreteRequestPlatform(platform))
+		})
+	}
+	require.NoError(t, ValidateGroupPlatform(PlatformComposite))
+	require.Error(t, ValidateAccountPlatform(PlatformComposite))
+	require.Error(t, ValidateAccountPlatform("unknown"))
+
+	require.NoError(t, validateAccountCredentials(PlatformOpenCodeGo, AccountTypeAPIKey, map[string]any{"api_key": "sk-test"}))
+	require.Error(t, validateAccountCredentials(PlatformOpenCodeGo, AccountTypeAPIKey, nil))
+	require.Error(t, validateAccountCredentials(PlatformOpenCodeGo, AccountTypeOAuth, map[string]any{"api_key": "sk-test"}))
+}
+
+func TestNativeResponsesSelectionPreservesChatOnlyForkProviders(t *testing.T) {
+	for _, platform := range []string{PlatformDeepSeek, PlatformKimi, PlatformMiniMax, PlatformOpenCodeGo} {
+		account := &Account{Platform: platform, Type: AccountTypeAPIKey, Credentials: map[string]any{"api_protocol": APIProtocolResponses}}
+		require.True(t, account.ShouldUseOpenAIResponsesAPI(), platform)
+	}
+	for _, platform := range []string{PlatformAgnes, PlatformNvidia, PlatformTokenRhythm, PlatformChatAnywhere, PlatformGLM, PlatformModelScope, PlatformDashScope, PlatformVolcengine, PlatformSenseNova, PlatformTierflow} {
+		account := &Account{Platform: platform, Type: AccountTypeAPIKey, Credentials: map[string]any{"api_protocol": APIProtocolResponses}}
+		require.False(t, account.ShouldUseOpenAIResponsesAPI(), platform)
+	}
 }
 
 func TestAdaptiveProtocolBaseURLs(t *testing.T) {
@@ -1045,13 +1088,10 @@ func TestBuildOpenAIResponsesURLForPlatform(t *testing.T) {
 	require.Equal(t, "https://relay.example.com/v1/responses", buildOpenAIResponsesURLForPlatform(PlatformDeepseek, "https://relay.example.com/v1"))
 	require.Equal(t, "https://api.openai.com/v1/responses", buildOpenAIResponsesURLForPlatform(PlatformOpenAI, "https://api.openai.com"))
 	require.Equal(t, "https://open.bigmodel.cn/api/paas/v4/responses", buildOpenAIResponsesURLForPlatform(PlatformZhipu, "https://open.bigmodel.cn/api/paas/v4"))
-	require.Equal(t, "https://api.moonshot.cn/v1/responses", buildOpenAIResponsesURLForPlatform(PlatformKimi, "https://api.moonshot.cn/v1"))
-	require.Equal(t, "https://api.kimi.com/coding/v1/responses", buildOpenAIResponsesURLForPlatform(PlatformKimi, "https://api.kimi.com/coding/v1"))
 }
 
 // TestNormalizeDeepSeekResponsesRequestBody 无状态适配：强制 store=false、
-// 清除 previous_response_id；携带 conversation 显式报错且不改写 body；
-// 非原生 CN Responses 协议原样返回（conversation 也不拦）。
+// 清除 previous_response_id；非 deepseek responses 协议原样返回。
 func TestNormalizeDeepSeekResponsesRequestBody(t *testing.T) {
 	t.Parallel()
 
@@ -1091,24 +1131,6 @@ func TestNormalizeDeepSeekResponsesRequestBody(t *testing.T) {
 	untouched, err := normalizeDeepSeekResponsesRequestBody(deepseekCC, body)
 	require.NoError(t, err)
 	require.Equal(t, string(body), string(untouched))
-
-	kimiResponses := &Account{
-		Platform: PlatformKimi, Type: AccountTypeAPIKey,
-		Credentials: map[string]any{"api_protocol": APIProtocolResponses},
-	}
-	kimiNormalized, err := normalizeDeepSeekResponsesRequestBody(kimiResponses, body)
-	require.NoError(t, err)
-	require.False(t, gjson.GetBytes(kimiNormalized, "store").Bool())
-	require.False(t, gjson.GetBytes(kimiNormalized, "previous_response_id").Exists())
-
-	kimiCodingAdaptive := &Account{
-		Platform: PlatformKimi, Type: AccountTypeAPIKey,
-		Credentials: map[string]any{"api_protocol": APIProtocolAdaptive, "account_mode": AccountModeCoding},
-	}
-	kimiCodingNormalized, err := normalizeDeepSeekResponsesRequestBody(kimiCodingAdaptive, body)
-	require.NoError(t, err)
-	require.False(t, gjson.GetBytes(kimiCodingNormalized, "store").Bool())
-	require.False(t, gjson.GetBytes(kimiCodingNormalized, "previous_response_id").Exists())
 
 	// openai 账号原样返回
 	openai := &Account{Platform: PlatformOpenAI, Type: AccountTypeAPIKey}

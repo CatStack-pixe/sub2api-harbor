@@ -266,6 +266,8 @@ func TestAstraCodexToolCapabilitiesUseAccountScopeAndSharedDeclarations(t *testi
 	require.Equal(t, "3000", model["comp_hash"])
 }
 
+// Scenario: Codex rejects the whole models manifest when service_tiers is null,
+// so conflicting or null tier declarations must be advertised as an empty array.
 func TestCodexToolCapabilitiesNeverAdvertiseNullServiceTiers(t *testing.T) {
 	newAccount := func(id int64, tiers string) Account {
 		account := Account{ID: id, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Credentials: map[string]any{
@@ -673,9 +675,8 @@ func TestBuildCodexModelsManifestForGroupIntersectsDifferentMappedTargetsWithout
 	}
 }
 
-// Scenario: accounts that leave the current scheduling pool only because of
-// transient state still participate in capability intersection.
-func TestBuildCodexModelsManifestForGroupIntersectsTransientlyUnschedulableMappedAccounts(t *testing.T) {
+// Scenario: temporarily unschedulable mapped accounts still participate in capability intersection.
+func TestBuildCodexModelsManifestForGroupIntersectsUnschedulableMappedAccounts(t *testing.T) {
 	t.Parallel()
 
 	const groupID int64 = 741
@@ -689,19 +690,19 @@ func TestBuildCodexModelsManifestForGroupIntersectsTransientlyUnschedulableMappe
 		true,
 		nil,
 	)
-	transientlyUnschedulable := newCodexCatalogMappedAccount(
+	unschedulable := newCodexCatalogMappedAccount(
 		42,
 		"glm-5.3",
 		"GLM 5.3",
 		[]string{"low", "medium", "high"},
 		[]string{"text"},
 		272_000,
-		true,
+		false,
 		map[string]any{"exclusive-model": "exclusive-upstream"},
 	)
 	svc := &GatewayService{accountRepo: splitCodexModelsAccountRepo{
 		schedulable: map[int64][]Account{groupID: {schedulable}},
-		catalog:     map[int64][]Account{groupID: {schedulable, transientlyUnschedulable}},
+		catalog:     map[int64][]Account{groupID: {schedulable, unschedulable}},
 	}}
 
 	body, err := svc.BuildCodexModelsManifestForGroup(
@@ -717,8 +718,8 @@ func TestBuildCodexModelsManifestForGroupIntersectsTransientlyUnschedulableMappe
 	require.EqualValues(t, 272_000, models[0]["context_window"])
 }
 
-// Scenario: a persistently disabled account cannot narrow the advertised contract.
-func TestBuildCodexModelsManifestForGroupIgnoresPersistentlyDisabledMappedAccounts(t *testing.T) {
+// Scenario: deleting an account can widen the advertised contract.
+func TestBuildCodexModelsManifestForGroupWidensAfterUnschedulableAccountIsRemoved(t *testing.T) {
 	t.Parallel()
 
 	const groupID int64 = 742
@@ -732,20 +733,9 @@ func TestBuildCodexModelsManifestForGroupIgnoresPersistentlyDisabledMappedAccoun
 		true,
 		nil,
 	)
-	disabled := newCodexCatalogMappedAccount(
-		42,
-		"glm-5.3",
-		"GLM 5.3",
-		[]string{"low", "medium", "high"},
-		[]string{"text"},
-		272_000,
-		false,
-		nil,
-	)
 	svc := &GatewayService{accountRepo: splitCodexModelsAccountRepo{
 		schedulable: map[int64][]Account{groupID: {remaining}},
 		catalog:     map[int64][]Account{groupID: {remaining}},
-		all:         map[int64][]Account{groupID: {remaining, disabled}},
 	}}
 
 	body, err := svc.BuildCodexModelsManifestForGroup(
@@ -758,7 +748,7 @@ func TestBuildCodexModelsManifestForGroupIgnoresPersistentlyDisabledMappedAccoun
 	require.EqualValues(t, 1_000_000, models[0]["context_window"])
 }
 
-func TestBuildCodexModelsManifestForGroupFallsBackToSchedulableWhenAvailabilityLookupFails(t *testing.T) {
+func TestBuildCodexModelsManifestForGroupFallsBackToSchedulableWhenListByGroupFails(t *testing.T) {
 	t.Parallel()
 
 	const groupID int64 = 743
@@ -773,7 +763,7 @@ func TestBuildCodexModelsManifestForGroupFallsBackToSchedulableWhenAvailabilityL
 			true,
 			nil,
 		)},
-		availabilityErr: errors.New("group listing unavailable"),
+		listByGroupErr: errors.New("group listing unavailable"),
 	}
 	svc := &GatewayService{accountRepo: repo}
 
@@ -924,7 +914,7 @@ func TestCodexAliasFailoverMappingHonorsModelRouting(t *testing.T) {
 			Type:     AccountTypeAPIKey,
 			Priority: priority,
 			Credentials: map[string]any{
-				"base_url":      "https://relay.example/v1",
+				"base_url":      "https://api.openai.com/v1",
 				"model_mapping": map[string]any{"gpt-6-astra": target},
 			},
 		}
@@ -1004,6 +994,27 @@ func TestCodexAliasFailoverMappingHonorsModelRouting(t *testing.T) {
 		}
 		levels, _, _ := manifestFieldsOf(t, group)
 		require.Empty(t, levels, "unrelated routing rules must not resolve this alias")
+	})
+
+	t.Run("routing rule does not imply custom-host image support", func(t *testing.T) {
+		customAccounts := []Account{newAccount(16, "gpt-6-astra", 0), newAccount(1, "gpt-5.6-sol", 10)}
+		for i := range customAccounts {
+			customAccounts[i].Credentials["base_url"] = "https://relay.example/v1"
+		}
+		group := &Group{
+			ID:                  2,
+			Platform:            PlatformOpenAI,
+			ModelRoutingEnabled: true,
+			ModelRouting:        map[string][]int64{"gpt-6-astra": {16, 1}},
+		}
+		body, err := buildCodexModelsManifestForAccounts(
+			PlatformOpenAI, []string{"gpt-6-astra"}, customAccounts, group, nil, true,
+		)
+		require.NoError(t, err)
+		models := decodeCodexManifestModels(t, body)
+		require.Len(t, models, 1)
+		require.Equal(t, []any{"text"}, models[0]["input_modalities"])
+		require.Equal(t, []string{"low", "medium", "high", "xhigh", "max", "ultra"}, effortsFromManifestModel(t, models[0]))
 	})
 }
 

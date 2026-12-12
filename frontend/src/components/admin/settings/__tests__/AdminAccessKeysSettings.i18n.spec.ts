@@ -18,6 +18,7 @@ vi.mock('@/components/auth/TotpStepUpDialog.vue', () => ({ default: { template: 
 vi.mock('@/composables/useStepUp', () => ({ useStepUp: () => ({ run: (fn: () => unknown) => fn() }), isStepUpCancelled: () => false }))
 const wrappers: ReturnType<typeof mount>[] = []
 afterEach(() => wrappers.splice(0).forEach(wrapper => wrapper.unmount()))
+const englishUiText = (text: string) => text.replaceAll('Tierflow / 清枢智汇', 'Tierflow')
 beforeEach(() => {
   vi.clearAllMocks()
   mocks.list.mockResolvedValue({ items: [], permissions: [...catalog, { id: 'future.feature', label: '后端新增权限', category: '后端新增分类', scope: 'global' }, { id: 'payment.mark.paid', label: '不可误认成人工确认到账', category: '未知分类', scope: 'global' }] })
@@ -63,7 +64,7 @@ describe('管理员密钥英文体验', () => {
     await flushPromises()
     expect(wrapper.find('[data-test="full-access-phrase"]').exists()).toBe(false)
     expect(wrapper.get<HTMLInputElement>('[data-test="full-access"]').element.checked).toBe(false)
-    expect(wrapper.text()).not.toMatch(/[\u3400-\u9fff]/u)
+    expect(englishUiText(wrapper.text()).match(/[\u3400-\u9fff]+/gu)).toBeNull()
     await wrapper.get('[data-test="full-access"]').setValue(true)
     expect(wrapper.get<HTMLInputElement>('[data-test="full-access-phrase"]').element.value).toBe('')
     await wrapper.get('[data-test="full-access-phrase"]').setValue('ENABLE FULL ACCESS')
@@ -92,7 +93,7 @@ describe('管理员密钥英文体验', () => {
     expect(wrapper.get<HTMLInputElement>('[data-test="full-access"]').element.checked).toBe(true)
     expect(wrapper.text()).toContain('Full access')
     expect(wrapper.text()).toContain('Example group')
-    expect(wrapper.text()).not.toMatch(/[\u3400-\u9fff]/u)
+    expect(englishUiText(wrapper.text()).match(/[\u3400-\u9fff]+/gu)).toBeNull()
   })
 
   it('英文环境翻译页面及后端权限目录，未知权限不泄漏中文标签或分类', async () => {
@@ -100,7 +101,7 @@ describe('管理员密钥英文体验', () => {
     await flushPromises()
     await wrapper.get('[data-test="create"]').trigger('click')
     expect(wrapper.text()).toContain('Admin access keys')
-    expect(wrapper.text()).not.toMatch(/[\u3400-\u9fff]/u)
+    expect(englishUiText(wrapper.text()).match(/[\u3400-\u9fff]+/gu)).toBeNull()
     expect(wrapper.text()).toContain('Read accounts (redacted)')
     expect(wrapper.text()).toContain('Finance')
     expect(wrapper.text()).toContain('future.feature')
@@ -112,10 +113,10 @@ describe('管理员密钥英文体验', () => {
     }
     const creation = wrapper.find('input[value="accounts.create"]')
     await creation.setValue(true)
-    expect(wrapper.text()).not.toMatch(/[\u3400-\u9fff]/u)
+    expect(englishUiText(wrapper.text()).match(/[\u3400-\u9fff]+/gu)).toBeNull()
     await wrapper.get('[data-test="full-access"]').setValue(true)
     expect(wrapper.text()).toContain('ENABLE FULL ACCESS')
-    expect(wrapper.text()).not.toMatch(/[\u3400-\u9fff]/u)
+    expect(englishUiText(wrapper.text()).match(/[\u3400-\u9fff]+/gu)).toBeNull()
     await wrapper.get('[data-test="full-access-phrase"]').setValue('开启全权访问')
     expect(wrapper.get('[data-test="full-access-confirm"]').attributes('disabled')).toBeDefined()
     await wrapper.get('[data-test="full-access-phrase"]').setValue('ENABLE FULL ACCESS')

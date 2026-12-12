@@ -500,10 +500,7 @@ func (t *ResponsesTool) UnmarshalJSON(data []byte) error {
 type ResponsesResponse struct {
 	ID     string `json:"id"`
 	Object string `json:"object"` // "response"
-	// CreatedAt is the unix creation timestamp. Strict Responses clients declare
-	// it non-optional and abort with `missing field 'created_at'` when it is
-	// absent, so it is always emitted — no omitempty. Same rule as ID (see the
-	// "clients treat it as required" fallback in ChatCompletionsResponseToAnthropic).
+	// CreatedAt is always emitted because strict Responses clients require it.
 	CreatedAt   int64             `json:"created_at"`
 	Model       string            `json:"model"`
 	Status      string            `json:"status"` // "completed" | "incomplete" | "failed"
@@ -892,7 +889,7 @@ type ChatFile struct {
 
 // ChatTool describes a tool available to the model.
 type ChatTool struct {
-	Type     string        `json:"type"` // "function" | "web_search" | "code_execution" | "x_search"
+	Type     string        `json:"type"` // "function" | "x_search"
 	Function *ChatFunction `json:"function,omitempty"`
 
 	// type=x_search
@@ -1045,20 +1042,6 @@ type ChatDelta struct {
 	Reasoning        *string          `json:"reasoning,omitempty"`
 	ToolCalls        []ChatToolCall   `json:"tool_calls,omitempty"`
 	Annotations      []ChatAnnotation `json:"annotations,omitempty"`
-}
-
-func (m ChatMessage) reasoningText() string {
-	if m.ReasoningContent != "" {
-		return m.ReasoningContent
-	}
-	return m.Reasoning
-}
-
-func (d ChatDelta) reasoningText() *string {
-	if d.ReasoningContent != nil {
-		return d.ReasoningContent
-	}
-	return d.Reasoning
 }
 
 func (m ChatMessage) reasoningText() string {

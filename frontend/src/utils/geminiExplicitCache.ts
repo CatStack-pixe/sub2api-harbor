@@ -6,11 +6,16 @@ export function isOfficialGeminiBaseUrl(raw: string | null | undefined): boolean
   if (!value) return true
   try {
     const url = new URL(value)
-    const path = url.pathname.replace(/\/+$/, '')
+    // URL normalizes default ports and dot segments, while the backend's
+    // url.Parse retains them. Classify the original host and decoded path.
+    const parts = value.match(/^https:\/\/([^/?#]*)([^?#]*)/i)
+    if (!parts) return false
+    const host = parts[1].slice(parts[1].lastIndexOf('@') + 1).toLowerCase()
+    const path = decodeURIComponent(parts[2]).replace(/\/+$/, '')
     return (
       url.protocol === 'https:' &&
       url.hostname.toLowerCase() === OFFICIAL_GEMINI_API_HOST &&
-      url.port === '' &&
+      (host === OFFICIAL_GEMINI_API_HOST || host === `${OFFICIAL_GEMINI_API_HOST}:`) &&
       path === '' &&
       url.search === ''
     )

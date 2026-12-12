@@ -182,6 +182,14 @@ describe('openCodeGo protocol rules', () => {
     applyOpenCodeGoProtocolRules(edited, [], 'edit')
     expect(edited[OPENCODE_GO_PROTOCOL_RULES_KEY]).toEqual([])
   })
+
+  it('persists deliberately empty create rules and uses provider-specific malformed-rule defaults', () => {
+    const created: Record<string, unknown> = {}
+    applyOpenCodeGoProtocolRules(created, [], 'create')
+    expect(created[OPENCODE_GO_PROTOCOL_RULES_KEY]).toEqual([])
+    expect(parseOpenCodeGoProtocolRules({}, [{ pattern: 'claude-*', protocol: 'anthropic' }]))
+      .toEqual([{ pattern: 'claude-*', protocol: 'anthropic' }])
+  })
 })
 
 describe('isHeaderOverrideCapable', () => {
@@ -203,13 +211,6 @@ describe('isHeaderOverrideCapable', () => {
 
   it('kimi/zhipu/deepseek only support apikey accounts', () => {
     for (const platform of ['kimi', 'zhipu', 'deepseek']) {
-      expect(isHeaderOverrideCapable(platform, 'apikey')).toBe(true)
-      expect(isHeaderOverrideCapable(platform, 'oauth')).toBe(false)
-    }
-  })
-
-  it('kimi/zhipu/deepseek only support apikey accounts', () => {
-    for (const platform of ['kimi', 'zhipu', 'deepseek', 'minimax', 'opencode_go']) {
       expect(isHeaderOverrideCapable(platform, 'apikey')).toBe(true)
       expect(isHeaderOverrideCapable(platform, 'oauth')).toBe(false)
     }

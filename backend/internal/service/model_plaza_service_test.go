@@ -35,6 +35,26 @@ func plazaPricedChannel(id int64, name string, groupIDs []int64, platform string
 	}
 }
 
+func TestUseChannelPricingAsOfficial(t *testing.T) {
+	require.True(t, useChannelPricingAsOfficial(&Group{Name: "deepseek-018"}))
+	require.True(t, useChannelPricingAsOfficial(&Group{Name: " GLM-018 "}))
+	require.False(t, useChannelPricingAsOfficial(&Group{Name: "claude-080"}))
+	require.False(t, useChannelPricingAsOfficial(nil))
+}
+
+func TestPlazaOfficialPricingFromChannel(t *testing.T) {
+	input := 1.5e-6
+	output := 4.5e-6
+	got := plazaOfficialPricingFromChannel(&ChannelModelPricing{
+		InputPrice:  &input,
+		OutputPrice: &output,
+	})
+	require.NotNil(t, got)
+	require.Equal(t, input, *got.InputPrice)
+	require.Equal(t, output, *got.OutputPrice)
+	require.Nil(t, plazaOfficialPricingFromChannel(&ChannelModelPricing{}))
+}
+
 func TestListPlazaGroups_GroupCentricAggregation(t *testing.T) {
 	// 两个渠道挂同一分组:模型并入同一 PlazaGroup;无模型的分组不返回。
 	channels := []Channel{
@@ -449,8 +469,7 @@ func TestListGroups_TokenLadderFollowsGroupToggle(t *testing.T) {
 		{ID: 10, Name: "on", Platform: PlatformOpenAI, RateMultiplier: 1, LongContextPricingEnabled: true},
 		{ID: 20, Name: "off", Platform: PlatformOpenAI, RateMultiplier: 2, LongContextPricingEnabled: false},
 	}
-	svc := newPlazaServiceWithBilling(channels, groups, map[int64]string{10: PlatformOpenAI, 20: PlatformOpenAI},
-		newStubPricingServiceFromJSON(t, openAILadderCatalogJSON))
+	svc := newPlazaServiceWithBilling(channels, groups, map[int64]string{10: PlatformOpenAI, 20: PlatformOpenAI}, nil)
 	out, err := svc.ListGroups(context.Background())
 	require.NoError(t, err)
 	require.Len(t, out, 2)
@@ -483,27 +502,26 @@ func TestListGroups_TokenLadderFollowsGroupToggle(t *testing.T) {
 	}
 }
 
-func TestListGroups_GeminiCatalogLadderShownWholeRequest(t *testing.T) {
+func TestListGroups_GeminiLegacyRuleShownAsMarginal(t *testing.T) {
 	channels := []Channel{{
 		ID: 1, Name: "ch", Status: StatusActive, GroupIDs: []int64{10},
 		ModelMapping: map[string]map[string]string{PlatformGemini: {"gemini-2.5-pro": "gemini-2.5-pro"}},
 	}}
 	groups := []Group{{ID: 10, Name: "g", Platform: PlatformGemini, RateMultiplier: 1, LongContextPricingEnabled: true}}
-	svc := newPlazaServiceWithBilling(channels, groups, map[int64]string{10: PlatformGemini},
-		newStubPricingServiceFromJSON(t, geminiLadderCatalogJSON))
+	svc := newPlazaServiceWithBilling(channels, groups, map[int64]string{10: PlatformGemini}, geminiCatalogStub())
 	out, err := svc.ListGroups(context.Background())
 	require.NoError(t, err)
 	require.Len(t, out, 1)
 	m := out[0].Models[0]
-	require.Equal(t, ContextPricingBasisWholeRequest, m.LongContextBasis)
+	require.Equal(t, ContextPricingBasisMarginal, m.LongContextBasis)
 	require.Len(t, m.Pricing.Intervals, 2)
 	require.Equal(t, "≤200K", m.Pricing.Intervals[0].TierLabel)
 	require.Equal(t, ">200K", m.Pricing.Intervals[1].TierLabel)
 	require.InDelta(t, 2.5e-6, *m.Pricing.Intervals[1].InputPrice, 1e-15)
-	require.InDelta(t, 15e-6, *m.Pricing.Intervals[1].OutputPrice, 1e-15)
-	// 官方参考价与实付同源：都来自目录数据的阶梯字段
+	require.InDelta(t, 10e-6, *m.Pricing.Intervals[1].OutputPrice, 1e-15)
+	// 官方参考不套用站内旧规则
 	require.NotNil(t, m.OfficialPricing)
-	require.Len(t, m.OfficialPricing.Intervals, 2)
+	require.Empty(t, m.OfficialPricing.Intervals)
 }
 
 func TestListGroups_GroupTokenCardOverridesChannelPricing(t *testing.T) {

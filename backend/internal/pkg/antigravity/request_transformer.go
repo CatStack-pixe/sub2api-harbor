@@ -923,10 +923,6 @@ func isWebSearchTool(tool ClaudeTool) bool {
 	}
 }
 
-func isCodeExecutionTool(tool ClaudeTool) bool {
-	return strings.TrimSpace(tool.Type) == "code_execution"
-}
-
 // buildTools 构建 tools
 func buildTools(tools []ClaudeTool) []GeminiToolDeclaration {
 	if len(tools) == 0 {

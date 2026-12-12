@@ -22238,6 +22238,8 @@ type GroupMutation struct {
 	long_context_pricing_enabled            *bool
 	model_pricing                           *jsontext.Value
 	appendmodel_pricing                     jsontext.Value
+	global_prompt_enabled                   *bool
+	global_prompt                           *string
 	claude_code_only                        *bool
 	fallback_group_id                       *int64
 	addfallback_group_id                    *int64
@@ -22259,6 +22261,7 @@ type GroupMutation struct {
 	require_privacy_set                     *bool
 	default_mapped_model                    *string
 	messages_dispatch_model_config          *domain.OpenAIMessagesDispatchModelConfig
+	models_list_config                      *domain.GroupModelsListConfig
 	model_allowlist                         *domain.GroupModelAllowlist
 	codex_models_manifest_config            *domain.GroupCodexModelsManifestConfig
 	rpm_limit                               *int
@@ -24639,6 +24642,78 @@ func (m *GroupMutation) ResetModelPricing() {
 	delete(m.clearedFields, group.FieldModelPricing)
 }
 
+// SetGlobalPromptEnabled sets the "global_prompt_enabled" field.
+func (m *GroupMutation) SetGlobalPromptEnabled(b bool) {
+	m.global_prompt_enabled = &b
+}
+
+// GlobalPromptEnabled returns the value of the "global_prompt_enabled" field in the mutation.
+func (m *GroupMutation) GlobalPromptEnabled() (r bool, exists bool) {
+	v := m.global_prompt_enabled
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldGlobalPromptEnabled returns the old "global_prompt_enabled" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldGlobalPromptEnabled(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldGlobalPromptEnabled is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldGlobalPromptEnabled requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldGlobalPromptEnabled: %w", err)
+	}
+	return oldValue.GlobalPromptEnabled, nil
+}
+
+// ResetGlobalPromptEnabled resets all changes to the "global_prompt_enabled" field.
+func (m *GroupMutation) ResetGlobalPromptEnabled() {
+	m.global_prompt_enabled = nil
+}
+
+// SetGlobalPrompt sets the "global_prompt" field.
+func (m *GroupMutation) SetGlobalPrompt(s string) {
+	m.global_prompt = &s
+}
+
+// GlobalPrompt returns the value of the "global_prompt" field in the mutation.
+func (m *GroupMutation) GlobalPrompt() (r string, exists bool) {
+	v := m.global_prompt
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldGlobalPrompt returns the old "global_prompt" field's value of the Group entity.
+// If the Group object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *GroupMutation) OldGlobalPrompt(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldGlobalPrompt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldGlobalPrompt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldGlobalPrompt: %w", err)
+	}
+	return oldValue.GlobalPrompt, nil
+}
+
+// ResetGlobalPrompt resets all changes to the "global_prompt" field.
+func (m *GroupMutation) ResetGlobalPrompt() {
+	m.global_prompt = nil
+}
+
 // SetClaudeCodeOnly sets the "claude_code_only" field.
 func (m *GroupMutation) SetClaudeCodeOnly(b bool) {
 	m.claude_code_only = &b
@@ -25367,76 +25442,40 @@ func (m *GroupMutation) ResetMessagesDispatchModelConfig() {
 	m.messages_dispatch_model_config = nil
 }
 
-// SetModelAllowlist sets the "model_allowlist" field.
-func (m *GroupMutation) SetModelAllowlist(dma domain.GroupModelAllowlist) {
-	m.model_allowlist = &dma
+// SetModelsListConfig sets the "models_list_config" field.
+func (m *GroupMutation) SetModelsListConfig(dmlc domain.GroupModelsListConfig) {
+	m.models_list_config = &dmlc
 }
 
-// ModelAllowlist returns the value of the "model_allowlist" field in the mutation.
-func (m *GroupMutation) ModelAllowlist() (r domain.GroupModelAllowlist, exists bool) {
-	v := m.model_allowlist
+// ModelsListConfig returns the value of the "models_list_config" field in the mutation.
+func (m *GroupMutation) ModelsListConfig() (r domain.GroupModelsListConfig, exists bool) {
+	v := m.models_list_config
 	if v == nil {
 		return
 	}
 	return *v, true
 }
 
-// OldModelAllowlist returns the old "model_allowlist" field's value of the Group entity.
+// OldModelsListConfig returns the old "models_list_config" field's value of the Group entity.
 // If the Group object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *GroupMutation) OldModelAllowlist(ctx context.Context) (v domain.GroupModelAllowlist, err error) {
+func (m *GroupMutation) OldModelsListConfig(ctx context.Context) (v domain.GroupModelsListConfig, err error) {
 	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldModelAllowlist is only allowed on UpdateOne operations")
+		return v, errors.New("OldModelsListConfig is only allowed on UpdateOne operations")
 	}
 	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldModelAllowlist requires an ID field in the mutation")
+		return v, errors.New("OldModelsListConfig requires an ID field in the mutation")
 	}
 	oldValue, err := m.oldValue(ctx)
 	if err != nil {
-		return v, fmt.Errorf("querying old value for OldModelAllowlist: %w", err)
+		return v, fmt.Errorf("querying old value for OldModelsListConfig: %w", err)
 	}
-	return oldValue.ModelAllowlist, nil
+	return oldValue.ModelsListConfig, nil
 }
 
-// ResetModelAllowlist resets all changes to the "model_allowlist" field.
-func (m *GroupMutation) ResetModelAllowlist() {
-	m.model_allowlist = nil
-}
-
-// SetCodexModelsManifestConfig sets the "codex_models_manifest_config" field.
-func (m *GroupMutation) SetCodexModelsManifestConfig(dcmmc domain.GroupCodexModelsManifestConfig) {
-	m.codex_models_manifest_config = &dcmmc
-}
-
-// CodexModelsManifestConfig returns the value of the "codex_models_manifest_config" field in the mutation.
-func (m *GroupMutation) CodexModelsManifestConfig() (r domain.GroupCodexModelsManifestConfig, exists bool) {
-	v := m.codex_models_manifest_config
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldCodexModelsManifestConfig returns the old "codex_models_manifest_config" field's value of the Group entity.
-// If the Group object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *GroupMutation) OldCodexModelsManifestConfig(ctx context.Context) (v domain.GroupCodexModelsManifestConfig, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldCodexModelsManifestConfig is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldCodexModelsManifestConfig requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldCodexModelsManifestConfig: %w", err)
-	}
-	return oldValue.CodexModelsManifestConfig, nil
-}
-
-// ResetCodexModelsManifestConfig resets all changes to the "codex_models_manifest_config" field.
-func (m *GroupMutation) ResetCodexModelsManifestConfig() {
-	m.codex_models_manifest_config = nil
+// ResetModelsListConfig resets all changes to the "models_list_config" field.
+func (m *GroupMutation) ResetModelsListConfig() {
+	m.models_list_config = nil
 }
 
 // SetModelAllowlist sets the "model_allowlist" field.
@@ -26196,7 +26235,7 @@ func (m *GroupMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *GroupMutation) Fields() []string {
-	fields := make([]string, 0, 69)
+	fields := make([]string, 0, 72)
 	if m.created_at != nil {
 		fields = append(fields, group.FieldCreatedAt)
 	}
@@ -26326,6 +26365,12 @@ func (m *GroupMutation) Fields() []string {
 	if m.model_pricing != nil {
 		fields = append(fields, group.FieldModelPricing)
 	}
+	if m.global_prompt_enabled != nil {
+		fields = append(fields, group.FieldGlobalPromptEnabled)
+	}
+	if m.global_prompt != nil {
+		fields = append(fields, group.FieldGlobalPrompt)
+	}
 	if m.claude_code_only != nil {
 		fields = append(fields, group.FieldClaudeCodeOnly)
 	}
@@ -26377,11 +26422,8 @@ func (m *GroupMutation) Fields() []string {
 	if m.messages_dispatch_model_config != nil {
 		fields = append(fields, group.FieldMessagesDispatchModelConfig)
 	}
-	if m.model_allowlist != nil {
-		fields = append(fields, group.FieldModelAllowlist)
-	}
-	if m.codex_models_manifest_config != nil {
-		fields = append(fields, group.FieldCodexModelsManifestConfig)
+	if m.models_list_config != nil {
+		fields = append(fields, group.FieldModelsListConfig)
 	}
 	if m.model_allowlist != nil {
 		fields = append(fields, group.FieldModelAllowlist)
@@ -26504,6 +26546,10 @@ func (m *GroupMutation) Field(name string) (ent.Value, bool) {
 		return m.LongContextPricingEnabled()
 	case group.FieldModelPricing:
 		return m.ModelPricing()
+	case group.FieldGlobalPromptEnabled:
+		return m.GlobalPromptEnabled()
+	case group.FieldGlobalPrompt:
+		return m.GlobalPrompt()
 	case group.FieldClaudeCodeOnly:
 		return m.ClaudeCodeOnly()
 	case group.FieldFallbackGroupID:
@@ -26538,6 +26584,8 @@ func (m *GroupMutation) Field(name string) (ent.Value, bool) {
 		return m.DefaultMappedModel()
 	case group.FieldMessagesDispatchModelConfig:
 		return m.MessagesDispatchModelConfig()
+	case group.FieldModelsListConfig:
+		return m.ModelsListConfig()
 	case group.FieldModelAllowlist:
 		return m.ModelAllowlist()
 	case group.FieldCodexModelsManifestConfig:
@@ -26651,6 +26699,10 @@ func (m *GroupMutation) OldField(ctx context.Context, name string) (ent.Value, e
 		return m.OldLongContextPricingEnabled(ctx)
 	case group.FieldModelPricing:
 		return m.OldModelPricing(ctx)
+	case group.FieldGlobalPromptEnabled:
+		return m.OldGlobalPromptEnabled(ctx)
+	case group.FieldGlobalPrompt:
+		return m.OldGlobalPrompt(ctx)
 	case group.FieldClaudeCodeOnly:
 		return m.OldClaudeCodeOnly(ctx)
 	case group.FieldFallbackGroupID:
@@ -26685,6 +26737,8 @@ func (m *GroupMutation) OldField(ctx context.Context, name string) (ent.Value, e
 		return m.OldDefaultMappedModel(ctx)
 	case group.FieldMessagesDispatchModelConfig:
 		return m.OldMessagesDispatchModelConfig(ctx)
+	case group.FieldModelsListConfig:
+		return m.OldModelsListConfig(ctx)
 	case group.FieldModelAllowlist:
 		return m.OldModelAllowlist(ctx)
 	case group.FieldCodexModelsManifestConfig:
@@ -27013,6 +27067,20 @@ func (m *GroupMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetModelPricing(v)
 		return nil
+	case group.FieldGlobalPromptEnabled:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetGlobalPromptEnabled(v)
+		return nil
+	case group.FieldGlobalPrompt:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetGlobalPrompt(v)
+		return nil
 	case group.FieldClaudeCodeOnly:
 		v, ok := value.(bool)
 		if !ok {
@@ -27132,19 +27200,12 @@ func (m *GroupMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetMessagesDispatchModelConfig(v)
 		return nil
-	case group.FieldModelAllowlist:
-		v, ok := value.(domain.GroupModelAllowlist)
+	case group.FieldModelsListConfig:
+		v, ok := value.(domain.GroupModelsListConfig)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
-		m.SetModelAllowlist(v)
-		return nil
-	case group.FieldCodexModelsManifestConfig:
-		v, ok := value.(domain.GroupCodexModelsManifestConfig)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetCodexModelsManifestConfig(v)
+		m.SetModelsListConfig(v)
 		return nil
 	case group.FieldModelAllowlist:
 		v, ok := value.(domain.GroupModelAllowlist)
@@ -27849,6 +27910,12 @@ func (m *GroupMutation) ResetField(name string) error {
 	case group.FieldModelPricing:
 		m.ResetModelPricing()
 		return nil
+	case group.FieldGlobalPromptEnabled:
+		m.ResetGlobalPromptEnabled()
+		return nil
+	case group.FieldGlobalPrompt:
+		m.ResetGlobalPrompt()
+		return nil
 	case group.FieldClaudeCodeOnly:
 		m.ResetClaudeCodeOnly()
 		return nil
@@ -27900,11 +27967,8 @@ func (m *GroupMutation) ResetField(name string) error {
 	case group.FieldMessagesDispatchModelConfig:
 		m.ResetMessagesDispatchModelConfig()
 		return nil
-	case group.FieldModelAllowlist:
-		m.ResetModelAllowlist()
-		return nil
-	case group.FieldCodexModelsManifestConfig:
-		m.ResetCodexModelsManifestConfig()
+	case group.FieldModelsListConfig:
+		m.ResetModelsListConfig()
 		return nil
 	case group.FieldModelAllowlist:
 		m.ResetModelAllowlist()
@@ -37832,6 +37896,8 @@ type ProxyMutation struct {
 	clearedprimary_proxies bool
 	backup_proxy           *int64
 	clearedbackup_proxy    bool
+	proxy_group            *int64
+	clearedproxy_group     bool
 	done                   bool
 	oldValue               func(context.Context) (*Proxy, error)
 	predicates             []predicate.Proxy
@@ -39192,7 +39258,7 @@ func (m *ProxyMutation) ResetField(name string) error {
 
 // AddedEdges returns all edge names that were set/added in this mutation.
 func (m *ProxyMutation) AddedEdges() []string {
-	edges := make([]string, 0, 3)
+	edges := make([]string, 0, 4)
 	if m.accounts != nil {
 		edges = append(edges, proxy.EdgeAccounts)
 	}
@@ -39238,7 +39304,7 @@ func (m *ProxyMutation) AddedIDs(name string) []ent.Value {
 
 // RemovedEdges returns all edge names that were removed in this mutation.
 func (m *ProxyMutation) RemovedEdges() []string {
-	edges := make([]string, 0, 3)
+	edges := make([]string, 0, 4)
 	if m.removedaccounts != nil {
 		edges = append(edges, proxy.EdgeAccounts)
 	}
@@ -39270,7 +39336,7 @@ func (m *ProxyMutation) RemovedIDs(name string) []ent.Value {
 
 // ClearedEdges returns all edge names that were cleared in this mutation.
 func (m *ProxyMutation) ClearedEdges() []string {
-	edges := make([]string, 0, 3)
+	edges := make([]string, 0, 4)
 	if m.clearedaccounts {
 		edges = append(edges, proxy.EdgeAccounts)
 	}

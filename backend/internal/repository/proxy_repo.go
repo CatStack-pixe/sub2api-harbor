@@ -297,9 +297,9 @@ func (r *proxyRepository) List(ctx context.Context, params pagination.Pagination
 	return r.ListWithFilters(ctx, params, service.ProxyListFilters{})
 }
 
-// ListWithFilters lists proxies with optional filtering by protocol, status, and search query
-func (r *proxyRepository) ListWithFilters(ctx context.Context, params pagination.PaginationParams, protocol, status, search string) ([]service.Proxy, *pagination.PaginationResult, error) {
-	q := r.filteredProxyQuery(protocol, status, search)
+// ListWithFilters lists proxies with optional protocol, status, search, and group filters.
+func (r *proxyRepository) ListWithFilters(ctx context.Context, params pagination.PaginationParams, filters service.ProxyListFilters) ([]service.Proxy, *pagination.PaginationResult, error) {
+	q := applyProxyListFilters(r.client.Proxy.Query(), filters)
 
 	total, err := q.Count(ctx)
 	if err != nil {
@@ -328,8 +328,8 @@ func (r *proxyRepository) ListWithFilters(ctx context.Context, params pagination
 }
 
 // ListWithFiltersAndAccountCount lists proxies with filters and includes account count per proxy
-func (r *proxyRepository) ListWithFiltersAndAccountCount(ctx context.Context, params pagination.PaginationParams, protocol, status, search string) ([]service.ProxyWithAccountCount, *pagination.PaginationResult, error) {
-	q := r.filteredProxyQuery(protocol, status, search)
+func (r *proxyRepository) ListWithFiltersAndAccountCount(ctx context.Context, params pagination.PaginationParams, filters service.ProxyListFilters) ([]service.ProxyWithAccountCount, *pagination.PaginationResult, error) {
+	q := applyProxyListFilters(r.client.Proxy.Query(), filters)
 
 	total, err := q.Count(ctx)
 	if err != nil {

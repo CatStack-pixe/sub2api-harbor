@@ -817,13 +817,9 @@ func gjsonArrayHasElements(value gjson.Result) bool {
 }
 
 // normalizeOpenAIResponsesReasoningContentReplay removes non-portable
-// reasoning.content arrays before history is sent to a real OpenAI Responses
+// reasoning content arrays before history is sent to a real OpenAI Responses
 // endpoint. Compatible providers may return visible reasoning blocks there,
-// while OpenAI accepts only an empty array when the item is replayed.
-//
-// Keep the reasoning item and its portable fields (summary, encrypted_content,
-// ids, and opaque extensions). Callers scope this normalization to OpenAI
-// destinations; compatible providers may still consume their own content.
+// while OpenAI accepts only portable summary/encrypted fields on replay.
 func normalizeOpenAIResponsesReasoningContentReplay(body []byte) ([]byte, bool, error) {
 	input := parseRawJSONView(body).Get("input")
 	if !input.IsArray() {
@@ -1939,12 +1935,6 @@ func normalizeOpenAIResponsesCompatibilityBodyWithOptions(body []byte, account *
 			changed = true
 		}
 	}
-	if next, normalizedReasoningContent, err := normalizeOpenAIResponsesReasoningContentReplay(normalized); err != nil {
-		return body, false, err
-	} else if normalizedReasoningContent {
-		normalized = next
-		changed = true
-	}
 	if account.IsOpenAIApiKey() {
 		if next, normalizedParallel, err := normalizeOpenAIParallelToolCallsWithoutTools(normalized, responsesLite); err != nil {
 			return body, false, err
@@ -2934,9 +2924,11 @@ func openAIRequestBodyMayContainImageInput(body []byte) bool {
 	if len(body) == 0 {
 		return false
 	}
-	root := parseRawJSONView(body)
-	input := root.Get("input")
-	messages := root.Get("messages.#-1")
+	input := gjson.GetBytes(body, "input")
+	// Scan the complete message history. An image can occur in any user turn,
+	// and checking only the last item lets text-only models receive an earlier
+	// image request that they cannot process.
+	messages := gjson.GetBytes(body, "messages")
 	return openAIJSONValueMayContainImageInput(input) || openAIJSONValueMayContainImageInput(messages)
 }
 

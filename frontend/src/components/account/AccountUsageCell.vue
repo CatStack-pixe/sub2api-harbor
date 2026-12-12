@@ -596,8 +596,17 @@
       </div>
     </template>
 
-    <!-- Multi-protocol API-key providers (CN vendors, OpenCode, Command Code):
-         coding-plan / subscription quota windows or balance -->
+    <!-- ChatAnywhere free windows: local observed tokens and requests -->
+    <template v-else-if="account.platform === 'chatanywhere'">
+      <ChatAnywhereUsageCell
+        :account="account"
+        :usage-info="usageInfo"
+        :loading="loading"
+        :error="error"
+      />
+    </template>
+
+    <!-- Multi-protocol providers: coding-plan / subscription windows and balances. -->
     <template v-else-if="isMultiProtocolApiKeyPlatform(account.platform)">
       <!-- 挂在 CN 平台下的 Ollama Cloud 账号（资格由后端下发 eligible）：用量由
            Ollama 用量窗口负责。这类账号不是国产厂商订阅，CN 的额度/余额探测端点由
@@ -630,8 +639,21 @@
           class="text-xs text-gray-400"
           :title="t('admin.accounts.cnProviders.noBalanceEndpoint')"
         >-</div>
-        <CNProviderQuotaCell :account="account" />
-        <CNProviderBalanceCell :account="account" />
+        <CNProviderQuotaCell :account="account" @balance-updated="cnSharedBalance = $event" />
+        <DeepSeekBalanceCell
+          v-if="account.platform === 'deepseek' && cnBalanceCellVisible"
+          :account="account"
+          :auto-load="shouldAutoLoadDeepSeekBalance"
+          :refresh-token="manualRefreshToken"
+        />
+        <KimiBalanceCell
+          v-else-if="account.platform === 'kimi' && cnBalanceCellVisible"
+          :key="account.updated_at"
+          :account="account"
+          :auto-load="shouldAutoLoadKimiBalance"
+          :refresh-token="manualRefreshToken"
+        />
+        <CNProviderBalanceCell v-else :account="account" :balance-result="cnSharedBalance" />
       </div>
     </template>
 
@@ -778,7 +800,26 @@
   <!-- Non-OAuth/Setup-Token accounts -->
   <div ref="rootRef" v-else>
     <!-- Gemini API Key accounts: show quota info -->
-    <AccountQuotaInfo v-if="account.platform === 'gemini' && !isGeminiThirdPartyApiKey" :account="account" />
+    <DeepSeekBalanceCell
+      v-if="account.platform === 'deepseek'"
+      :account="account"
+      :auto-load="shouldAutoLoadDeepSeekBalance"
+      :refresh-token="manualRefreshToken"
+    />
+    <TokenRhythmBalanceCell
+      v-else-if="account.platform === 'tokenrhythm'"
+      :account="account"
+      :auto-load="shouldAutoLoadTokenRhythmBalance"
+      :refresh-token="manualRefreshToken"
+    />
+    <KimiBalanceCell
+      v-else-if="account.platform === 'kimi'"
+      :key="account.updated_at"
+      :account="account"
+      :auto-load="shouldAutoLoadKimiBalance"
+      :refresh-token="manualRefreshToken"
+    />
+    <AccountQuotaInfo v-else-if="account.platform === 'gemini' && !isGeminiThirdPartyApiKey" :account="account" />
     <!-- Key/Bedrock accounts: show today stats + optional quota bars -->
     <div v-else class="space-y-1">
       <!-- 按 state 存在与否挂载（不再要求 eligible）：ollama_cloud 本体平台
@@ -865,7 +906,9 @@
 import { ref, computed, onMounted, onBeforeUnmount, onUnmounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { adminAPI } from '@/api/admin'
-import type { Account, AccountUsageInfo, GeminiCredentials, WindowStats } from '@/types'
+import type { Account, AccountUsageInfo, GeminiCredentials, UsageProgress, WindowStats } from '@/types'
+import type { CNProviderBalanceResult } from '@/api/admin/cnProviders'
+import { buildOpenAIUsageRefreshKey } from '@/utils/accountUsageRefresh'
 import { buildAccountUsageRefreshKey } from '@/utils/accountUsageRefresh'
 import { enqueueUsageRequest } from '@/utils/usageLoadQueue'
 import { formatCompactNumber, formatDateTime } from '@/utils/format'
@@ -876,14 +919,14 @@ import AccountQuotaInfo from './AccountQuotaInfo.vue'
 import ClaudeResetCreditsCell from './ClaudeResetCreditsCell.vue'
 import OpenAIQuotaResetCell from './OpenAIQuotaResetCell.vue'
 import GrokQuotaProbeCell from './GrokQuotaProbeCell.vue'
+import DeepSeekBalanceCell from './DeepSeekBalanceCell.vue'
+import TokenRhythmBalanceCell from './TokenRhythmBalanceCell.vue'
+import KimiBalanceCell from './KimiBalanceCell.vue'
 import CNProviderQuotaCell from './CNProviderQuotaCell.vue'
 import CNProviderBalanceCell from './CNProviderBalanceCell.vue'
 import OllamaCloudUsageCell from './OllamaCloudUsageCell.vue'
-import {
-  cnQuotaCellVisible as cnQuotaCellVisibleFn,
-  cnBalanceCellVisible as cnBalanceCellVisibleFn,
-  isMultiProtocolApiKeyPlatform
-} from './credentialsBuilder'
+import ChatAnywhereUsageCell from './ChatAnywhereUsageCell.vue'
+import { cnQuotaCellVisible as cnQuotaCellVisibleFn, cnBalanceCellVisible as cnBalanceCellVisibleFn, isMultiProtocolApiKeyPlatform } from './credentialsBuilder'
 import OpenCodeGoUsageCell from './OpenCodeGoUsageCell.vue'
 
 // Module-level cache shared across all AccountUsageCell instances
@@ -902,6 +945,7 @@ const props = withDefaults(
     batchedUsageError?: string | null
     batchedUsageLoading?: boolean
     requestBatchedUsage?: ((account: Account, options?: { force?: boolean }) => void) | null
+    pageVisible?: boolean
   }>(),
   {
     todayStats: null,
@@ -910,7 +954,8 @@ const props = withDefaults(
     batchedUsage: null,
     batchedUsageError: null,
     batchedUsageLoading: false,
-    requestBatchedUsage: null
+    requestBatchedUsage: null,
+    pageVisible: true
   }
 )
 
@@ -929,9 +974,19 @@ const loading = ref(false)
 const activeQueryLoading = ref(false)
 const error = ref<string | null>(null)
 const usageInfo = ref<AccountUsageInfo | null>(null)
+const formatSenseNovaPointUsage = (progress: UsageProgress | null | undefined) => {
+  if (!progress) return null
+  const used = Math.max(
+    0,
+    Math.round(progress.used_points ?? progress.used_tokens ?? progress.window_stats?.tokens ?? 0)
+  )
+  const limit = Math.max(0, Math.round(progress.limit_points ?? progress.limit_tokens ?? 0))
+  return `${used.toLocaleString('en-US')} / ${limit.toLocaleString('en-US')} ${t('admin.accounts.usageWindow.senseNovaPoints')}`
+}
 watch(usageInfo, (usage) => {
   if (usage) emit('usage-loaded', usage)
 })
+const suppressOpenAIUsageRefreshUntil = ref(0)
 const rootRef = ref<HTMLElement | null>(null)
 const isDesktopViewport = ref(
   typeof window === 'undefined' ? true : window.matchMedia(desktopViewportQuery).matches
@@ -956,20 +1011,25 @@ const isGeminiVertex = computed(() => {
   return props.account.platform === 'gemini' && props.account.type === 'service_account'
 })
 
-// Show usage windows for OAuth and Setup Token accounts
+// Show usage windows for accounts with local or upstream usage data.
 const showUsageWindows = computed(() => {
   // Gemini: we can always compute local usage windows from DB logs (simulated quotas).
-  // 第三方上游 API Key 没有模拟配额，按普通 Key 账号展示今日统计与额度进度条。
   if (props.account.platform === 'gemini') return !isGeminiThirdPartyApiKey.value
-  // Ollama Cloud（apikey）：不进本根分支——由下方 apikey 根分支渲染
-  // OllamaCloudUsageCell（数据随账号 payload 下发 + 专用刷新端点，还带
-  // today-stats 行）。eligibility 由后端下发的 ollama_cloud_usage.eligible 决定。
-  if (props.account.platform === 'ollama_cloud' && props.account.type === 'apikey') return false
-  // 多协议 API Key 供应商：apikey 账号也有滚动用量窗口（coding plan / 订阅）或余额，
-  // 由 CNProviderQuotaCell / CNProviderBalanceCell 自行探测与展示。
-  if (isMultiProtocolApiKeyPlatform(props.account.platform)) {
+  if (isMultiProtocolApiKeyPlatform(props.account.platform)) return true
+  // Harbor providers with local quota or balance cells.
+  if (
+    props.account.platform === 'kimi' ||
+    props.account.platform === 'zhipu' ||
+    props.account.platform === 'deepseek' ||
+    props.account.platform === 'chatanywhere' ||
+    props.account.platform === 'minimax' ||
+    props.account.platform === 'opencode_go'
+  ) {
     return true
   }
+  if (props.account.platform === 'sensenova') return true
+  if (props.account.platform === 'tierflow') return true
+  if (props.account.platform === 'senseaudio') return true
   return props.account.type === 'oauth' || props.account.type === 'setup-token'
 })
 
@@ -979,6 +1039,15 @@ const shouldFetchUsage = computed(() => {
   }
   if (props.account.platform === 'gemini') {
     return !isGeminiThirdPartyApiKey.value && !isGeminiVertex.value
+  }
+  if (props.account.platform === 'sensenova') {
+    return true
+  }
+  if (props.account.platform === 'tierflow') {
+    return props.account.type === 'apikey'
+  }
+  if (props.account.platform === 'chatanywhere') {
+    return true
   }
   if (props.account.platform === 'antigravity') {
     return props.account.type === 'oauth'
@@ -999,6 +1068,29 @@ const shouldFetchUsage = computed(() => {
 // credentialsBuilder 的单一实现）：都不可见时显示 `-` 占位符。
 const cnQuotaCellVisible = computed(() => cnQuotaCellVisibleFn(props.account))
 const cnBalanceCellVisible = computed(() => cnBalanceCellVisibleFn(props.account))
+const cnSharedBalance = ref<CNProviderBalanceResult | null>(null)
+watch(
+  () => [props.account.id, props.account.updated_at],
+  () => { cnSharedBalance.value = null }
+)
+
+const tierflowBalance = computed(() => usageInfo.value?.tierflow_balance)
+const senseAudioInitialBalance = computed(() => {
+  const raw = props.account.extra?.senseaudio_initial_balance
+  if (!raw || typeof raw !== 'object') return null
+  const value = raw as Record<string, unknown>
+  if (typeof value.amount !== 'number' || !Number.isFinite(value.amount)) return null
+  return {
+    amount: value.amount,
+    currency: typeof value.currency === 'string' ? value.currency : '',
+    capturedAt: typeof value.captured_at === 'string' ? value.captured_at : ''
+  }
+})
+const formatTierflowAmount = (value: number | undefined): string => {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return '-'
+  const currency = tierflowBalance.value?.currency || ''
+  return `${currency} ${value.toFixed(2)}`.trim()
+}
 
 const isBatchManaged = computed(() => typeof props.requestBatchedUsage === 'function')
 
@@ -1051,7 +1143,18 @@ const openAISevenDayEstimatedTotalCost = computed(() =>
   estimateWindowTotalCost(usageInfo.value?.seven_day)
 )
 
+const openAIUsageRefreshKey = computed(() => buildOpenAIUsageRefreshKey(props.account))
 const usageRefreshKey = computed(() => buildAccountUsageRefreshKey(props.account))
+
+const senseNovaUsageRefreshKey = computed(() => {
+  if (props.account.platform !== 'sensenova') return ''
+  return [
+    props.account.id,
+    props.account.updated_at,
+    props.account.last_used_at,
+    props.account.rate_limit_reset_at
+  ].map((value) => value == null ? '' : String(value)).join('|')
+})
 
 const shouldAutoLoadUsageOnMount = computed(() => {
   return shouldFetchUsage.value
@@ -1689,12 +1792,14 @@ const syncManagedUsageState = () => {
   loading.value = props.batchedUsageLoading === true
 }
 
+let usageRequestGeneration = 0
 const loadUsage = async (options?: { source?: 'passive' | 'active'; bypassCache?: boolean }) => {
   if (!shouldFetchUsage.value) return
   if (isBatchManaged.value) {
     requestParentBatchUsage({ force: options?.bypassCache === true })
     return
   }
+  const generation = ++usageRequestGeneration
 
   // Check cache
   if (!options?.bypassCache) {
@@ -1876,6 +1981,11 @@ const quotaTotalBar = computed((): QuotaBarInfo | null => {
 })
 
 const handleQuotaResetAccountUpdated = (account: Account) => {
+  // The reset response already carries authoritative quota and account data.
+  // Avoid turning the parent patch into a second automatic /usage request.
+  // The suppression is time-boxed so an unhandled emit (parent that ignores
+  // account-updated) cannot latch it and swallow a later, unrelated refresh.
+  suppressOpenAIUsageRefreshUntil.value = Date.now() + SUPPRESS_USAGE_REFRESH_WINDOW_MS
   emit('account-updated', account)
 }
 
@@ -1966,17 +2076,52 @@ watch(
   { flush: 'post' }
 )
 
-watch(usageRefreshKey, (nextKey, prevKey) => {
+watch(
+  () => [props.account.id, props.account.platform, props.account.type, isGeminiThirdPartyApiKey.value] as const,
+  ([accountID, platform, accountType, thirdParty], [previousAccountID, previousPlatform, previousAccountType, previousThirdParty]) => {
+    // Identity changes are handled above. Editing the URL can change quota
+    // eligibility without changing the account's ID, platform, or type.
+    if (
+      platform !== 'gemini' ||
+      accountID !== previousAccountID ||
+      platform !== previousPlatform ||
+      accountType !== previousAccountType ||
+      thirdParty === previousThirdParty
+    ) return
+
+    ++usageRequestGeneration
+    _usageCache.delete(accountID)
+    usageInfo.value = null
+    error.value = null
+    loading.value = false
+    pendingAutoLoad.value = false
+    pendingAutoLoadSource.value = undefined
+    if (!shouldFetchUsage.value) return
+
+    if (isBatchManaged.value) {
+      requestParentBatchUsage({ force: true })
+    } else {
+      requestAutoLoad()
+    }
+  },
+  { flush: 'post' }
+)
+
+watch(openAIUsageRefreshKey, (nextKey, prevKey) => {
   if (!prevKey || nextKey === prevKey) return
-  if (!shouldFetchUsage.value) return
+  if (props.account.platform !== 'openai' || props.account.type !== 'oauth') return
+  if (Date.now() < suppressOpenAIUsageRefreshUntil.value) {
+    suppressOpenAIUsageRefreshUntil.value = 0
+    return
+  }
 
   if (isBatchManaged.value) {
-    requestParentBatchUsage(props.account.platform === 'openai' ? { force: true } : undefined)
+    requestParentBatchUsage({ force: true })
     return
   }
 
   _usageCache.delete(props.account.id)
-  requestAutoLoad(isAnthropicOAuthOrSetupToken.value ? 'passive' : undefined)
+  requestAutoLoad()
 })
 
 watch(senseNovaUsageRefreshKey, (nextKey, prevKey) => {
@@ -2008,12 +2153,7 @@ watch(
     if (nextToken === prevToken) return
     if (!shouldFetchUsage.value) return
 
-    if (isBatchManaged.value) {
-      requestParentBatchUsage({ force: true })
-      return
-    }
-
-    const source = isAnthropicOAuthOrSetupToken.value ? 'passive' : undefined
+    ++usageRequestGeneration
     _usageCache.delete(props.account.id)
     if (isBatchManaged.value) {
       requestParentBatchUsage({ force: true })

@@ -101,6 +101,19 @@
             <div class="min-w-0 flex-1">
               <div class="flex items-center gap-2">
                 <span class="truncate font-medium">{{ proxy.name }}</span>
+                <span
+                  v-if="proxy.proxy_group_name"
+                  class="inline-flex max-w-[7rem] flex-shrink-0 truncate rounded bg-primary-50 px-1.5 py-0.5 text-xs text-primary-700 dark:bg-primary-900/20 dark:text-primary-300"
+                >
+                  {{ proxy.proxy_group_name }}
+                </span>
+                <!-- Account count badge -->
+                <span
+                  v-if="proxy.account_count !== undefined"
+                  class="inline-flex flex-shrink-0 items-center rounded bg-gray-100 px-1.5 py-0.5 text-xs text-gray-600 dark:bg-dark-600 dark:text-gray-400"
+                >
+                  {{ proxy.account_count }}
+                </span>
                 <!-- Test result badges -->
                 <template v-if="testResults[proxy.id]">
                   <span
@@ -256,11 +269,26 @@ const selectedLabel = computed(() => {
   return `${proxy.name} (${proxy.protocol}://${proxy.host}:${proxy.port})`
 })
 
-const filteredProxies = computed(() => {
-  const query = searchQuery.value.trim().toLowerCase()
-  if (!query) {
-    return props.proxies
+const groupOptions = computed(() => {
+  const seen = new Set<number>()
+  const groups: Array<{ value: string; label: string }> = []
+  for (const proxy of props.proxies) {
+    if (!proxy.proxy_group_id || seen.has(proxy.proxy_group_id)) continue
+    seen.add(proxy.proxy_group_id)
+    groups.push({
+      value: `group:${proxy.proxy_group_id}`,
+      label: proxy.proxy_group_name || `#${proxy.proxy_group_id}`
+    })
   }
+  return [
+    { value: 'all', label: t('admin.proxies.allProxyGroups') },
+    { value: 'ungrouped', label: t('admin.proxies.ungrouped') },
+    ...groups
+  ]
+})
+
+const matchingProxies = computed(() => {
+  const query = searchQuery.value.trim().toLowerCase()
   return props.proxies.filter((proxy) => {
     if (groupFilter.value === 'ungrouped' && proxy.proxy_group_id != null) return false
     if (groupFilter.value.startsWith('group:')) {
@@ -356,8 +384,26 @@ const handleBatchTest = async () => {
 
   batchTesting.value = true
 
-  // Test all proxies in parallel
-  const testPromises = props.proxies.map(handleTestProxy)
+  let index = 0
+  const worker = async () => {
+    while (index < targets.length) {
+      const proxy = targets[index]
+      index++
+      if (testingProxyIds.has(proxy.id)) continue
+      testingProxyIds.add(proxy.id)
+      try {
+        const result = await adminAPI.proxies.testProxy(proxy.id)
+        testResults[proxy.id] = result
+      } catch (error: any) {
+        testResults[proxy.id] = {
+          success: false,
+          message: error.response?.data?.detail || t('admin.proxies.testFailed')
+        }
+      } finally {
+        testingProxyIds.delete(proxy.id)
+      }
+    }
+  }
 
   try {
     const workers = Array.from({ length: Math.min(5, targets.length) }, () => worker())
@@ -491,9 +537,8 @@ onUnmounted(() => {
   @apply text-gray-500 dark:text-dark-400;
 }
 
-.account-count-badge {
-  @apply inline-flex flex-shrink-0 items-center whitespace-nowrap rounded px-1.5 py-0.5 text-xs tabular-nums;
-  @apply bg-gray-100 text-gray-600 dark:bg-dark-600 dark:text-gray-400;
+.select-limit-hint {
+  @apply border-t border-gray-100 px-4 py-2 text-center text-xs text-gray-500 dark:border-dark-700 dark:text-dark-400;
 }
 
 .test-btn {

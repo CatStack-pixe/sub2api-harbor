@@ -54,7 +54,8 @@ func TestEnableHTTP2KeepAlive_EnablesPingHealthCheck(t *testing.T) {
 			h2, err := enableHTTP2KeepAlive(tr, tc.mode)
 			require.NoError(t, err)
 			require.NotNil(t, h2, "必须返回已配置的 *http2.Transport")
-			require.Equal(t, tc.readIdleTimeout, h2.ReadIdleTimeout)
+			require.Equal(t, tc.readIdleTimeout, h2.ReadIdleTimeout) //nolint:staticcheck
+			//nolint:staticcheck // Assert the legacy x/net/http2 keepalive field intentionally used by the adapter.
 			require.Equal(t, tc.pingTimeout, h2.PingTimeout, "各模式应使用独立的 PING 应答期限")
 			requireHTTP2Configured(t, tr, "http2 必须已挂到底层 http.Transport 上")
 		})
@@ -135,4 +136,19 @@ func TestBuildUpstreamTransport_HTTP2_WithHTTPProxy_EnablesKeepAlive(t *testing.
 			require.NotNil(t, tr.Proxy, "HTTP 代理仍须通过 Transport.Proxy 生效")
 		})
 	}
+}
+
+func TestResolveProtocolMode_OpenAISOCKS5UsesHTTP1(t *testing.T) {
+	cfg := &config.Config{}
+	cfg.Gateway.OpenAIHTTP2.Enabled = true
+	cfg.Gateway.OpenAIHTTP2.AllowProxyFallbackToHTTP1 = true
+	upstream := NewHTTPUpstream(cfg)
+	svc, ok := upstream.(*httpUpstreamService)
+	require.True(t, ok)
+
+	proxyURL, err := url.Parse("socks5h://127.0.0.1:1080")
+	require.NoError(t, err)
+	got := svc.resolveProtocolMode(service.HTTPUpstreamProfileOpenAI, proxyURL.String(), proxyURL)
+	require.Equal(t, upstreamProtocolModeOpenAIH1, got,
+		"dial-only SOCKS proxies must avoid HTTP/2 framing mismatches")
 }

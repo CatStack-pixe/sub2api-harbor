@@ -301,6 +301,20 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
+      - name: Pull and inspect the published GHCR image
+        if: ${{ env.DRY_RUN != 'true' }}
+        env:
+          GHCR_IMAGE: ghcr.io/${{ needs.prepare.outputs.owner_lower }}/sub2api
+        run: |
+          set -euo pipefail
+          VERSION="${RELEASE_TAG#v}"
+          docker pull "${GHCR_IMAGE}:${VERSION}"
+          docker image inspect "${GHCR_IMAGE}:${VERSION}" \
+            --format '{{.Os}}/{{.Architecture}} {{index .Config.Labels "org.opencontainers.image.version"}}' \
+            | tee /tmp/sub2api-image-metadata.txt
+          grep -q "linux/amd64" /tmp/sub2api-image-metadata.txt
+          grep -q "${VERSION}" /tmp/sub2api-image-metadata.txt
+
       # Update DockerHub description
       - name: Update DockerHub description
         if: ${{ env.DRY_RUN != 'true' && env.SIMPLE_RELEASE != 'true' && env.DOCKERHUB_USERNAME != '' }}

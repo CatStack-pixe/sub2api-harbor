@@ -15,6 +15,7 @@ import (
 func TestBuildPlatformCatalogMirrorsPlatformListAndProfiles(t *testing.T) {
 	catalog := BuildPlatformCatalog()
 	require.Equal(t, domain.CompositePrecedencePlatformIDs(), catalog.CompositePrecedence)
+	require.Len(t, catalog.Platforms, 24)
 	require.Len(t, catalog.Platforms, len(domain.ConcretePlatformIDs()))
 
 	for i, entry := range catalog.Platforms {
@@ -86,6 +87,26 @@ func TestBuildPlatformCatalogJSONShape(t *testing.T) {
 	require.Equal(t, "by_inbound", deepseek.Routing)
 	require.Equal(t, "/responses", deepseek.ResponsesPath)
 
+	senseNova := byID[PlatformSenseNova]
+	require.NotNil(t, senseNova.CNProvider)
+	require.True(t, *senseNova.CNProvider)
+	require.NotNil(t, senseNova.MultiProtocol)
+	require.Len(t, senseNova.MultiProtocol.Modes, 1)
+	require.Equal(t, map[string]string{
+		APIProtocolChatCompletions: SenseNovaDefaultBaseURL,
+	}, senseNova.MultiProtocol.Modes[0].BaseURLs)
+
+	senseAudio := byID[PlatformSenseAudio]
+	require.NotNil(t, senseAudio.CNProvider)
+	require.True(t, *senseAudio.CNProvider)
+	require.NotNil(t, senseAudio.MultiProtocol)
+	require.Len(t, senseAudio.MultiProtocol.Modes, 1)
+	require.Equal(t, map[string]string{
+		APIProtocolChatCompletions: SenseAudioDefaultBaseURL,
+		APIProtocolResponses:       SenseAudioDefaultBaseURL,
+		APIProtocolAnthropic:       SenseAudioDefaultBaseURL,
+	}, senseAudio.MultiProtocol.Modes[0].BaseURLs)
+
 	openCode := byID[PlatformOpenCodeGo].MultiProtocol
 	require.NotNil(t, openCode)
 	require.Equal(t, "by_model", openCode.Routing)
@@ -110,11 +131,16 @@ func TestBuildPlatformCatalogReturnsCopies(t *testing.T) {
 			}
 			for i := range mode.ProtocolRules {
 				mode.ProtocolRules[i].Protocol = "mutated"
+				for j := range mode.ProtocolRules[i].Protocols {
+					mode.ProtocolRules[i].Protocols[j] = "mutated"
+				}
 			}
 		}
 	}
 	require.Equal(t, DefaultOpenCodeGoBaseURL, LookupProviderProfile(PlatformOpenCodeGo).DefaultBaseURL(AccountModeGo, APIProtocolChatCompletions))
 	require.NotEqual(t, "mutated", LookupProviderProfile(PlatformOpenCodeGo).Modes[AccountModeGo].ProtocolRules[0].Protocol)
+	require.Equal(t, []string{APIProtocolResponses, APIProtocolChatCompletions},
+		LookupProviderProfile(PlatformCommandCode).Modes[AccountModePayG].ProtocolRules[1].Protocols)
 }
 
 // 前端内置的平台清单（接口加载前与加载失败时使用）必须与后端一致。

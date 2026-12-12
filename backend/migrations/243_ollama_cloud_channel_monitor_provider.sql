@@ -4,7 +4,7 @@
 -- 平台白名单（user_platform_quotas.platform、composite_model_routes.target_platform）
 -- 已由 242_drop_platform_check_constraints.sql 改为应用层按平台清单校验，本迁移
 -- 不得重建这两个约束。渠道监控 provider 表示已实现的探测能力，仍由数据库约束维护：
--- 以 238_opencode_go_platform.sql 的 10 项为基准并集 'ollama_cloud'（typesafe 不是
+-- 保留 Harbor 的 sensenova 和 tierflow，并加入 'ollama_cloud'（typesafe 不是
 -- 对话模型，不进 provider 白名单）。
 --
 -- 守卫以 pg_get_constraintdef 探测：约束已含 ollama_cloud 时整段跳过，保证可重入。
@@ -29,7 +29,7 @@ BEGIN
             ADD CONSTRAINT channel_monitors_provider_check
             CHECK (provider IN ('openai', 'anthropic', 'gemini', 'grok',
                                 'antigravity', 'kimi', 'zhipu', 'deepseek', 'minimax', 'opencode_go',
-                                'ollama_cloud'));
+                                'sensenova', 'tierflow', 'ollama_cloud'));
     END IF;
 
     SELECT pg_get_constraintdef(c.oid)
@@ -46,6 +46,6 @@ BEGIN
             ADD CONSTRAINT channel_monitor_request_templates_provider_check
             CHECK (provider IN ('openai', 'anthropic', 'gemini', 'grok',
                                 'antigravity', 'kimi', 'zhipu', 'deepseek', 'minimax', 'opencode_go',
-                                'ollama_cloud'));
+                                'sensenova', 'tierflow', 'ollama_cloud'));
     END IF;
 END $$;

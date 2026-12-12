@@ -1251,12 +1251,17 @@ func normalizeOpenAIModelForUpstream(account *Account, model string) string {
 		return normalizeCodexModel(model)
 	}
 	model = strings.TrimSpace(model)
+	// DeepSeek's current catalog uses dated v4 IDs. Keep the public/legacy
+	// aliases usable while ensuring the provider never receives the retired
+	// undated IDs (which are rejected as model-closed by the upstream).
 	if account.Platform == PlatformDeepseek {
-		// DeepSeek 走 OpenAI 兼容入口，不经 Anthropic 入站的 [1m] 后缀归一
-		// （parseGatewayRequestCurrentBody 仅处理 PlatformAnthropic 协议）。
-		// 官方 Claude Code 接入要求 ANTHROPIC_MODEL=deepseek-flash[1m] 写法，
-		// 出站前剥离泄漏的客户端上下文后缀，转发规范名给上游。
-		return normalizeClaudeCodeLongContextModel(model)
+		model = normalizeClaudeCodeLongContextModel(model)
+		switch strings.ToLower(model) {
+		case "deepseek-v4-flash":
+			return "deepseek-v4-flash-0731"
+		case "deepseek-v4-pro":
+			return "deepseek-v4-pro-0813"
+		}
 	}
 	return model
 }

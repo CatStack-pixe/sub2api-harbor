@@ -28,6 +28,7 @@ import {
   providerNativeProtocols,
   providerRoutesByModel,
   resolveProviderAccountMode,
+  usesMultiProtocolAccountForm,
   type CnApiProtocol
 } from '../credentialsBuilder'
 
@@ -59,16 +60,15 @@ const legacyZenRules = [
 ]
 
 function legacyIsMultiProtocol(platform: string): boolean {
-  return ['kimi', 'zhipu', 'deepseek', 'minimax', 'opencode_go', 'command_code', 'cline', 'ollama_cloud'].includes(platform)
+  return ['kimi', 'zhipu', 'deepseek', 'minimax', 'opencode_go', 'command_code', 'cline', 'sensenova', 'senseaudio'].includes(platform)
 }
 
 function legacySupportsResponses(platform: string): boolean {
-  return ['deepseek', 'kimi', 'minimax', 'opencode_go', 'command_code', 'ollama_cloud'].includes(platform)
+  return ['deepseek', 'kimi', 'minimax', 'opencode_go', 'command_code', 'senseaudio'].includes(platform)
 }
 
 function legacyHeaderOverride(platform: string, type: string): boolean {
-  // ollama_cloud：后端 IsHeaderOverrideCapable 一直放行 apikey，旧前端漏列，改由清单驱动后对齐。
-  if (['anthropic', 'openai', 'kimi', 'zhipu', 'deepseek', 'minimax', 'opencode_go', 'command_code', 'cline', 'ollama_cloud'].includes(platform)) {
+  if (['anthropic', 'openai', 'kimi', 'zhipu', 'deepseek', 'minimax', 'opencode_go', 'command_code', 'cline', 'agnes', 'nvidia', 'tokenrhythm', 'tierflow', 'senseaudio', 'chatanywhere', 'glm', 'modelscope', 'dashscope', 'volcengine', 'sensenova'].includes(platform)) {
     return type === 'apikey'
   }
   if (platform === 'grok') return type === 'apikey' || type === 'oauth'
@@ -262,6 +262,63 @@ describe('credentialsBuilder built-in Cline provider', () => {
     expect(providerModeLabel('payg', t)).toBe('admin.accounts.cnProviders.accountMode.payg')
     expect(providerModeLabel('go', t)).toBe('admin.accounts.opencodeGo.accountMode.go')
     expect(providerModeLabel('standard', t)).toBe('standard')
+  })
+})
+
+describe('Harbor native provider profiles', () => {
+  it('retains SenseNova chat-only defaults and its dedicated credential form', () => {
+    expect(defaultCNAdaptiveBaseUrls('sensenova', 'payg')).toEqual({
+      chat_completions: 'https://token.sensenova.cn/v1',
+      anthropic: '',
+      responses: ''
+    })
+    expect(providerNativeProtocols('sensenova')).toEqual(['chat_completions'])
+    expect(usesMultiProtocolAccountForm('sensenova')).toBe(false)
+  })
+
+  it('registers all SenseAudio native endpoints while keeping its dedicated form', () => {
+    expect(defaultCNAdaptiveBaseUrls('senseaudio', 'payg')).toEqual({
+      chat_completions: 'https://api.senseaudio.cn/v1',
+      anthropic: 'https://api.senseaudio.cn/v1',
+      responses: 'https://api.senseaudio.cn/v1'
+    })
+    expect(usesMultiProtocolAccountForm('senseaudio')).toBe(false)
+    expect(usesMultiProtocolAccountForm('command_code')).toBe(true)
+  })
+})
+
+describe('official account API host eligibility', () => {
+  it.each([
+    ['cline', 'api.cline.bot'],
+    ['command_code', 'api.commandcode.ai']
+  ])('checks the effective %s endpoint and account type', (platform, host) => {
+    const check = (credentials: Record<string, unknown>, expected: boolean, type = 'apikey') => {
+      const account = { platform, type, credentials }
+      expect(cnQuotaCellVisible(account)).toBe(expected)
+      expect(cnBalanceCellVisible(account)).toBe(expected)
+    }
+
+    check({ base_url: `https://${host.toUpperCase()}/custom-path` }, true)
+    check({ base_url: `http://${host}/v1` }, false)
+    check({ base_url: `https://${host}.example.com/v1` }, false)
+    check({ base_url: `https://${host}@relay.example.com/v1` }, false)
+    check({ base_url: 'malformed-url' }, false)
+    check({}, false, 'oauth')
+    check({
+      api_protocol: 'adaptive',
+      base_url: `https://${host}/v1`,
+      api_base_urls: { chat_completions: 'https://relay.example.com/v1' }
+    }, false)
+    check({
+      api_protocol: 'adaptive',
+      base_url: 'https://relay.example.com/v1',
+      api_base_urls: { chat_completions: `https://${host}/v1` }
+    }, true)
+    check({
+      api_protocol: 'chat_completions',
+      base_url: 'https://relay.example.com/v1',
+      api_base_urls: { chat_completions: `https://${host}/v1` }
+    }, false)
   })
 })
 

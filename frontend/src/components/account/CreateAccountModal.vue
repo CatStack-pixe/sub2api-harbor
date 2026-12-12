@@ -188,41 +188,30 @@
             TypeSafe / Jev
           </button>
         </div>
-        <!-- 国产厂商：Kimi / Zhipu GLM / DeepSeek / MiniMax -->
+        <!-- Harbor providers retain their dedicated forms and diagnostics. -->
         <div class="mt-2 flex flex-wrap rounded-lg bg-gray-100 p-1 dark:bg-dark-700" data-testid="platform-row-cn">
           <button
             type="button"
-            @click="selectCNPlatform('kimi')"
+            data-testid="agnes-platform"
+            @click="form.platform = 'agnes'"
             :class="[
-              'flex flex-1 items-center justify-center gap-2 rounded-md px-3 py-2.5 text-sm font-medium transition-all',
-              form.platform === 'kimi'
-                ? 'bg-white text-pink-600 shadow-sm dark:bg-dark-600 dark:text-pink-400'
+              'flex flex-1 items-center justify-center gap-2 rounded-md px-4 py-2.5 text-sm font-medium transition-all',
+              form.platform === 'agnes'
+                ? 'bg-white text-cyan-700 shadow-sm dark:bg-dark-600 dark:text-cyan-300'
                 : 'text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-200'
             ]"
           >
-            <PlatformIcon platform="kimi" size="sm" />
-            Kimi
+            <PlatformIcon platform="agnes" size="sm" />
+            Agnes
           </button>
           <button
             type="button"
-            @click="selectCNPlatform('zhipu')"
-            :class="[
-              'flex flex-1 items-center justify-center gap-2 rounded-md px-3 py-2.5 text-sm font-medium transition-all',
-              form.platform === 'zhipu'
-                ? 'bg-white text-indigo-600 shadow-sm dark:bg-dark-600 dark:text-indigo-400'
-                : 'text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-200'
-            ]"
-          >
-            <PlatformIcon platform="zhipu" size="sm" />
-            Zhipu GLM
-          </button>
-          <button
-            type="button"
+            data-testid="deepseek-platform"
             @click="selectCNPlatform('deepseek')"
             :class="[
-              'flex flex-1 items-center justify-center gap-2 rounded-md px-3 py-2.5 text-sm font-medium transition-all',
+              'flex flex-1 items-center justify-center gap-2 rounded-md px-4 py-2.5 text-sm font-medium transition-all',
               form.platform === 'deepseek'
-                ? 'bg-white text-teal-600 shadow-sm dark:bg-dark-600 dark:text-teal-400'
+                ? 'bg-white text-indigo-700 shadow-sm dark:bg-dark-600 dark:text-indigo-300'
                 : 'text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-200'
             ]"
           >
@@ -231,20 +220,187 @@
           </button>
           <button
             type="button"
-            @click="selectCNPlatform('minimax')"
+            data-testid="kimi-platform"
+            @click="selectCNPlatform('kimi')"
             :class="[
               'flex flex-1 items-center justify-center gap-2 rounded-md px-3 py-2.5 text-sm font-medium transition-all',
+              form.platform === 'kimi'
+                ? 'bg-white text-sky-700 shadow-sm dark:bg-dark-600 dark:text-sky-300'
+                : 'text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-200'
+            ]"
+          >
+            <PlatformIcon platform="kimi" size="sm" />
+            Kimi
+          </button>
+          <button
+            type="button"
+            data-testid="zhipu-platform"
+            @click="selectCNPlatform('zhipu')"
+            :class="[
+              'flex flex-1 items-center justify-center gap-2 rounded-md px-3 py-2.5 text-sm font-medium transition-all',
+              form.platform === 'zhipu'
+                ? 'bg-white text-indigo-700 shadow-sm dark:bg-dark-600 dark:text-indigo-300'
+                : 'text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-200'
+            ]"
+          >
+            <PlatformIcon platform="zhipu" size="sm" />
+            Zhipu GLM
+          </button>
+          <button
+            type="button"
+            data-testid="nvidia-platform"
+            @click="form.platform = 'nvidia'"
+            :class="[
+              'flex flex-1 items-center justify-center gap-2 rounded-md px-4 py-2.5 text-sm font-medium transition-all',
+              form.platform === 'nvidia'
+                ? 'bg-white text-lime-700 shadow-sm dark:bg-dark-600 dark:text-lime-300'
+                : 'text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-200'
+            ]"
+          >
+            <PlatformIcon platform="nvidia" size="sm" />
+            NVIDIA
+          </button>
+          <button
+            type="button"
+            data-testid="tokenrhythm-platform"
+            @click="form.platform = 'tokenrhythm'"
+            :class="[
+              'flex flex-1 items-center justify-center gap-2 rounded-md px-4 py-2.5 text-sm font-medium transition-all',
+              form.platform === 'tokenrhythm'
+                ? 'bg-white text-teal-700 shadow-sm dark:bg-dark-600 dark:text-teal-300'
+                : 'text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-200'
+            ]"
+          >
+            <PlatformIcon platform="tokenrhythm" size="sm" />
+            TokenRhythm
+          </button>
+          <button
+            type="button"
+            data-testid="tierflow-platform"
+            @click="form.platform = 'tierflow'"
+            :class="[
+              'flex flex-1 items-center justify-center gap-2 rounded-md px-4 py-2.5 text-sm font-medium transition-all',
+              form.platform === 'tierflow'
+                ? 'bg-white text-cyan-700 shadow-sm dark:bg-dark-600 dark:text-cyan-300'
+                : 'text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-200'
+            ]"
+          >
+            <PlatformIcon platform="tierflow" size="sm" />
+            Tierflow / 清枢智汇
+          </button>
+          <button
+            type="button"
+            data-testid="senseaudio-platform"
+            @click="form.platform = 'senseaudio'"
+            :class="[
+              'flex flex-1 items-center justify-center gap-2 rounded-md px-4 py-2.5 text-sm font-medium transition-all',
+              form.platform === 'senseaudio'
+                ? 'bg-white text-emerald-700 shadow-sm dark:bg-dark-600 dark:text-emerald-300'
+                : 'text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-200'
+            ]"
+          >
+            <PlatformIcon platform="senseaudio" size="sm" />
+            SenseAudio
+          </button>
+          <button
+            type="button"
+            data-testid="chatanywhere-platform"
+            @click="form.platform = 'chatanywhere'"
+            :class="[
+              'flex flex-1 items-center justify-center gap-2 rounded-md px-4 py-2.5 text-sm font-medium transition-all',
+              form.platform === 'chatanywhere'
+                ? 'bg-white text-violet-700 shadow-sm dark:bg-dark-600 dark:text-violet-300'
+                : 'text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-200'
+            ]"
+          >
+            <PlatformIcon platform="chatanywhere" size="sm" />
+            ChatAnywhere
+          </button>
+          <button
+            type="button"
+            data-testid="glm-platform"
+            @click="form.platform = 'glm'"
+            :class="[
+              'flex flex-1 items-center justify-center gap-2 rounded-md px-4 py-2.5 text-sm font-medium transition-all',
+              form.platform === 'glm'
+                ? 'bg-white text-rose-700 shadow-sm dark:bg-dark-600 dark:text-rose-300'
+                : 'text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-200'
+            ]"
+          >
+            <PlatformIcon platform="glm" size="sm" />
+            GLM
+          </button>
+          <button
+            type="button"
+            data-testid="modelscope-platform"
+            @click="form.platform = 'modelscope'"
+            :class="[
+              'flex flex-1 items-center justify-center gap-2 rounded-md px-4 py-2.5 text-sm font-medium transition-all',
+              form.platform === 'modelscope'
+                ? 'bg-white text-sky-700 shadow-sm dark:bg-dark-600 dark:text-sky-300'
+                : 'text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-200'
+            ]"
+          >
+            <PlatformIcon platform="modelscope" size="sm" />
+            ModelScope
+          </button>
+          <button
+            type="button"
+            data-testid="dashscope-platform"
+            @click="form.platform = 'dashscope'"
+            :class="[
+              'flex flex-1 items-center justify-center gap-2 rounded-md px-4 py-2.5 text-sm font-medium transition-all',
+              form.platform === 'dashscope'
+                ? 'bg-white text-orange-700 shadow-sm dark:bg-dark-600 dark:text-orange-300'
+                : 'text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-200'
+            ]"
+          >
+            <PlatformIcon platform="dashscope" size="sm" />
+            DashScope
+          </button>
+          <button
+            type="button"
+            data-testid="minimax-platform"
+            @click="selectCNPlatform('minimax')"
+            :class="[
+              'flex flex-1 items-center justify-center gap-2 rounded-md px-4 py-2.5 text-sm font-medium transition-all',
               form.platform === 'minimax'
-                ? 'bg-white text-rose-600 shadow-sm dark:bg-dark-600 dark:text-rose-400'
+                ? 'bg-white text-blue-700 shadow-sm dark:bg-dark-600 dark:text-blue-300'
                 : 'text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-200'
             ]"
           >
             <PlatformIcon platform="minimax" size="sm" />
             MiniMax
           </button>
+          <button
+            type="button"
+            data-testid="volcengine-platform"
+            @click="form.platform = 'volcengine'"
+            :class="[
+              'flex flex-1 items-center justify-center gap-2 rounded-md px-4 py-2.5 text-sm font-medium transition-all',
+              form.platform === 'volcengine'
+                ? 'bg-white text-red-700 shadow-sm dark:bg-dark-600 dark:text-red-300'
+                : 'text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-200'
+            ]"
+          >
+            <PlatformIcon platform="volcengine" size="sm" />
+            Volcengine Ark
+          </button>
+          <button
+            type="button"
+            data-testid="sensenova-platform"
+            @click="form.platform = 'sensenova'"
+            :class="[
+              'flex flex-1 items-center justify-center gap-2 rounded-md px-4 py-2.5 text-sm font-medium transition-all',
+              form.platform === 'sensenova'
+                ? 'bg-white text-fuchsia-700 shadow-sm dark:bg-dark-600 dark:text-fuchsia-300'
+                : 'text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-200'
+            ]"
+          >
+            <PlatformIcon platform="sensenova" size="sm" />
+            SenseNova
+          </button>
         </div>
-
-        <!-- 多模型聚合平台：OpenCode 与平台清单中登记的其他多协议供应商 -->
         <div class="mt-2 flex flex-wrap rounded-lg bg-gray-100 p-1 dark:bg-dark-700" data-testid="platform-row-aggregators">
           <button
             type="button"
@@ -1005,6 +1161,36 @@
         </div>
       </div>
 
+      <!-- Zhipu team Coding Plan organization/project identifiers -->
+      <div v-if="form.platform === 'zhipu' && accountMode === 'coding'" class="mt-4">
+        <div class="flex items-center">
+          <label class="input-label">{{ t('admin.accounts.cnProviders.zhipuTeam.title') }}</label>
+          <HelpTooltip trigger="click" width-class="w-80">
+            <p class="mb-1 font-medium">{{ t('admin.accounts.cnProviders.zhipuTeam.help.title') }}</p>
+            <ol class="list-decimal space-y-1 pl-4">
+              <li>{{ t('admin.accounts.cnProviders.zhipuTeam.help.step1') }}</li>
+              <li>{{ t('admin.accounts.cnProviders.zhipuTeam.help.step2') }}</li>
+              <li>{{ t('admin.accounts.cnProviders.zhipuTeam.help.step3') }}</li>
+              <li>{{ t('admin.accounts.cnProviders.zhipuTeam.help.step4') }}</li>
+            </ol>
+            <p class="mt-2 break-all rounded bg-black/20 p-1.5 font-mono text-[11px] leading-relaxed">
+              {{ t('admin.accounts.cnProviders.zhipuTeam.help.example') }}
+            </p>
+          </HelpTooltip>
+        </div>
+        <div class="mt-2 grid gap-4 sm:grid-cols-2">
+          <div>
+            <label class="input-label">{{ t('admin.accounts.cnProviders.zhipuTeam.organization') }}</label>
+            <input v-model="zhipuOrganization" type="text" class="input" :placeholder="t('admin.accounts.cnProviders.zhipuTeam.organizationPlaceholder')" />
+          </div>
+          <div>
+            <label class="input-label">{{ t('admin.accounts.cnProviders.zhipuTeam.project') }}</label>
+            <input v-model="zhipuProject" type="text" class="input" :placeholder="t('admin.accounts.cnProviders.zhipuTeam.projectPlaceholder')" />
+          </div>
+        </div>
+        <p class="input-hint mt-2">{{ t('admin.accounts.cnProviders.zhipuTeam.hint') }}</p>
+      </div>
+
       <!-- API Protocol Selection (Kimi / Zhipu / DeepSeek / OpenCode) -->
       <div v-if="isMultiProtocolPlatform" class="mt-4">
         <label class="input-label">{{ t('admin.accounts.cnProviders.apiProtocol.title') }}</label>
@@ -1037,36 +1223,6 @@
             </div>
           </button>
         </div>
-      </div>
-
-      <!-- Zhipu 团队版 Coding Plan：组织/项目 ID（可选，填写后额度探测走团队版端点） -->
-      <div v-if="form.platform === 'zhipu' && accountMode === 'coding'" class="mt-4">
-        <div class="flex items-center">
-          <label class="input-label">{{ t('admin.accounts.cnProviders.zhipuTeam.title') }}</label>
-          <HelpTooltip trigger="click" width-class="w-80">
-            <p class="mb-1 font-medium">{{ t('admin.accounts.cnProviders.zhipuTeam.help.title') }}</p>
-            <ol class="list-decimal space-y-1 pl-4">
-              <li>{{ t('admin.accounts.cnProviders.zhipuTeam.help.step1') }}</li>
-              <li>{{ t('admin.accounts.cnProviders.zhipuTeam.help.step2') }}</li>
-              <li>{{ t('admin.accounts.cnProviders.zhipuTeam.help.step3') }}</li>
-              <li>{{ t('admin.accounts.cnProviders.zhipuTeam.help.step4') }}</li>
-            </ol>
-            <p class="mt-2 break-all rounded bg-black/20 p-1.5 font-mono text-[11px] leading-relaxed">
-              {{ t('admin.accounts.cnProviders.zhipuTeam.help.example') }}
-            </p>
-          </HelpTooltip>
-        </div>
-        <div class="mt-2 grid gap-4 sm:grid-cols-2">
-          <div>
-            <label class="input-label">{{ t('admin.accounts.cnProviders.zhipuTeam.organization') }}</label>
-            <input v-model="zhipuOrganization" type="text" class="input" :placeholder="t('admin.accounts.cnProviders.zhipuTeam.organizationPlaceholder')" />
-          </div>
-          <div>
-            <label class="input-label">{{ t('admin.accounts.cnProviders.zhipuTeam.project') }}</label>
-            <input v-model="zhipuProject" type="text" class="input" :placeholder="t('admin.accounts.cnProviders.zhipuTeam.projectPlaceholder')" />
-          </div>
-        </div>
-        <p class="input-hint mt-2">{{ t('admin.accounts.cnProviders.zhipuTeam.hint') }}</p>
       </div>
 
       <!-- Account Type Selection (Gemini) -->
@@ -1868,6 +2024,16 @@
             v-model="apiKeyBaseUrl"
             type="text"
             class="input"
+            readonly
+            data-testid="glm-base-url"
+            placeholder="https://open.bigmodel.cn/api/paas/v4"
+          />
+          <input
+            v-else
+            v-model="apiKeyBaseUrl"
+            type="text"
+            class="input"
+            :readonly="form.platform === 'tokenrhythm'"
             :placeholder="apiKeyBaseUrlPlaceholder"
           />
           <p v-if="baseUrlHint" class="input-hint">{{ baseUrlHint }}</p>
@@ -1923,8 +2089,52 @@
           <p v-if="apiKeyHint" class="input-hint">{{ apiKeyHint }}</p>
         </div>
 
+        <TierflowCredentialsFields
+          v-if="form.platform === 'tierflow'"
+          v-model:cookie="tierflowCookie"
+          v-model:user-id="tierflowUserId"
+        />
+
+        <div v-if="form.platform === 'sensenova'">
+          <label class="input-label">{{ t('admin.accounts.sensenova.quotaAccessToken') }}</label>
+          <input
+            v-model="sensenovaAccessToken"
+            type="password"
+            class="input font-mono"
+            autocomplete="new-password"
+            data-1p-ignore
+            data-lpignore="true"
+            data-bwignore="true"
+            :placeholder="t('admin.accounts.sensenova.quotaAccessToken')"
+          />
+          <p class="input-hint">{{ t('admin.accounts.sensenova.quotaAccessTokenHint') }}</p>
+        </div>
+
+        <div v-if="form.platform === 'tokenrhythm'">
+          <TokenRhythmSessionResolver
+            v-model:api-key="apiKeyValue"
+            :proxy-id="form.proxy_id"
+            :account-name="form.name"
+            :credential-cookie="tokenRhythmCookie"
+            @resolved="tokenRhythmCookie = $event"
+            @api-key-created="tokenRhythmCookie = $event.tokenrhythm_cookie || tokenRhythmCookie"
+          />
+          <label class="input-label">{{ t('admin.accounts.tokenrhythm.cookie') }}</label>
+          <textarea
+            v-model="tokenRhythmCookie"
+            required
+            rows="3"
+            class="input font-mono"
+            autocomplete="off"
+            spellcheck="false"
+            :placeholder="t('admin.accounts.tokenrhythm.cookiePlaceholder')"
+          ></textarea>
+          <p class="input-hint">{{ t('admin.accounts.tokenrhythm.cookieHint') }}</p>
+        </div>
+
         <!-- 上游倍率自动探测：全部 API-key 平台可用（所在区块已限定 apikey 类型） -->
         <div
+          v-if="supportsGenericUpstreamBillingProbe"
           class="flex items-center justify-between gap-4 border-t border-gray-200 pt-4 dark:border-dark-600"
         >
           <div>
@@ -4579,6 +4789,9 @@ import CnBaseUrlPresets from '@/components/account/CnBaseUrlPresets.vue'
 import { applyExplicitCacheUpstreamCredentials, isOfficialGeminiBaseUrl } from '@/utils/geminiExplicitCache'
 import OpenCodeGoProtocolRulesEditor from '@/components/account/OpenCodeGoProtocolRulesEditor.vue'
 import HeaderOverrideEditor from '@/components/account/HeaderOverrideEditor.vue'
+import TokenRhythmSessionResolver from '@/components/account/TokenRhythmSessionResolver.vue'
+import TierflowCredentialsFields from '@/components/account/TierflowCredentialsFields.vue'
+import { applyTierflowConsoleCredentials } from '@/components/account/tierflowCredentials'
 import { allSelectedGroupsEnableLongContextPricing } from '@/components/account/longContextBilling'
 import {
   applyAntigravityProjectID,
@@ -4593,8 +4806,7 @@ import {
   defaultProviderProtocolRules,
   isCNProviderPlatform,
   isHeaderOverrideCapable,
-  isMultiProtocolApiKeyPlatform,
-  parseOllamaMonthlyCreditUsd,
+  usesMultiProtocolAccountForm,
   providerAccountModes,
   providerModeLabel,
   providerNativeProtocols,
@@ -4692,8 +4904,22 @@ const baseUrlHint = computed(() => {
 const apiKeyHint = computed(() => {
   if (form.platform === 'openai') return t('admin.accounts.openai.apiKeyHint')
   if (form.platform === 'gemini') return t('admin.accounts.gemini.apiKeyHint')
-  // Grok 与多协议供应商没有对应的说明文案；通用文案指 Claude Console Key。
-  if (form.platform === 'grok' || isMultiProtocolPlatform.value) return ''
+  if (form.platform === 'grok') return ''
+  if (form.platform === 'agnes') return ''
+  if (form.platform === 'deepseek') return t('admin.accounts.deepseek.apiKeyHint')
+  if (form.platform === 'kimi') return t('admin.accounts.kimi.apiKeyHint')
+  if (form.platform === 'tokenrhythm') return t('admin.accounts.tokenrhythm.apiKeyHint')
+  if (form.platform === 'tierflow') return t('admin.accounts.tierflow.apiKeyHint')
+  if (form.platform === 'senseaudio') return t('admin.accounts.senseaudio.apiKeyHint')
+  if (form.platform === 'chatanywhere') return t('admin.accounts.chatanywhere.apiKeyHint')
+  if (form.platform === 'glm') return t('admin.accounts.glm.apiKeyHint')
+  if (form.platform === 'nvidia') return t('admin.accounts.nvidia.apiKeyHint')
+  if (form.platform === 'modelscope') return t('admin.accounts.modelscope.apiKeyHint')
+  if (form.platform === 'dashscope') return t('admin.accounts.dashscope.apiKeyHint')
+  if (form.platform === 'minimax') return t('admin.accounts.minimax.apiKeyHint')
+  if (form.platform === 'volcengine') return t('admin.accounts.volcengine.apiKeyHint')
+  if (form.platform === 'sensenova') return t('admin.accounts.sensenova.apiKeyHint')
+  if (isMultiProtocolPlatform.value) return ''
   return t('admin.accounts.apiKeyHint')
 })
 
@@ -4711,6 +4937,30 @@ const apiKeyBaseUrlPlaceholder = computed(() => {
       return 'https://api.x.ai/v1'
     case 'typesafe':
       return 'https://api.typesafe.ai'
+    case 'agnes':
+      return 'https://apihub.agnes-ai.com/v1'
+    case 'nvidia':
+      return 'https://integrate.api.nvidia.com/v1'
+    case 'tierflow':
+      return 'https://tierflow.cn/v1'
+    case 'senseaudio':
+      return 'https://api.senseaudio.cn/v1'
+    case 'tokenrhythm':
+      return 'https://tokenrhythm.studio/v1'
+    case 'chatanywhere':
+      return 'https://api.chatanywhere.tech/v1'
+    case 'glm':
+      return 'https://open.bigmodel.cn/api/paas/v4'
+    case 'modelscope':
+      return 'https://api-inference.modelscope.cn/v1'
+    case 'dashscope':
+      return 'https://dashscope.aliyuncs.com/compatible-mode/v1'
+    case 'minimax':
+      return 'https://api.minimaxi.com/v1'
+    case 'volcengine':
+      return 'https://ark.cn-beijing.volces.com/api/v3'
+    case 'sensenova':
+      return 'https://token.sensenova.cn/v1'
     default:
       return 'https://api.anthropic.com'
   }
@@ -4730,7 +4980,24 @@ const apiKeyValuePlaceholder = computed(() => {
       return '<api-key>.<secret>'
     case 'deepseek':
       return 'sk-...'
+    case 'nvidia':
+      return 'nvapi-...'
+    case 'agnes':
+    case 'tierflow':
+    case 'senseaudio':
+    case 'tokenrhythm':
+    case 'chatanywhere':
+      return 'sk-...'
+    case 'glm':
+      return '<api-key>.<secret>'
+    case 'modelscope':
+      return 'ms-...'
+    case 'dashscope':
     case 'minimax':
+      return 'sk-...'
+    case 'volcengine':
+      return 'ark-...'
+    case 'sensenova':
     case 'opencode_go':
       return 'sk-...'
     case 'typesafe':
@@ -4823,12 +5090,40 @@ const accountCategory = ref<'oauth-based' | 'apikey' | 'bedrock' | 'service_acco
 const addMethod = ref<AddMethod>('oauth') // For oauth-based: 'oauth' or 'setup-token'
 const apiKeyBaseUrl = ref('https://api.anthropic.com')
 const apiKeyValue = ref('')
+const sensenovaAccessToken = ref('')
+const tokenRhythmCookie = ref('')
+const tierflowCookie = ref('')
+const tierflowUserId = ref('')
 const upstreamGroupSyncEnabled = ref(false)
 function setUpstreamGroupSync(enabled: boolean) {
   upstreamGroupSyncEnabled.value = enabled
   if (enabled) upstreamBillingAutoProbeEnabled.value = true
 }
 const upstreamBillingAutoProbeEnabled = ref(true)
+const genericUpstreamBillingProbeExcludedPlatforms = new Set([
+  'deepseek',
+  'kimi',
+  'tokenrhythm',
+  'chatanywhere',
+  'glm',
+  'modelscope',
+  'dashscope',
+  'minimax',
+  'volcengine',
+  'sensenova',
+  'tierflow',
+  'senseaudio'
+])
+const supportsGenericUpstreamBillingProbe = computed(
+  () => !genericUpstreamBillingProbeExcludedPlatforms.has(form.platform)
+)
+const upstreamBillingProbeSetting = (type: string) => {
+  if (type !== 'apikey') return undefined
+  if (form.platform === 'tokenrhythm') return true
+  return supportsGenericUpstreamBillingProbe.value
+    ? upstreamBillingAutoProbeEnabled.value
+    : undefined
+}
 watch(upstreamBillingAutoProbeEnabled, (enabled) => {
   if (!enabled) upstreamGroupSyncEnabled.value = false
 })
@@ -4857,41 +5152,14 @@ const adaptiveBaseUrls = ref<Record<CnNativeApiProtocol, string>>({
 })
 const isCNPlatform = computed(() => isCNProviderPlatform(form.platform))
 const isOpenCodeGoPlatform = computed(() => form.platform === 'opencode_go')
-const isMultiProtocolPlatform = computed(() => isMultiProtocolApiKeyPlatform(form.platform))
-// 有专属界面的多协议供应商：国产厂商、OpenCode 与 Ollama Cloud（双额度模式 + 月度信用额度）。
-function hasDedicatedMultiProtocolForm(platform: string): boolean {
-  return isCNProviderPlatform(platform) || platform === 'opencode_go' || platform === 'ollama_cloud'
-}
+const isMultiProtocolPlatform = computed(() => usesMultiProtocolAccountForm(form.platform))
 // 前端没有专属界面、走通用表单的多协议供应商：模式、协议、默认端点
 // 与分流规则全部来自平台清单中的 profile。
 const isGenericMultiProtocolPlatform = computed(
   () => isMultiProtocolPlatform.value && !hasDedicatedMultiProtocolForm(form.platform)
 )
 const extraMultiProtocolPlatforms = computed(() =>
-  listPlatforms().filter(spec => !!spec.multi_protocol && !hasDedicatedMultiProtocolForm(spec.id))
-)
-// 账号级自动停调阈值覆盖（创建时可选）：写入 credentials.account_scheduling_threshold。
-// 仅对后端白名单平台显示；关闭/留空 = 跟随系统平台阈值。
-const ACCOUNT_SCHEDULING_THRESHOLD_CREDENTIAL_KEY = 'account_scheduling_threshold'
-const createSchedulingThresholdOverrideEnabled = ref(false)
-const createSchedulingThresholdOverrideValue = ref(100)
-// handleSubmit 中走到通用 apikey 创建分支的条件：其余分支（OAuth 流程、Bedrock、
-// Antigravity upstream、service_account）都会先行返回，不会写入阈值。
-const submitsViaGenericApiKeyPath = computed(
-  () =>
-    !isOAuthFlow.value &&
-    !(form.platform === 'anthropic' && accountCategory.value === 'bedrock') &&
-    !(form.platform === 'antigravity' && antigravityAccountType.value === 'upstream') &&
-    !(
-      (form.platform === 'gemini' || form.platform === 'anthropic') &&
-      accountCategory.value === 'service_account'
-    )
-)
-const supportsCreateSchedulingThresholdOverride = computed(
-  () =>
-    (SCHEDULING_THRESHOLD_PLATFORMS as readonly string[]).includes(form.platform) &&
-    submitsViaGenericApiKeyPath.value &&
-    !(form.platform === 'ollama_cloud' && ollamaAccountMode.value === 'ollama_credits')
+  listPlatforms().filter(spec => usesMultiProtocolAccountForm(spec.id) && !isCNProviderPlatform(spec.id) && spec.id !== 'opencode_go')
 )
 const genericAccountModes = computed(() => providerAccountModes(form.platform))
 // 按模型分流的供应商（OpenCode 等）：adaptive 账号携带 protocol_rules。
@@ -5018,6 +5286,7 @@ function selectGenericMultiProtocolPlatform(platform: string) {
   form.platform = platform
   form.type = 'apikey'
   accountCategory.value = 'apikey'
+  modelRestrictionMode.value = 'whitelist'
   apiProtocol.value = 'adaptive'
   accountMode.value = resolveProviderAccountMode(platform, undefined)
   apiKeyBaseUrl.value = defaultCNBaseUrl(platform, accountMode.value, apiProtocol.value)
@@ -5638,19 +5907,29 @@ watch(
   () => form.platform,
   (newPlatform) => {
     // Reset base URL based on platform
-    if (isMultiProtocolApiKeyPlatform(newPlatform)) {
-      apiKeyBaseUrl.value = defaultCNBaseUrl(newPlatform, currentOpenCodeOrCNMode(), apiProtocol.value)
+    if (usesMultiProtocolAccountForm(newPlatform)) {
+      const mode = newPlatform === 'opencode_go' ? openCodeAccountMode.value : accountMode.value
+      apiKeyBaseUrl.value = defaultCNBaseUrl(newPlatform, mode, apiProtocol.value)
     } else {
-      apiKeyBaseUrl.value =
-        (newPlatform === 'openai')
-          ? 'https://api.openai.com'
-          : newPlatform === 'gemini'
-            ? 'https://generativelanguage.googleapis.com'
-            : newPlatform === 'grok'
-              ? 'https://api.x.ai/v1'
-              : newPlatform === 'typesafe'
-                ? 'https://api.typesafe.ai'
-              : 'https://api.anthropic.com'
+      const platformDefaults: Record<string, string> = {
+        openai: 'https://api.openai.com',
+        gemini: 'https://generativelanguage.googleapis.com',
+        grok: 'https://api.x.ai/v1',
+        typesafe: 'https://api.typesafe.ai',
+        agnes: 'https://apihub.agnes-ai.com/v1',
+        nvidia: 'https://integrate.api.nvidia.com/v1',
+        tokenrhythm: 'https://tokenrhythm.studio/v1',
+        tierflow: 'https://tierflow.cn/v1',
+        senseaudio: 'https://api.senseaudio.cn/v1',
+        chatanywhere: 'https://api.chatanywhere.tech/v1',
+        glm: 'https://open.bigmodel.cn/api/paas/v4',
+        modelscope: 'https://api-inference.modelscope.cn/v1',
+        dashscope: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+        minimax: 'https://api.minimaxi.com/v1',
+        volcengine: 'https://ark.cn-beijing.volces.com/api/v3',
+        sensenova: 'https://token.sensenova.cn/v1'
+      }
+      apiKeyBaseUrl.value = platformDefaults[newPlatform] || 'https://api.anthropic.com'
     }
     // Clear model-related settings
     allowedModels.value = []
@@ -6218,6 +6497,10 @@ const resetForm = () => {
   adaptiveBaseUrls.value = { chat_completions: '', anthropic: '', responses: '' }
   apiKeyBaseUrl.value = 'https://api.anthropic.com'
   apiKeyValue.value = ''
+  sensenovaAccessToken.value = ''
+  tokenRhythmCookie.value = ''
+  tierflowCookie.value = ''
+  tierflowUserId.value = ''
   upstreamRequestIdHeader.value = ''
   upstreamBillingAutoProbeEnabled.value = true
   upstreamGroupSyncEnabled.value = false
@@ -6720,31 +7003,63 @@ const handleSubmit = async () => {
           ? 'https://api.x.ai/v1'
           : form.platform === 'typesafe'
             ? 'https://api.typesafe.ai'
-          : 'https://api.anthropic.com'
+              : form.platform === 'agnes'
+                ? 'https://apihub.agnes-ai.com/v1'
+                : form.platform === 'tokenrhythm'
+                  ? 'https://tokenrhythm.studio/v1'
+                : form.platform === 'tierflow'
+                  ? 'https://tierflow.cn/v1'
+                : form.platform === 'senseaudio'
+                  ? 'https://api.senseaudio.cn/v1'
+                : form.platform === 'chatanywhere'
+                  ? 'https://api.chatanywhere.tech/v1'
+                : form.platform === 'glm'
+                  ? 'https://open.bigmodel.cn/api/paas/v4'
+                : form.platform === 'kimi'
+                  ? 'https://api.moonshot.cn/v1'
+                : form.platform === 'nvidia'
+                ? 'https://integrate.api.nvidia.com/v1'
+                : form.platform === 'deepseek'
+                  ? 'https://api.deepseek.com'
+                  : form.platform === 'modelscope'
+                    ? 'https://api-inference.modelscope.cn/v1'
+                    : form.platform === 'dashscope'
+                      ? 'https://dashscope.aliyuncs.com/compatible-mode/v1'
+                      : form.platform === 'minimax'
+                        ? 'https://api.minimaxi.com/v1'
+                        : form.platform === 'volcengine'
+                          ? 'https://ark.cn-beijing.volces.com/api/v3'
+                          : form.platform === 'sensenova'
+                          ? 'https://token.sensenova.cn/v1'
+                            : 'https://api.anthropic.com'
 
   // Build credentials with optional model mapping
   const credentials: Record<string, unknown> = {
     base_url: apiKeyBaseUrl.value.trim() || defaultBaseUrl,
     api_key: apiKeyValue.value.trim()
   }
+  if (form.platform === 'tierflow') {
+    applyTierflowConsoleCredentials(credentials, tierflowCookie.value, tierflowUserId.value)
+  }
+  if (form.platform === 'sensenova' && sensenovaAccessToken.value.trim()) {
+    credentials.access_token = sensenovaAccessToken.value.trim()
+  }
+  if (form.platform === 'tokenrhythm') {
+    if (!tokenRhythmCookie.value.trim()) {
+      appStore.showError(t('admin.accounts.tokenrhythm.cookieRequired'))
+      return
+    }
+    credentials.tokenrhythm_cookie = tokenRhythmCookie.value.trim()
+  }
   if (form.platform === 'gemini' && isOfficialGeminiBaseUrl(apiKeyBaseUrl.value)) {
     credentials.tier_id = geminiTierAIStudio.value
   }
 
-  // 多协议 API Key 供应商：账号模式 + 协议 + 对应端点写入凭据；后端按 account_mode 路由
-  // 额度/余额探测，按 api_protocol 路由转发端点与格式。注意这些 apikey 平台走本函数的
-  // 通用路径（直接 doCreateAccount），不经过 createAccountAndFinish。
-  if (isMultiProtocolApiKeyPlatform(form.platform)) {
-    credentials.account_mode = currentOpenCodeOrCNMode()
-    if (form.platform === 'ollama_cloud' && ollamaAccountMode.value === 'ollama_credits') {
-      // Ollama Cloud credits 模式需同时录入月度信用额度（USD）作为分母。
-      const monthlyCreditUsd = parseOllamaMonthlyCreditUsd(ollamaMonthlyCreditUsdInput.value)
-      if (monthlyCreditUsd === null) {
-        appStore.showError(t('admin.accounts.ollamaCloud.accountMode.monthlyCreditUsdInvalid'))
-        return
-      }
-      credentials.monthly_credit_usd = monthlyCreditUsd
-    }
+  // 国产供应商：账号模式 + 协议 + 对应端点写入凭据；后端按 account_mode 路由
+  // 额度/余额探测，按 api_protocol 路由转发端点与格式。注意 CN apikey 走本函数
+  // 的通用路径（直接 doCreateAccount），不经过 createAccountAndFinish。
+  if (usesMultiProtocolAccountForm(form.platform)) {
+    credentials.account_mode = form.platform === 'opencode_go' ? openCodeAccountMode.value : accountMode.value
     credentials.api_protocol = apiProtocol.value
     if (apiProtocol.value === 'adaptive') {
       const defaults = defaultCNAdaptiveBaseUrls(form.platform, currentOpenCodeOrCNMode())
@@ -6761,7 +7076,6 @@ const handleSubmit = async () => {
     if (apiProtocol.value !== 'adaptive' && resolvedCNBase) {
       credentials.base_url = resolvedCNBase
     }
-    // 智谱团队版 Coding Plan：组织/项目 ID 写入凭据（非空才写）
     if (form.platform === 'zhipu' && accountMode.value === 'coding') {
       if (zhipuOrganization.value.trim()) credentials.zhipu_organization = zhipuOrganization.value.trim()
       if (zhipuProject.value.trim()) credentials.zhipu_project = zhipuProject.value.trim()
@@ -6843,8 +7157,9 @@ const handleSubmit = async () => {
     ...form,
     group_ids: form.group_ids,
     extra: withUpstreamRequestIdHeader(extra),
-    upstream_billing_probe_enabled: upstreamBillingAutoProbeEnabled.value,
-    upstream_billing_group_sync_enabled: upstreamGroupSyncEnabled.value,
+    upstream_billing_probe_enabled: upstreamBillingProbeSetting(form.type),
+    upstream_billing_group_sync_enabled:
+      form.type === 'apikey' ? upstreamGroupSyncEnabled.value : undefined,
     auto_pause_on_expired: autoPauseOnExpired.value
   })
 }
@@ -6973,9 +7288,9 @@ const createAccountAndFinish = async (
     rate_multiplier: form.rate_multiplier,
     group_ids: form.group_ids,
     expires_at: form.expires_at,
-    // 上游倍率探测对全部 API-key 平台开放（antigravity upstream 走本 helper）；
-    // 非 apikey 类型（bedrock/oauth）不传，后端不动作。
-    upstream_billing_probe_enabled: type === 'apikey' ? upstreamBillingAutoProbeEnabled.value : undefined,
+    // 上游倍率探测对支持的 API-key 平台开放（antigravity upstream 走本 helper）；
+    // DeepSeek 使用独立余额探测，非 apikey 类型（bedrock/oauth）不传。
+    upstream_billing_probe_enabled: upstreamBillingProbeSetting(type),
     upstream_billing_group_sync_enabled: type === 'apikey' ? upstreamGroupSyncEnabled.value : undefined,
     auto_pause_on_expired: autoPauseOnExpired.value
   })

@@ -117,17 +117,20 @@ func TestSchedulerBulkAccountEventRebuildsAllCompatibleOpenAIBuckets(t *testing.
 	require.Empty(t, deleted)
 }
 
-func TestSchedulerBulkAccountEventScopesCNRebuildToFreshPlatform(t *testing.T) {
-	for _, platform := range []string{PlatformKimi, PlatformZhipu, PlatformDeepseek, PlatformMiniMax, PlatformOpenCodeGo, PlatformOllamaCloud} {
+func TestSchedulerBulkAccountEventRebuildsAllCompatibleCNBuckets(t *testing.T) {
+	for _, platform := range []string{PlatformKimi, PlatformZhipu, PlatformDeepseek} {
 		t.Run(platform, func(t *testing.T) {
 			cache := newBulkEventSnapshotCache()
-			repo := newBulkEventAccountRepo(&Account{ID: 1, Platform: platform, GroupIDs: []int64{12}})
+			account := &Account{ID: 1, Platform: platform, GroupIDs: []int64{12}}
+			repo := newBulkEventAccountRepo(account)
 			svc := newBulkEventTestService(cache, repo)
 
 			err := svc.handleBulkAccountEvent(context.Background(), bulkEventPayload([]int64{1}, []int64{11}), make(map[batchSeenKey]struct{}))
 
 			require.NoError(t, err)
-			require.ElementsMatch(t, schedulerBucketsForTest([]int64{11, 12}, platform), cache.capturedBuckets())
+			require.ElementsMatch(t,
+				schedulerBucketsForTest([]int64{11, 12}, schedulerPlatformsForAccount(account)...),
+				cache.capturedBuckets())
 		})
 	}
 }

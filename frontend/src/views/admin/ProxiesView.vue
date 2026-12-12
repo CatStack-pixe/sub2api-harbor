@@ -35,6 +35,15 @@
               @change="handleFilterChange"
             />
           </div>
+          <div class="w-full sm:w-52">
+            <Select
+              v-model="filters.proxy_group"
+              :options="proxyGroupFilterOptions"
+              :placeholder="t('admin.proxies.allProxyGroups')"
+              data-testid="proxy-group-list-filter"
+              @change="handleProxyGroupFilterChange"
+            />
+          </div>
 
           <!-- Right: All action buttons -->
           <div class="flex flex-1 flex-wrap items-center justify-end gap-2">
@@ -1309,7 +1318,12 @@ const toggleSelectAllVisible = (event: Event) => {
 const buildProxyQueryFilters = () => ({
   protocol: filters.protocol || undefined,
   status: (filters.status || undefined) as 'active' | 'inactive' | 'expired' | undefined,
-  search: searchQuery.value.trim() || undefined,
+  search: searchQuery.value || undefined,
+  group_id:
+    filters.proxy_group && filters.proxy_group !== 'ungrouped'
+      ? Number(filters.proxy_group)
+      : undefined,
+  ungrouped: filters.proxy_group === 'ungrouped' ? true : undefined,
   sort_by: sortState.sort_by,
   sort_order: sortState.sort_order
 })
@@ -1953,17 +1967,7 @@ const fetchAllProxiesForBatch = async (): Promise<Proxy[]> => {
   let totalPages = 1
 
   while (page <= totalPages) {
-    const response = await adminAPI.proxies.list(
-      page,
-      pageSize,
-      {
-        protocol: filters.protocol || undefined,
-        status: filters.status as any,
-        search: searchQuery.value.trim() || undefined,
-        sort_by: sortState.sort_by,
-        sort_order: sortState.sort_order
-      }
-    )
+    const response = await adminAPI.proxies.list(page, pageSize, buildProxyQueryFilters())
     result.push(...response.items)
     totalPages = response.pages || 1
     page++

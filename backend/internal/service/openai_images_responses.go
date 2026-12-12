@@ -747,16 +747,14 @@ func openAIImagesTextFallbackErrorForText(text string) *OpenAIImagesUpstreamErro
 			Message:    sanitizeUpstreamErrorMessage(text),
 		}
 	}
-	return &OpenAIImagesUpstreamError{
+	err := &OpenAIImagesUpstreamError{
 		StatusCode: http.StatusBadGateway,
 		ErrorType:  "upstream_error",
 		Code:       "image_generation_unavailable",
 		Message:    "Upstream did not execute image generation",
-		// Inferred from the model's own words, not from an upstream error frame:
-		// good enough to fail this turn over to another account, not evidence that
-		// this account's image tool is down for the next 30 minutes.
-		SynthesizedFromModelText: true,
 	}
+	err.SynthesizedFromModelText = true
+	return err
 }
 
 // summarizeOpenAIImagesNoOutputBody 从上游 SSE 响应体提取诊断摘要，用于软失败时
@@ -2071,22 +2069,6 @@ const (
 	openAIImagesOAuthUnavailableReason          = "openai_images_oauth_tool_unavailable"
 )
 
-// shouldCoolOpenAIImagesToolForError decides whether an image_generation_unavailable
-// verdict is durable enough to park the account's image tool for
-// openAIImagesOAuthUnavailableCooldown.
-//
-// Only an upstream error frame that names the condition qualifies. A verdict the
-// gateway synthesized from the model's plain-text reply does not: it merely says
-// this prompt produced words instead of an image, which is prompt-dependent and
-// happens on healthy accounts. Writing a 30-minute account-level cooldown from it
-// is doubly wrong because the very same error is classified retryable
-// (IsOpenAIImagesRetryableUpstreamError: status >= 500) and drives
-// newOpenAIAccountFailoverError — so one such reply walks the pool and cools every
-// account the retry touches.
-//
-// This mirrors the rule the alpha/search path already states in words: a
-// tool-endpoint failure "仍允许本次请求换号，但不修改任何账号状态"
-// (see shouldApplyOpenAIAlphaSearchAccountErrorSideEffects).
 func shouldCoolOpenAIImagesToolForError(upstreamErr *OpenAIImagesUpstreamError) bool {
 	return upstreamErr != nil && !upstreamErr.SynthesizedFromModelText
 }

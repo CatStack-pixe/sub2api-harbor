@@ -116,10 +116,10 @@ func TestAdaptiveProtocolRoutesResponsesShapedChatToNativeResponses(t *testing.T
 
 func TestAdaptiveProtocolConvertsResponsesShapedChatForChatOnlyProvider(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	body := []byte(`{"model":"glm-4.7","input":"hello","max_output_tokens":32,"stream":false}`)
+	body := []byte(`{"model":"kimi-k2.5","input":"hello","max_output_tokens":32,"stream":false}`)
 	upstream := &httpUpstreamRecorder{err: errors.New("stop after capture")}
 	svc := &OpenAIGatewayService{cfg: rawChatCompletionsTestConfig(), httpUpstream: upstream}
-	account := adaptiveProtocolTestAccount(PlatformZhipu, map[string]any{
+	account := adaptiveProtocolTestAccount(PlatformKimi, map[string]any{
 		APIProtocolChatCompletions: "http://chat.example",
 		APIProtocolAnthropic:       "http://anthropic.example",
 	})
@@ -129,24 +129,6 @@ func TestAdaptiveProtocolConvertsResponsesShapedChatForChatOnlyProvider(t *testi
 	require.Equal(t, "http://chat.example/v1/chat/completions", upstream.lastReq.URL.String())
 	require.True(t, gjson.GetBytes(upstream.lastBody, "messages").IsArray())
 	require.False(t, gjson.GetBytes(upstream.lastBody, "input").Exists())
-}
-
-func TestAdaptiveProtocolRoutesKimiResponsesShapedChatToNativeResponses(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	body := []byte(`{"model":"k3-256k","input":"hello","max_output_tokens":32,"stream":false}`)
-	upstream := &httpUpstreamRecorder{err: errors.New("stop after capture")}
-	svc := &OpenAIGatewayService{cfg: rawChatCompletionsTestConfig(), httpUpstream: upstream}
-	account := adaptiveProtocolTestAccount(PlatformKimi, map[string]any{
-		APIProtocolChatCompletions: "http://chat.example",
-		APIProtocolAnthropic:       "http://anthropic.example",
-		APIProtocolResponses:       "http://responses.example/v1",
-	})
-
-	_, err := svc.ForwardAsChatCompletions(context.Background(), adaptiveProtocolTestContext("/v1/chat/completions", body), account, body, "", "")
-	require.Error(t, err)
-	require.Equal(t, "http://responses.example/v1/responses", upstream.lastReq.URL.String())
-	require.True(t, gjson.GetBytes(upstream.lastBody, "input").Exists())
-	require.False(t, gjson.GetBytes(upstream.lastBody, "messages").Exists())
 }
 
 func TestAdaptiveProtocolRoutesMessagesToNativeAnthropic(t *testing.T) {
@@ -165,42 +147,49 @@ func TestAdaptiveProtocolRoutesMessagesToNativeAnthropic(t *testing.T) {
 	require.Equal(t, "glm-4.7", gjson.GetBytes(upstream.lastBody, "model").String())
 }
 
-func TestAdaptiveProtocolRoutesKimiResponsesToNativeResponses(t *testing.T) {
+func TestAdaptiveProtocolConvertsKimiResponsesToChatCompletions(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	body := []byte(`{"model":"k3-256k","input":"hello","store":true,"previous_response_id":"resp_old","stream":false}`)
+	body := []byte(`{"model":"kimi-k2.5","input":"hello","stream":false}`)
 	upstream := &httpUpstreamRecorder{err: errors.New("stop after capture")}
 	svc := &OpenAIGatewayService{cfg: rawChatCompletionsTestConfig(), httpUpstream: upstream}
 	account := adaptiveProtocolTestAccount(PlatformKimi, map[string]any{
 		APIProtocolChatCompletions: "http://chat.example",
 		APIProtocolAnthropic:       "http://anthropic.example",
-		APIProtocolResponses:       "http://responses.example/v1",
 	})
 
 	_, err := svc.Forward(context.Background(), adaptiveProtocolTestContext("/v1/responses", body), account, body)
 	require.Error(t, err)
-	require.Equal(t, "http://responses.example/v1/responses", upstream.lastReq.URL.String())
-	require.True(t, gjson.GetBytes(upstream.lastBody, "input").Exists())
-	require.False(t, gjson.GetBytes(upstream.lastBody, "messages").Exists())
-	require.False(t, gjson.GetBytes(upstream.lastBody, "store").Bool())
-	require.False(t, gjson.GetBytes(upstream.lastBody, "previous_response_id").Exists())
+	require.Equal(t, "http://chat.example/v1/chat/completions", upstream.lastReq.URL.String())
+	require.True(t, gjson.GetBytes(upstream.lastBody, "messages").IsArray())
+	require.False(t, gjson.GetBytes(upstream.lastBody, "input").Exists())
 }
 
-func TestAdaptiveProtocolRoutesKimiCodingResponsesToNativeResponses(t *testing.T) {
+func TestKimiResponsesExplicitOptInUsesNativeEndpoint(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	body := []byte(`{"model":"k3-256k","input":"hello","stream":false}`)
-	upstream := &httpUpstreamRecorder{err: errors.New("stop after capture")}
-	svc := &OpenAIGatewayService{cfg: rawChatCompletionsTestConfig(), httpUpstream: upstream}
-	account := adaptiveProtocolTestAccount(PlatformKimi, map[string]any{
-		APIProtocolChatCompletions: "https://api.kimi.com/coding/v1",
-		APIProtocolAnthropic:       "https://api.kimi.com/coding",
-		APIProtocolResponses:       "https://api.kimi.com/coding/v1",
-	})
-	account.Credentials["account_mode"] = AccountModeCoding
+	body := []byte(`{"model":"kimi-k2.5","input":"hello","stream":false}`)
+	for _, tt := range []struct {
+		name     string
+		protocol string
+		baseURLs map[string]any
+		wantURL  string
+	}{
+		{name: "explicit protocol", protocol: APIProtocolResponses, wantURL: "https://api.moonshot.cn/v1/responses"},
+		{name: "adaptive explicit endpoint", protocol: APIProtocolAdaptive, baseURLs: map[string]any{APIProtocolResponses: "http://responses.example/v1"}, wantURL: "http://responses.example/v1/responses"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			upstream := &httpUpstreamRecorder{err: errors.New("stop after capture")}
+			svc := &OpenAIGatewayService{cfg: rawChatCompletionsTestConfig(), httpUpstream: upstream}
+			account := adaptiveProtocolTestAccount(PlatformKimi, tt.baseURLs)
+			account.Credentials["api_protocol"] = tt.protocol
+			require.True(t, account.ShouldUseOpenAIResponsesAPI())
 
-	_, err := svc.Forward(context.Background(), adaptiveProtocolTestContext("/v1/responses", body), account, body)
-	require.Error(t, err)
-	require.Equal(t, "https://api.kimi.com/coding/v1/responses", upstream.lastReq.URL.String())
-	require.True(t, gjson.GetBytes(upstream.lastBody, "input").Exists())
+			_, err := svc.Forward(context.Background(), adaptiveProtocolTestContext("/v1/responses", body), account, body)
+			require.Error(t, err)
+			require.Equal(t, tt.wantURL, upstream.lastReq.URL.String())
+			require.Equal(t, "hello", gjson.GetBytes(upstream.lastBody, "input").String())
+			require.False(t, gjson.GetBytes(upstream.lastBody, "messages").Exists())
+		})
+	}
 }
 
 func TestAdaptiveProtocolRoutesDeepSeekResponsesToNativeResponses(t *testing.T) {

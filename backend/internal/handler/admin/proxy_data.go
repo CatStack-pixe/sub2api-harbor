@@ -190,12 +190,14 @@ func (h *ProxyHandler) ImportData(c *gin.Context) {
 					ClearBackupID:  existingBackupProxyID == nil,
 					ExpiryWarnDays: &item.ExpiryWarnDays,
 					// 保留已存在代理的网络配置字段
-					Name:     existing.Name,
-					Protocol: existing.Protocol,
-					Host:     existing.Host,
-					Port:     existing.Port,
-					Username: &existing.Username,
-					Password: &existing.Password,
+					Name:            existing.Name,
+					Protocol:        existing.Protocol,
+					Host:            existing.Host,
+					Port:            existing.Port,
+					Username:        &existing.Username,
+					Password:        &existing.Password,
+					ProxyGroupID:    proxyGroupID,
+					ProxyGroupIDSet: true,
 				}
 				if _, err := h.adminService.UpdateProxy(ctx, existing.ID, updateInput); err != nil {
 					result.Errors = append(result.Errors, DataImportError{
@@ -268,19 +270,21 @@ func (h *ProxyHandler) ImportData(c *gin.Context) {
 		if normalizedStatus != "" && normalizedStatus != created.Status {
 			// 新建后同步 status 时，传入完整字段，避免零值覆盖刚创建的有效期/fallback 配置。
 			if _, err := h.adminService.UpdateProxy(ctx, created.ID, &service.UpdateProxyInput{
-				Status:         normalizedStatus,
-				ExpiresAt:      expiresAt,
-				ClearExpiresAt: expiresAt == nil,
-				FallbackMode:   fallbackMode,
-				BackupProxyID:  backupProxyID,
-				ClearBackupID:  backupProxyID == nil,
-				ExpiryWarnDays: &item.ExpiryWarnDays,
-				Name:           created.Name,
-				Protocol:       created.Protocol,
-				Host:           created.Host,
-				Port:           created.Port,
-				Username:       &created.Username,
-				Password:       &created.Password,
+				Status:          normalizedStatus,
+				ClearBackupID:   backupProxyID == nil,
+				ClearExpiresAt:  expiresAt == nil,
+				ExpiresAt:       expiresAt,
+				FallbackMode:    fallbackMode,
+				BackupProxyID:   backupProxyID,
+				ExpiryWarnDays:  &item.ExpiryWarnDays,
+				Name:            created.Name,
+				Protocol:        created.Protocol,
+				Host:            created.Host,
+				Port:            created.Port,
+				Username:        &created.Username,
+				Password:        &created.Password,
+				ProxyGroupID:    proxyGroupID,
+				ProxyGroupIDSet: true,
 			}); err != nil {
 				result.Errors = append(result.Errors, DataImportError{
 					Kind:     "proxy",

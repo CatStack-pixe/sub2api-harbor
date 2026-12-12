@@ -235,7 +235,7 @@ func TestDetectModelPlatform(t *testing.T) {
 		{name: "kimi code bare k3 256k", model: "k3-256k", platform: PlatformKimi, ok: true},
 		{name: "kimi code provider prefix", model: "kimi-code/k3", platform: PlatformKimi, ok: true},
 		{name: "moonshot prefix", model: "moonshot/moonshot-v1-32k", platform: PlatformKimi, ok: true},
-		{name: "zhipu", model: "glm-5.2", platform: PlatformZhipu, ok: true},
+		{name: "glm", model: "glm-5.2", platform: PlatformGLM, ok: true},
 		{name: "deepseek", model: "deepseek-v4-pro", platform: PlatformDeepseek, ok: true},
 		{name: "minimax", model: "MiniMax-M3", platform: PlatformMiniMax, ok: true},
 		{name: "minimax prefix", model: "minimax/MiniMax-M2.5", platform: PlatformMiniMax, ok: true},
@@ -318,7 +318,7 @@ func TestCompositeGroupSchedulerHasAllCanonicalPlatformBuckets(t *testing.T) {
 		platforms = append(platforms, platform)
 	}
 	require.ElementsMatch(t,
-		[]string{PlatformAnthropic, PlatformGemini, PlatformOpenAI, PlatformAntigravity, PlatformGrok, PlatformKimi, PlatformZhipu, PlatformDeepseek, PlatformMiniMax, PlatformOpenCodeGo, PlatformTypeSafe, PlatformCommandCode, PlatformCline, PlatformOllamaCloud},
+		[]string{PlatformAnthropic, PlatformGemini, PlatformOpenAI, PlatformAntigravity, PlatformGrok, PlatformAgnes, PlatformDeepSeek, PlatformNvidia, PlatformTokenRhythm, PlatformKimi, PlatformZhipu, PlatformChatAnywhere, PlatformGLM, PlatformModelScope, PlatformDashScope, PlatformMiniMax, PlatformVolcengine, PlatformSenseNova, PlatformSenseAudio, PlatformTierflow, PlatformOpenCodeGo, PlatformTypeSafe, PlatformCommandCode, PlatformCline},
 		platforms,
 	)
 }
@@ -330,16 +330,20 @@ func TestCompositeConcretePlatformsIncludeCNProviders(t *testing.T) {
 	}
 }
 
-// 组合路由准入：ollama_cloud 必须被视为具体请求平台，组合路由才能指向它
-// （迁移 239 已放宽 DB CHECK；代码侧缺这一条会出现「数据库允许、代码不放行」）。
-func TestCompositeConcretePlatformsIncludeOllamaCloud(t *testing.T) {
-	require.True(t, isConcreteRequestPlatform(PlatformOllamaCloud))
-	require.True(t, canCopyAccountsFromGroupPlatform(PlatformComposite, PlatformOllamaCloud))
-
-	route, err := compositeRouteFromInput(101, CompositeRouteInput{
-		PublicModel:    "qwen3-coder",
-		TargetPlatform: PlatformOllamaCloud,
-	})
-	require.NoError(t, err)
-	require.Equal(t, PlatformOllamaCloud, route.TargetPlatform)
+func TestCompositeCatalogProvidersRetainCanonicalSchedulerModes(t *testing.T) {
+	buckets := schedulerCanonicalBuckets(99)
+	require.Len(t, buckets, 2*24+2)
+	require.Equal(t, len(buckets), schedulerCanonicalBucketCount())
+	for _, platform := range domain.ConcretePlatformIDs() {
+		require.True(t, isConcreteRequestPlatform(platform), platform)
+		require.True(t, canCopyAccountsFromGroupPlatform(PlatformComposite, platform), platform)
+		require.Contains(t, buckets, SchedulerBucket{GroupID: 99, Platform: platform, Mode: SchedulerModeSingle})
+		require.Contains(t, buckets, SchedulerBucket{GroupID: 99, Platform: platform, Mode: SchedulerModeForced})
+		mixed := SchedulerBucket{GroupID: 99, Platform: platform, Mode: SchedulerModeMixed}
+		if platform == PlatformAnthropic || platform == PlatformGemini {
+			require.Contains(t, buckets, mixed)
+		} else {
+			require.NotContains(t, buckets, mixed)
+		}
+	}
 }

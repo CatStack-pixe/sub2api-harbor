@@ -388,7 +388,8 @@ func TestForwardAsChatCompletions_StructuredInputRejectionDoesNotRetryIneligible
 		{name: "native Responses ingress", responsesBody: true, nativeIngress: true},
 		{name: "native CN Responses protocol", platform: PlatformDeepseek},
 		{name: "adaptive Chat ingress stays raw", platform: PlatformKimi, protocol: APIProtocolAdaptive, endpoint: "/chat/completions"},
-		{name: "adaptive Responses shaped ingress stays Responses", platform: PlatformKimi, protocol: APIProtocolAdaptive, responsesBody: true},
+		{name: "adaptive DeepSeek Responses shaped ingress stays Responses", platform: PlatformDeepseek, protocol: APIProtocolAdaptive, responsesBody: true},
+		{name: "adaptive Kimi Responses shaped ingress preserves Harbor Chat bridge", platform: PlatformKimi, protocol: APIProtocolAdaptive, responsesBody: true, endpoint: "/chat/completions"},
 		{name: "adaptive Responses shaped ingress converts to Chat", platform: PlatformZhipu, protocol: APIProtocolAdaptive, responsesBody: true, endpoint: "/chat/completions"},
 		{name: "model routed Responses is not OpenAI retry eligible", platform: PlatformCommandCode, protocol: APIProtocolResponses},
 		{name: "OAuth", accountType: AccountTypeOAuth},
@@ -1713,7 +1714,7 @@ func TestGPT6ReasoningModeAndSamplingCompatibility(t *testing.T) {
 		require.Equal(t, "medium", *d.DefaultReasoningLevel)
 		require.EqualValues(t, 872000, d.MaxContextWindow)
 		require.Len(t, d.SupportedReasoningLevels, 5)
-		require.Len(t, d.ServiceTiers, 1)
+		require.Empty(t, d.ServiceTiers, "fork catalog requires account/provider capabilities instead of inferring speed tiers from model names")
 	}
 }
 

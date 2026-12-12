@@ -177,9 +177,8 @@ func isOpenAINativeCompactionV2(c *gin.Context) bool {
 	return c.GetBool(openAINativeCompactionV2Key)
 }
 
-// IsOpenAINativeCompactionV2 reports whether the handler identified this
-// request as the native remote compaction v2 wire. It exposes only the
-// request-scoped boolean marker; no request payload is retained.
+// IsOpenAINativeCompactionV2 reports whether the request uses the native
+// remote compaction v2 wire marker.
 func IsOpenAINativeCompactionV2(c *gin.Context) bool {
 	return isOpenAINativeCompactionV2(c)
 }

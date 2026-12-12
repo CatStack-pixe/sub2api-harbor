@@ -164,7 +164,7 @@ func (s *OpenAIGatewayService) failoverOpenAIUpstreamHTTPError(
 		respBody,
 		upstreamMsg,
 		shouldDisable,
-		!shouldDisable && account.IsPoolMode() && (account.IsPoolModeRetryableStatus(resp.StatusCode) || isOpenAITransientProcessingError(resp.StatusCode, upstreamMsg, respBody)),
+		openAIAccountRetryableOnSameAccount(account, resp.StatusCode, upstreamMsg, respBody, shouldDisable),
 	)
 }
 
@@ -272,6 +272,7 @@ func (s *OpenAIGatewayService) sendCCUpstreamRequest(
 		}
 		return nil, fmt.Errorf("build upstream request: %w", err)
 	}
+	setOpenAIUpstreamRequestBody(upstreamReq, body)
 	// 记录本次实际选择的协议端点，供错误日志和用量日志在没有
 	// OpenAIForwardResult（例如 503/传输失败）时使用。每次发送都覆盖，
 	// 避免 Gin context 在账号 failover 尝试之间残留旧端点。
@@ -313,12 +314,17 @@ func (s *OpenAIGatewayService) sendCCUpstreamRequest(
 	// 使配置值获得除共享传输层强制头之外的最高优先级。
 	account.ApplyHeaderOverrides(upstreamReq.Context(), upstreamReq.Header)
 	applyOpenCodeSessionHeader(c, account, targetURL, upstreamReq.Header, body)
+	// Header overrides are untrusted with respect to body framing. Reapply the
+	// final payload after all overrides so net/http and proxies see one length.
+	setOpenAIUpstreamRequestBody(upstreamReq, body)
 
 	proxyURL := ""
 	if account.ProxyID != nil && account.Proxy != nil {
 		proxyURL = account.Proxy.URL()
 	}
+	upstreamStart := time.Now()
 	resp, err := s.doOpenAIUpstream(upstreamReq, proxyURL, account)
+	SetOpsLatencyMs(c, OpsUpstreamLatencyMsKey, time.Since(upstreamStart).Milliseconds())
 	if err != nil {
 		if deadlineCancel != nil {
 			deadlineCancel()
@@ -495,7 +501,9 @@ func (s *OpenAIGatewayService) readCCUpstreamJSONResponse(
 // writeOpenAIResponsesFallbackError 以 /v1/responses 回退路径的既有错误格式回写
 // （裸 error 对象；不调用 MarkResponseCommitted，与原内联写法保持一致）。
 func writeOpenAIResponsesFallbackError(c *gin.Context, statusCode int, errType, message string) {
-	MarkResponseCommitted(c)
+	if writeOpenAIResponsesErrorAfterKeepalive(c, statusCode, errType, message) {
+		return
+	}
 	c.JSON(statusCode, gin.H{
 		"error": gin.H{
 			"type":    errType,

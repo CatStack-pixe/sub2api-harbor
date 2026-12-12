@@ -150,6 +150,21 @@ func (c *emailCache) DeleteVerificationCode(ctx context.Context, email string) e
 	return c.deleteCode(ctx, verifyCodeKey(email))
 }
 
+func (c *emailCache) ReserveVerificationSend(ctx context.Context, email, reservationID string, ttl time.Duration) (bool, error) {
+	return c.rdb.SetNX(ctx, verifyCodeSendKey(email), reservationID, ttl).Result()
+}
+
+var releaseVerificationSendScript = redis.NewScript(`
+if redis.call("GET", KEYS[1]) == ARGV[1] then
+  return redis.call("DEL", KEYS[1])
+end
+return 0
+`)
+
+func (c *emailCache) ReleaseVerificationSend(ctx context.Context, email, reservationID string) error {
+	return releaseVerificationSendScript.Run(ctx, c.rdb, []string{verifyCodeSendKey(email)}, reservationID).Err()
+}
+
 // Password reset token methods
 
 func (c *emailCache) GetPasswordResetToken(ctx context.Context, email string) (*service.PasswordResetTokenData, error) {

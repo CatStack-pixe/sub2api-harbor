@@ -79,6 +79,19 @@ func (s *stubMonitorCNBalanceSource) QueryBalanceForAccount(ctx context.Context,
 	return s.result, s.err
 }
 
+type stubMonitorSenseNovaQuotaSource struct {
+	result      *SenseNovaQuotaProbeResult
+	err         error
+	calls       int
+	lastAccount *Account
+}
+
+func (s *stubMonitorSenseNovaQuotaSource) QueryUsageForAccount(ctx context.Context, account *Account) (*SenseNovaQuotaProbeResult, error) {
+	s.calls++
+	s.lastAccount = account
+	return s.result, s.err
+}
+
 type stubMonitorAccountSource struct {
 	accounts map[int64]*Account
 	err      error
@@ -144,6 +157,44 @@ func TestQuotaFetcher_OverseasAccountUsesUsageService(t *testing.T) {
 	require.Equal(t, 0, cnQuota.calls)
 }
 
+func TestQuotaFetcherTierflowUsesWalletAvailabilityWithoutInventingQuota(t *testing.T) {
+	for _, test := range []struct {
+		name       string
+		balance    float64
+		wantStatus string
+	}{
+		{name: "positive", balance: 0.01, wantStatus: MonitorStatusOperational},
+		{name: "empty", balance: 0, wantStatus: MonitorStatusDegraded},
+		{name: "overdrawn", balance: -1, wantStatus: MonitorStatusDegraded},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			fetcher, usage, _, _, accounts := newQuotaFetcherTestSetup(t)
+			accounts.accounts[27] = &Account{ID: 27, Platform: PlatformTierflow}
+			usage.usage = &UsageInfo{TierflowBalance: &TierflowBalanceResult{
+				IsAvailable: true, RemainingBalance: test.balance, TotalUsage: 100, Currency: "CNY",
+			}}
+			snapshot := fetcher.Fetch(context.Background(), 27)
+			require.True(t, snapshot.Success)
+			require.NotNil(t, snapshot.Balance)
+			require.Equal(t, test.balance, *snapshot.Balance)
+			require.Equal(t, "CNY", snapshot.Currency)
+			require.Empty(t, snapshot.Tiers)
+			require.Equal(t, test.wantStatus, deriveQuotaCheckResult(snapshot, "wallet", time.Now()).Status)
+		})
+	}
+}
+
+func TestQuotaFetcherTierflowMissingWalletDoesNotReportHealthy(t *testing.T) {
+	for _, wallet := range []*TierflowBalanceResult{nil, {IsAvailable: false, RemainingBalance: 50}} {
+		fetcher, usage, _, _, accounts := newQuotaFetcherTestSetup(t)
+		accounts.accounts[27] = &Account{ID: 27, Platform: PlatformTierflow}
+		usage.usage = &UsageInfo{TierflowBalance: wallet}
+		snapshot := fetcher.Fetch(context.Background(), 27)
+		require.False(t, snapshot.Success)
+		require.Equal(t, MonitorStatusError, deriveQuotaCheckResult(snapshot, "wallet", time.Now()).Status)
+	}
+}
+
 func TestQuotaFetcher_CodingPlanAccountUsesCNQuota(t *testing.T) {
 	fetcher, _, cnQuota, cnBalance, accounts := newQuotaFetcherTestSetup(t)
 	accounts.accounts[9] = &Account{
@@ -171,6 +222,49 @@ func TestQuotaFetcher_CodingPlanAccountUsesCNQuota(t *testing.T) {
 	require.Equal(t, "weekly", snapshot.Tiers[1].Window)
 	require.Equal(t, 1, cnQuota.calls)
 	require.Equal(t, 0, cnBalance.calls)
+}
+
+func TestQuotaFetcher_SenseNovaAccountPreservesPoolWindows(t *testing.T) {
+	fetcher, _, cnQuota, cnBalance, accounts := newQuotaFetcherTestSetup(t)
+	senseNova := &stubMonitorSenseNovaQuotaSource{
+		result: &SenseNovaQuotaProbeResult{
+			Success: true,
+			Plan:    SenseNovaQuotaPlan{Name: "Free Plan"},
+			Pools: []SenseNovaQuotaPool{
+				{
+					ID:       "shared",
+					Name:     "Shared",
+					Window5h: &SenseNovaQuotaWindow{Limit: 100, Used: 25, Remaining: 75, ResetAt: "2026-09-12T00:00:00Z"},
+					Window7d: &SenseNovaQuotaWindow{Limit: 1000, Used: 100, Remaining: 900},
+				},
+				{
+					ID:       "dedicated",
+					Name:     "Dedicated",
+					Window7d: &SenseNovaQuotaWindow{Limit: 500, Used: 450, Remaining: 50},
+				},
+			},
+		},
+	}
+	fetcher.SetSenseNovaQuotaService(senseNova)
+	accounts.accounts[12] = &Account{ID: 12, Platform: domain.PlatformSenseNova}
+
+	snapshot := fetcher.Fetch(context.Background(), 12)
+
+	require.True(t, snapshot.Success)
+	require.Equal(t, "sensenova_quota", snapshot.Source)
+	require.Equal(t, "Free Plan", snapshot.PlanLevel)
+	require.Len(t, snapshot.Tiers, 3)
+	require.Equal(t, "Shared", snapshot.Tiers[0].Label)
+	require.Equal(t, "5h", snapshot.Tiers[0].Window)
+	require.InDelta(t, 25, snapshot.Tiers[0].UsedPercent, 0.001)
+	require.Equal(t, "Shared", snapshot.Tiers[1].Label)
+	require.Equal(t, "7d", snapshot.Tiers[1].Window)
+	require.Equal(t, "Dedicated", snapshot.Tiers[2].Label)
+	require.InDelta(t, 90, snapshot.Tiers[2].UsedPercent, 0.001)
+	require.Equal(t, 1, senseNova.calls)
+	require.Equal(t, 0, cnQuota.calls)
+	require.Equal(t, 0, cnBalance.calls)
+	require.Same(t, accounts.accounts[12], senseNova.lastAccount)
 }
 
 func TestQuotaFetcher_MiniMaxCodingPlanUsesCNQuota(t *testing.T) {
@@ -587,48 +681,6 @@ func TestQuotaFetcher_ConcurrentFetchesShareSingleFlight(t *testing.T) {
 	// 成功快照已缓存：再取一次仍不打上游。
 	_ = fetcher.Fetch(context.Background(), 12)
 	require.Equal(t, 1, usage.getCalls())
-}
-
-// 上面那条并发用例只能以极低概率撞上真正的缺陷窗口（实测约 300 次一次），
-// 所以这里直接钉住窗口本身。
-//
-// 窗口在 Fetch 顶部的 cachedSnapshot 与 flight.DoChan 之间：一个 goroutine 判定
-// 缓存未命中之后、真正入队之前，另一个 goroutine 的 flight 可能已经跑完、写好缓存
-// 并被摘掉 key，于是前者不会并入那次飞行，而是另起一次新的，对同一账号重复打上游。
-// fetchShared 就是 flight 的执行体，直接调用它等价于「已经越过顶层缓存判定、拿到了
-// 属于自己的那次飞行」这个状态。
-func TestQuotaFetcher_SharedFetchCacheRecheckAvoidsDuplicateUpstream(t *testing.T) {
-	fetcher, usage, _, _, accounts := newQuotaFetcherTestSetup(t)
-	accounts.accounts[13] = &Account{ID: 13, Platform: domain.PlatformOpenAI}
-	usage.usage = &UsageInfo{FiveHour: &UsageProgress{Utilization: 10}}
-
-	first := fetcher.Fetch(context.Background(), 13)
-	require.True(t, first.Success)
-	require.Equal(t, 1, usage.getCalls())
-
-	shared := fetcher.fetchShared(13)
-	require.Equal(t, 1, usage.getCalls(), "重查缓存后不得再打一次上游")
-	require.Same(t, first, shared, "应原样返回已缓存的快照")
-}
-
-// 重查不能变成无条件短路：缓存过期后同一个执行体必须照常回源，
-// 否则快照会永远停在第一次的值上。
-func TestQuotaFetcher_SharedFetchStillRefetchesAfterCacheExpiry(t *testing.T) {
-	fetcher, usage, _, _, accounts := newQuotaFetcherTestSetup(t)
-	accounts.accounts[14] = &Account{ID: 14, Platform: domain.PlatformOpenAI}
-	usage.usage = &UsageInfo{FiveHour: &UsageProgress{Utilization: 10}}
-
-	require.True(t, fetcher.Fetch(context.Background(), 14).Success)
-	require.Equal(t, 1, usage.getCalls())
-
-	fetcher.mu.Lock()
-	entry := fetcher.cache[14]
-	entry.expiry = time.Now().Add(-time.Second)
-	fetcher.cache[14] = entry
-	fetcher.mu.Unlock()
-
-	require.True(t, fetcher.fetchShared(14).Success)
-	require.Equal(t, 2, usage.getCalls(), "缓存过期后必须回源")
 }
 
 // --- UsageInfo → tiers 归一 ---

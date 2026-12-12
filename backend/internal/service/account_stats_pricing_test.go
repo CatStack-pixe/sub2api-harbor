@@ -1180,6 +1180,7 @@ func TestOpenAIGatewayServiceRecordUsage_AccountStatsLongContextFollowsAccountGa
 		name             string
 		groupLongContext bool
 		accountExtra     map[string]any
+		withoutResolver  bool
 		wantTotalCost    float64
 		wantAccountCost  float64
 	}{
@@ -1191,6 +1192,27 @@ func TestOpenAIGatewayServiceRecordUsage_AccountStatsLongContextFollowsAccountGa
 			wantTotalCost:   longContextCost,
 			wantAccountCost: longContextCost,
 		},
+		{
+			name:             "group_on_account_on",
+			groupLongContext: true,
+			accountExtra:     map[string]any{"openai_long_context_billing_enabled": true},
+			wantTotalCost:    longContextCost,
+			wantAccountCost:  longContextCost,
+		},
+		{
+			name:             "group_on_account_off_without_resolver",
+			groupLongContext: true,
+			withoutResolver:  true,
+			wantTotalCost:    longContextCost,
+			wantAccountCost:  baseCost,
+		},
+		{
+			name:            "group_off_account_on_without_resolver",
+			accountExtra:    map[string]any{"openai_long_context_billing_enabled": true},
+			withoutResolver: true,
+			wantTotalCost:   longContextCost,
+			wantAccountCost: longContextCost,
+		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			usageRepo := &openAIRecordUsageLogRepoStub{inserted: true}
@@ -1199,6 +1221,9 @@ func TestOpenAIGatewayServiceRecordUsage_AccountStatsLongContextFollowsAccountGa
 			svc.channelService = newTestChannelServiceForStats(t, &Channel{ID: 1, Status: StatusActive}, 1, PlatformOpenAI)
 			apiKey := openAIRecordUsageAPIKeyWithGroup(svc, 1015, tt.groupLongContext)
 			apiKey.GroupID = i64p(1)
+			if tt.withoutResolver {
+				svc.resolver = nil
+			}
 
 			err := svc.RecordUsage(context.Background(), &OpenAIRecordUsageInput{
 				Result: &OpenAIForwardResult{

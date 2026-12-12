@@ -48,14 +48,6 @@ func (s *GatewayService) ForwardAsResponses(
 		body = normalizedBody
 	}
 
-	normalizedBody, normalized, err := normalizeOpenAIResponsesLegacyIngressWithConfig(s.cfg, body)
-	if err != nil {
-		return nil, err
-	}
-	if normalized {
-		body = normalizedBody
-	}
-
 	// 1. Lower Codex client-side tools to function tools understood by Anthropic.
 	adaptedBody, clientToolMapping, err := adaptResponsesClientToolsForAnthropic(body)
 	if err != nil {
@@ -837,7 +829,6 @@ func (s *GatewayService) handleResponsesStreamingResponse(
 		if stream.upstreamErrType != "" {
 			break
 		}
-		processEvent(&event)
 	}
 
 	flushToolNameCarry(c, c.Writer.Size() != writerSizeBeforeStream, toolNameRestorer, processEvent)

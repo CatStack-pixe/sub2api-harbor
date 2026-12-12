@@ -34,7 +34,7 @@ func executableSQL(content []byte) string {
 }
 
 // TestOllamaCloudMonitorProviderMigration 校验 243 只重建两张监控表的 provider CHECK
-// （238 的 10 项 ∪ {ollama_cloud}，不含 typesafe），不触碰 242 已删除的平台 CHECK，且零 DML。
+// （保留 Harbor 平台并加入 ollama_cloud，不含 typesafe），不触碰 242 已删除的平台 CHECK，且零 DML。
 func TestOllamaCloudMonitorProviderMigration(t *testing.T) {
 	content, err := FS.ReadFile(ollamaCloudMonitorProviderMigrationFile)
 	require.NoError(t, err)
@@ -47,7 +47,7 @@ func TestOllamaCloudMonitorProviderMigration(t *testing.T) {
 
 	require.Equal(t, 2, strings.Count(sql, "ADD CONSTRAINT"), "243 只应重建两个监控表约束")
 	require.Equal(t, 2, strings.Count(sql,
-		"CHECK (provider IN ('openai', 'anthropic', 'gemini', 'grok', 'antigravity', 'kimi', 'zhipu', 'deepseek', 'minimax', 'opencode_go', 'ollama_cloud'))"),
+		"CHECK (provider IN ('openai', 'anthropic', 'gemini', 'grok', 'antigravity', 'kimi', 'zhipu', 'deepseek', 'minimax', 'opencode_go', 'sensenova', 'tierflow', 'ollama_cloud'))"),
 		"两张监控表应重建为同一个 provider 集合（不含 typesafe）")
 
 	// 幂等守卫：约束已含 ollama_cloud 时跳过重建。

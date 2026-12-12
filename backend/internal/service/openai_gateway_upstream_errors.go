@@ -182,6 +182,22 @@ func isOpenAITransientProcessingError(upstreamStatusCode int, upstreamMsg string
 	return !gjson.ValidBytes(upstreamBody) && match(string(upstreamBody))
 }
 
+// isOpenAIProxyFramingError identifies the intermediary response emitted when
+// a proxy forwards a body with a stale Content-Length. It is a transport-path
+// failure, so the current account should be rotated without treating its
+// credential as invalid.
+func isOpenAIProxyFramingError(statusCode int, upstreamMsg string, upstreamBody []byte) bool {
+	if statusCode != http.StatusBadRequest {
+		return false
+	}
+	const marker = "request body size did not match content-length"
+	if strings.Contains(strings.ToLower(strings.TrimSpace(upstreamMsg)), marker) {
+		return true
+	}
+	return len(upstreamBody) > 0 && !gjson.ValidBytes(upstreamBody) &&
+		strings.Contains(strings.ToLower(string(upstreamBody)), marker)
+}
+
 func isOpenAICapacityShedMessage(text string) bool {
 	lower := strings.ToLower(strings.TrimSpace(text))
 	return strings.Contains(lower, "server is overloaded") ||
@@ -283,6 +299,9 @@ func (s *OpenAIGatewayService) shouldFailoverOpenAIUpstreamResponse(account *Acc
 		return true
 	}
 	if isOpenAIRequestBodyTooLargeError(statusCode, upstreamMsg, upstreamBody) {
+		return true
+	}
+	if isOpenAIProxyFramingError(statusCode, upstreamMsg, upstreamBody) {
 		return true
 	}
 	// A missing model is account/provider availability, not a malformed client
@@ -807,16 +826,14 @@ func (s *OpenAIGatewayService) handleErrorResponse(
 		errMsg = upstreamMsg
 	}
 
-	// Explicit upstream rate limits are the only status where the provider's
-	// own cooldown hint is safe to forward (see UpstreamRateLimitRetryAfterSeconds).
-	SetUpstreamRateLimitRetryAfter(c, resp.StatusCode, resp.Header, body, s.cfg)
-
-	c.JSON(statusCode, gin.H{
-		"error": gin.H{
-			"type":    errType,
-			"message": errMsg,
-		},
-	})
+	if !writeOpenAIResponsesErrorAfterKeepalive(c, statusCode, errType, errMsg) {
+		c.JSON(statusCode, gin.H{
+			"error": gin.H{
+				"type":    errType,
+				"message": errMsg,
+			},
+		})
+	}
 
 	if upstreamMsg == "" {
 		return nil, fmt.Errorf("upstream error: %d", resp.StatusCode)

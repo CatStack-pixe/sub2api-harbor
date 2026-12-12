@@ -263,10 +263,14 @@ type OpenAIForwardResult struct {
 	// UpstreamEndpoint is the actual upstream API path used for this request.
 	// It avoids guessing when one downstream protocol can use multiple upstream endpoints.
 	UpstreamEndpoint string
-	// ServiceTier is the final tier sent upstream after policy rewriting.
-	// The upstream response declaration remains separate above and is reconciled
-	// at usage-recording time, where the credential protocol is available.
+	// ServiceTier 优先取上游实际响应回显的 tier；缺失时回退到最终出站 body 的
+	// tier。nil 表示两者都无识别 tier。
 	ServiceTier *string
+	// RequestedServiceTier is the tier sent upstream before applying any response echo.
+	RequestedServiceTier *string
+	// RequestedServiceTierKnown distinguishes a captured untiered request from
+	// result producers that predate request-tier propagation.
+	RequestedServiceTierKnown bool
 	// ReasoningEffort is extracted from request body (reasoning.effort) or derived from model suffix
 	// after group policy rewriting and model-family remapping.
 	// Stored for usage records display; nil means not provided / not applicable.
@@ -514,11 +518,29 @@ type OpenAIGatewayService struct {
 	openAIModelsCache                   openAIModelsCache
 	openaiCompatSessionResponses        sessionMemoryCache
 	openaiCompatAnthropicDigestSessions sessionMemoryCache
+	agnesQuotaFallbackUntil             sync.Map // key: agnesQuotaFallbackKey, value: time.Time
 	// openaiCodexTurnStateOrigins: 下游会话 seed → openAICodexTurnStateOrigin，
 	// 记录最近一次向该会话下发 x-codex-turn-state 的铸造账号，供出站守卫
 	// 剥离跨账号回带（openai_codex_turn_state.go）。
 	openaiCodexTurnStateOrigins sync.Map
 	openaiCodexTurnStateWrites  atomic.Uint64
+}
+
+// ReserveAccountRequestQuota performs the final, serialized request admission
+// check. It is intentionally separate from account selection so wait plans,
+// candidate rechecks, and profit vetoes cannot consume quota prematurely.
+func (s *OpenAIGatewayService) ReserveAccountRequestQuota(ctx context.Context, account *Account) (bool, error) {
+	if account == nil || account.IsChatAnywhere() || !account.HasRequestQuotaLimit() {
+		return true, nil
+	}
+	if s.accountRepo == nil {
+		return false, errors.New("request quota storage is unavailable")
+	}
+	reservoir, ok := s.accountRepo.(AccountRequestQuotaReservoir)
+	if !ok {
+		return false, errors.New("request quota storage is unavailable")
+	}
+	return reservoir.ReserveRequestQuota(ctx, account.ID)
 }
 
 // NewOpenAIGatewayService creates a new OpenAIGatewayService

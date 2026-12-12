@@ -225,6 +225,34 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
 
   afterEach(() => vi.useRealTimers())
 
+  it.each([false, true])('creates TypeSafe after Grok with its default URL and whitelist (clear URL: %s)', async (clearUrl) => {
+    const wrapper = mountModal()
+    await selectButtonByText(wrapper, 'Grok')
+    await selectButtonByText(wrapper, 'TypeSafe / Jev')
+    await wrapper.get('form#create-account-form input[type="text"]').setValue('TypeSafe account')
+    await wrapper.get('form#create-account-form input[type="password"]').setValue('ts-test')
+    const baseUrl = wrapper.findAll('input').find(input =>
+      input.element.value === 'https://api.typesafe.ai'
+    )
+    expect(baseUrl).toBeDefined()
+    expect(baseUrl!.attributes('placeholder')).toBe('https://api.typesafe.ai')
+    if (clearUrl) await baseUrl!.setValue('')
+    await wrapper.get('form#create-account-form').trigger('submit.prevent')
+    await flushPromises()
+
+    expect(createAccountMock).toHaveBeenCalledTimes(1)
+    expect(createAccountMock.mock.calls[0]?.[0]).toMatchObject({
+      platform: 'typesafe',
+      type: 'apikey',
+      credentials: {
+        base_url: 'https://api.typesafe.ai',
+        api_key: 'ts-test',
+        model_mapping: { 'jev-latest': 'jev-latest' }
+      }
+    })
+    wrapper.unmount()
+  })
+
   it('fills the name and notes from the unsaved API key and its adaptive Chat URL', async () => {
     const wrapper = mountModal()
     await selectButtonByText(wrapper, 'Kimi')
@@ -261,6 +289,71 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     expect(createAccountMock.mock.calls[0]?.[0]).toMatchObject({
       upstream_billing_group_sync_enabled: true, upstream_billing_probe_enabled: true
     })
+    wrapper.unmount()
+  })
+
+  it('creates a Tierflow API-key account with optional independent console credentials', async () => {
+    const wrapper = mountModal()
+    await wrapper.get('[data-testid="tierflow-platform"]').trigger('click')
+    await wrapper.get('form#create-account-form input[type="text"]').setValue('Tierflow account')
+    await wrapper.get('form#create-account-form input[type="password"]').setValue('test-api-key')
+    await wrapper.get('[data-testid="tierflow-cookie"]').setValue(' session=test-cookie ')
+    await wrapper.get('[data-testid="tierflow-user-id"]').setValue(' 12345 ')
+    await wrapper.get('form#create-account-form').trigger('submit.prevent')
+    await flushPromises()
+
+    expect(createAccountMock).toHaveBeenCalledTimes(1)
+    const payload = createAccountMock.mock.calls[0]?.[0]
+    expect(payload).toMatchObject({
+      platform: 'tierflow',
+      type: 'apikey',
+      credentials: {
+        base_url: 'https://tierflow.cn/v1',
+        api_key: 'test-api-key',
+        tierflow_cookie: 'session=test-cookie',
+        tierflow_user_id: '12345'
+      }
+    })
+    expect(payload.credentials).not.toHaveProperty('api_protocol')
+    expect(payload.credentials).not.toHaveProperty('model_mapping')
+    expect(payload.upstream_billing_probe_enabled).toBeUndefined()
+    expect(wrapper.find('[data-testid="upstream-billing-auto-probe"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('creates a Tierflow API-key account without requiring console credentials', async () => {
+    const wrapper = mountModal()
+    await wrapper.get('[data-testid="tierflow-platform"]').trigger('click')
+    await wrapper.get('form#create-account-form input[type="text"]').setValue('Tierflow API only')
+    await wrapper.get('form#create-account-form input[type="password"]').setValue('test-api-key')
+    await wrapper.get('form#create-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(createAccountMock).toHaveBeenCalledTimes(1)
+    const credentials = createAccountMock.mock.calls[0]?.[0]?.credentials
+    expect(credentials.base_url).toBe('https://tierflow.cn/v1')
+    expect(credentials).not.toHaveProperty('tierflow_cookie')
+    expect(credentials).not.toHaveProperty('tierflow_user_id')
+    expect(createAccountMock.mock.calls[0]?.[0]?.upstream_billing_probe_enabled).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('creates a SenseAudio API-key account without offering an unsupported balance probe', async () => {
+    const wrapper = mountModal()
+    await wrapper.get('[data-testid="senseaudio-platform"]').trigger('click')
+    await wrapper.get('form#create-account-form input[type="text"]').setValue('SenseAudio account')
+    await wrapper.get('form#create-account-form input[type="password"]').setValue('test-api-key')
+    expect(wrapper.find('[data-testid="upstream-billing-auto-probe"]').exists()).toBe(false)
+    await wrapper.get('form#create-account-form').trigger('submit.prevent')
+    await flushPromises()
+
+    expect(createAccountMock).toHaveBeenCalledTimes(1)
+    const payload = createAccountMock.mock.calls[0]?.[0]
+    expect(payload).toMatchObject({
+      platform: 'senseaudio',
+      type: 'apikey',
+      credentials: { base_url: 'https://api.senseaudio.cn/v1', api_key: 'test-api-key' }
+    })
+    expect(payload.upstream_billing_probe_enabled).toBeUndefined()
     wrapper.unmount()
   })
 
@@ -823,10 +916,36 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     const wrapper = mountModal()
     const labels = (testid: string) =>
       wrapper.get(`[data-testid="${testid}"]`).findAll('button').map(button => button.text().trim())
-    expect(labels('platform-row-cn')).toEqual(['Kimi', 'Zhipu GLM', 'DeepSeek', 'MiniMax'])
-    expect(labels('platform-row-aggregators')).toEqual(['OpenCode', 'Command Code', 'Cline', 'Ollama'])
-    // Ollama Cloud 有专属表单（双额度模式），不得再由平台清单生成一个通用按钮。
-    expect(wrapper.find('[data-testid="platform-button-ollama_cloud"]').exists()).toBe(false)
+    expect(labels('platform-row-cn')).toEqual([
+      'Agnes', 'DeepSeek', 'Kimi', 'Zhipu GLM', 'NVIDIA', 'TokenRhythm',
+      'Tierflow / 清枢智汇', 'SenseAudio', 'ChatAnywhere', 'GLM', 'ModelScope',
+      'DashScope', 'MiniMax', 'Volcengine Ark', 'SenseNova'
+    ])
+    expect(labels('platform-row-aggregators')).toEqual(['OpenCode', 'Command Code', 'Cline'])
+  })
+
+  it.each(['sensenova', 'senseaudio'])('keeps the dedicated %s create form after registering its backend profile', async (platform) => {
+    const wrapper = mountModal()
+    await wrapper.get(`[data-testid="${platform}-platform"]`).trigger('click')
+    expect(wrapper.find(`[data-testid="platform-button-${platform}"]`).exists()).toBe(false)
+    await wrapper.get('form#create-account-form input[type="text"]').setValue(platform)
+    await wrapper.get('form#create-account-form input[type="password"]').setValue('retained-api-key')
+    if (platform === 'sensenova') {
+      await wrapper.get('input[placeholder="admin.accounts.sensenova.quotaAccessToken"]').setValue('quota-access-token')
+    }
+    await wrapper.get('form#create-account-form').trigger('submit.prevent')
+    await flushPromises()
+
+    expect(createAccountMock).toHaveBeenCalledOnce()
+    const payload = createAccountMock.mock.calls[0]?.[0]
+    expect(payload.platform).toBe(platform)
+    expect(payload.credentials).toMatchObject({
+      api_key: 'retained-api-key',
+      base_url: platform === 'sensenova' ? 'https://token.sensenova.cn/v1' : 'https://api.senseaudio.cn/v1'
+    })
+    expect(payload.credentials).not.toHaveProperty('api_protocol')
+    if (platform === 'sensenova') expect(payload.credentials.access_token).toBe('quota-access-token')
+    wrapper.unmount()
   })
 
   it('creates a Cline account without an account type and with only the Chat Completions endpoint', async () => {
@@ -869,31 +988,7 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
       base_url: 'https://api.moonshot.cn/v1',
       api_base_urls: {
         chat_completions: 'https://api.moonshot.cn/v1',
-        anthropic: 'https://api.moonshot.cn/anthropic',
-        responses: 'https://api.moonshot.cn/v1'
-      }
-    })
-  })
-
-  it('submits adaptive Kimi Coding Plan Responses endpoint', async () => {
-    const wrapper = mountModal()
-    await selectButtonByText(wrapper, 'Kimi')
-    await selectButtonByText(wrapper, 'admin.accounts.cnProviders.accountMode.coding')
-    await wrapper.get('form#create-account-form input[type="text"]').setValue('Kimi coding')
-    await wrapper.get('form#create-account-form input[type="password"]').setValue('sk-kimi-coding')
-
-    await wrapper.get('form#create-account-form').trigger('submit.prevent')
-    await flushPromises()
-
-    expect(createAccountMock).toHaveBeenCalledTimes(1)
-    expect(createAccountMock.mock.calls[0]?.[0]?.credentials).toMatchObject({
-      account_mode: 'coding',
-      api_protocol: 'adaptive',
-      base_url: 'https://api.kimi.com/coding/v1',
-      api_base_urls: {
-        chat_completions: 'https://api.kimi.com/coding/v1',
-        anthropic: 'https://api.kimi.com/coding',
-        responses: 'https://api.kimi.com/coding/v1'
+        anthropic: 'https://api.moonshot.cn/anthropic'
       }
     })
   })

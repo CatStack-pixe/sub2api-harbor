@@ -146,7 +146,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onUnmounted } from 'vue'
+import { ref, computed, onBeforeUnmount, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { accountsAPI } from '@/api/admin/accounts'
@@ -189,19 +189,6 @@ const searchQuery = ref('')
 const customModel = ref('')
 const isComposing = ref(false)
 const isSyncingUpstream = ref(false)
-let upstreamSyncVersion = 0
-
-watch(
-  () => props.accountId,
-  () => {
-    upstreamSyncVersion += 1
-    isSyncingUpstream.value = false
-  }
-)
-
-onUnmounted(() => {
-  upstreamSyncVersion += 1
-})
 
 const normalizedPlatforms = computed(() => {
   const rawPlatforms =
@@ -334,21 +321,22 @@ const fillRelated = () => {
 const syncUpstreamModels = async () => {
   if (isSyncingUpstream.value || !canSyncUpstream.value) return
 
-  const syncVersion = upstreamSyncVersion
+  const version = ++syncRequestVersion
   const accountId = props.accountId
-  const previewCredentials = props.syncCredentials
-  const isCurrentSync = () => syncVersion === upstreamSyncVersion
+  const credentials = props.syncCredentials
+    ? JSON.parse(JSON.stringify(props.syncCredentials)) as SyncUpstreamPreviewParams
+    : undefined
   isSyncingUpstream.value = true
   try {
     let result
     if (accountId) {
       result = await accountsAPI.syncUpstreamModels(accountId)
-    } else if (previewCredentials) {
-      result = await accountsAPI.syncUpstreamModelsPreview(previewCredentials as SyncUpstreamPreviewParams)
+    } else if (credentials) {
+      result = await accountsAPI.syncUpstreamModelsPreview(credentials)
     } else {
       return
     }
-    if (!isCurrentSync()) return
+    if (version !== syncRequestVersion) return
 
     if (result.discovery_source === 'configured_fallback') {
       appStore.showWarning(t('admin.accounts.grokModelDiagnostics.configuredFallback'))
@@ -407,11 +395,23 @@ const syncUpstreamModels = async () => {
       appStore.showWarning(t('admin.accounts.syncUpstreamModelsMetadataPartial'))
     }
   } catch (error) {
-    if (!isCurrentSync()) return
+    if (version !== syncRequestVersion) return
+    if (isTokenRhythmPlatform.value) {
+      const fallbackModels = getModelsByPlatform('tokenrhythm')
+      const newModels = [...props.modelValue]
+      for (const model of fallbackModels) {
+        if (!newModels.includes(model)) {
+          newModels.push(model)
+        }
+      }
+      emit('update:modelValue', newModels)
+      appStore.showInfo(t('admin.accounts.syncUpstreamModelsFallback'))
+      return
+    }
     const message = extractApiErrorMessage(error, t('admin.accounts.syncUpstreamModelsFailed'))
     appStore.showError(t('admin.accounts.syncUpstreamModelsError', { message }))
   } finally {
-    if (isCurrentSync()) {
+    if (version === syncRequestVersion) {
       isSyncingUpstream.value = false
       if (accountId) {
         emit('upstream-sync-finished')

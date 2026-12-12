@@ -25,6 +25,8 @@ func legacyProviderDefaultBaseURL(platform, mode, protocol string) string {
 			return DefaultZhipuAnthropicBaseURL
 		case PlatformDeepseek:
 			return DefaultDeepseekAnthropicBaseURL
+		case PlatformSenseAudio:
+			return SenseAudioDefaultBaseURL
 		case PlatformMiniMax:
 			return DefaultMiniMaxAnthropicBaseURL
 		case PlatformOpenCodeGo:
@@ -34,10 +36,10 @@ func legacyProviderDefaultBaseURL(platform, mode, protocol string) string {
 			return DefaultOpenCodeGoAnthropicBaseURL
 		}
 	case APIProtocolChatCompletions, APIProtocolResponses:
-		if platform == PlatformZhipu && protocol == APIProtocolResponses {
-			// 唯一的函数级差异：旧 switch 对智谱 Responses 也返回 CC 基址，profile
-			// 以"缺条目即不支持"建模后返回空串。所有运行时调用方都先经
-			// UsesNativeCNResponses / SupportsNativeCNResponses 守卫，智谱不会走到这里。
+		if (platform == PlatformZhipu || platform == PlatformSenseNova) && protocol == APIProtocolResponses {
+			// The old switch also returned the chat base for unsupported
+			// Responses protocols. Profiles omit those native endpoints;
+			// routing guards continue to use the chat compatibility bridge.
 			return ""
 		}
 		switch platform {
@@ -53,6 +55,10 @@ func legacyProviderDefaultBaseURL(platform, mode, protocol string) string {
 			return DefaultZhipuPayGBaseURL
 		case PlatformDeepseek:
 			return DefaultDeepseekBaseURL
+		case PlatformSenseNova:
+			return SenseNovaDefaultBaseURL
+		case PlatformSenseAudio:
+			return SenseAudioDefaultBaseURL
 		case PlatformMiniMax:
 			return DefaultMiniMaxBaseURL
 		case PlatformOpenCodeGo:
@@ -68,7 +74,7 @@ func legacyProviderDefaultBaseURL(platform, mode, protocol string) string {
 func TestProviderProfile_DefaultBaseURLsMatchLegacySwitches(t *testing.T) {
 	t.Parallel()
 
-	platforms := []string{PlatformKimi, PlatformZhipu, PlatformDeepseek, PlatformMiniMax, PlatformOpenCodeGo}
+	platforms := []string{PlatformKimi, PlatformZhipu, PlatformDeepseek, PlatformMiniMax, PlatformSenseNova, PlatformSenseAudio, PlatformOpenCodeGo}
 	modes := []string{"", AccountModePayG, AccountModeCoding, AccountModeZen, AccountModeGo, " coding ", "unknown"}
 
 	for _, platform := range platforms {
@@ -108,11 +114,8 @@ func TestProviderProfile_DefaultBaseURLsMatchLegacySwitches(t *testing.T) {
 func TestProviderProfile_ProfilesMatchMultiProtocolPlatforms(t *testing.T) {
 	t.Parallel()
 
-	for _, platform := range []string{
-		PlatformAnthropic, PlatformOpenAI, PlatformGemini, PlatformAntigravity, PlatformGrok,
-		PlatformKimi, PlatformZhipu, PlatformDeepseek, PlatformMiniMax, PlatformOpenCodeGo, PlatformComposite, "",
-	} {
-		want := IsCNProvider(platform) || platform == PlatformOpenCodeGo
+	for _, platform := range platformProbeValues {
+		want := legacyIsCNProvider(platform) || platform == PlatformOpenCodeGo || platform == PlatformCommandCode || platform == PlatformCline
 		require.Equal(t, want, IsMultiProtocolAPIKeyProvider(platform), platform)
 		require.Equal(t, want, LookupProviderProfile(platform) != nil, platform)
 	}
@@ -128,13 +131,15 @@ func TestProviderProfile_NativeResponsesMatchesLegacy(t *testing.T) {
 	t.Parallel()
 
 	legacy := map[string]bool{
-		PlatformDeepseek:   true,
-		PlatformKimi:       true,
-		PlatformMiniMax:    true,
-		PlatformOpenCodeGo: true,
+		PlatformDeepseek:    true,
+		PlatformKimi:        true,
+		PlatformMiniMax:     true,
+		PlatformSenseAudio:  true,
+		PlatformOpenCodeGo:  true,
+		PlatformCommandCode: true,
 	}
 	modes := []string{"", AccountModePayG, AccountModeCoding, AccountModeZen, AccountModeGo, "unknown"}
-	for _, platform := range []string{PlatformOpenAI, PlatformGrok, PlatformKimi, PlatformZhipu, PlatformDeepseek, PlatformMiniMax, PlatformOpenCodeGo} {
+	for _, platform := range legacyAllPlatforms {
 		for _, mode := range modes {
 			account := &Account{Platform: platform, Type: AccountTypeAPIKey, Credentials: map[string]any{"account_mode": mode}}
 			require.Equal(t, legacy[platform], account.SupportsNativeCNResponses(), platform+"/"+mode)
@@ -185,4 +190,71 @@ func TestProviderProfile_OpenCodeProtocolRulesByMode(t *testing.T) {
 	require.Equal(t, DefaultOpenCodeGoProtocolRules(), openCode.Endpoints("").ProtocolRules)
 	require.Equal(t, DefaultOpenCodeZenProtocolRules(), openCode.Endpoints(AccountModeZen).ProtocolRules)
 	require.Empty(t, LookupProviderProfile(PlatformKimi).Endpoints(AccountModeCoding).ProtocolRules)
+}
+
+func TestProviderProfile_SenseNovaDefaultsAndCustomAnthropic(t *testing.T) {
+	t.Parallel()
+
+	profile := LookupProviderProfile(PlatformSenseNova)
+	require.NotNil(t, profile)
+	require.Equal(t, ProviderRoutingByInbound, profile.Routing)
+	require.Equal(t, map[string]string{
+		APIProtocolChatCompletions: SenseNovaDefaultBaseURL,
+	}, profile.Endpoints(AccountModePayG).BaseURLs)
+	require.False(t, profile.SupportsProtocol("", APIProtocolResponses))
+	require.False(t, profile.SupportsProtocol("", APIProtocolAnthropic))
+
+	account := &Account{
+		Platform: PlatformSenseNova,
+		Type:     AccountTypeAPIKey,
+		Credentials: map[string]any{
+			"api_key": "sk-test",
+		},
+	}
+	require.True(t, account.IsCNProvider())
+	require.True(t, account.IsMultiProtocolAPIKey())
+	require.Equal(t, SenseNovaDefaultBaseURL, account.GetCNProtocolBaseURL(APIProtocolChatCompletions))
+	require.False(t, account.ShouldUseOpenAIResponsesAPI())
+
+	account.Credentials["api_protocol"] = APIProtocolAnthropic
+	account.Credentials["base_url"] = "https://sensenova-relay.example.com/anthropic"
+	require.Equal(t, APIProtocolAnthropic, account.GetAPIProtocol())
+	require.Equal(t, "https://sensenova-relay.example.com/anthropic", account.GetAnthropicProtocolBaseURL())
+	require.Equal(t, SenseNovaDefaultBaseURL, account.GetOpenAIFormatBaseURL())
+}
+
+func TestProviderProfile_SenseAudioRetainsAllNativeProtocols(t *testing.T) {
+	t.Parallel()
+
+	profile := LookupProviderProfile(PlatformSenseAudio)
+	require.NotNil(t, profile)
+	require.Equal(t, ProviderRoutingByInbound, profile.Routing)
+	for _, protocol := range []string{APIProtocolChatCompletions, APIProtocolResponses, APIProtocolAnthropic} {
+		require.Equal(t, SenseAudioDefaultBaseURL, profile.DefaultBaseURL("", protocol), protocol)
+		require.True(t, profile.SupportsProtocol("", protocol), protocol)
+	}
+	require.Equal(t, "https://api.senseaudio.cn/v1/responses",
+		buildOpenAIResponsesURLForPlatform(PlatformSenseAudio, profile.DefaultBaseURL("", APIProtocolResponses)))
+	require.Equal(t, "https://api.senseaudio.cn/v1/messages",
+		buildOpenAIEndpointURL(profile.DefaultBaseURL("", APIProtocolAnthropic), "/v1/messages"))
+}
+
+func TestProviderProfile_KimiAdaptiveResponsesPreservesConfiguredOptIn(t *testing.T) {
+	t.Parallel()
+
+	account := &Account{
+		Platform: PlatformKimi,
+		Type:     AccountTypeAPIKey,
+		Credentials: map[string]any{
+			"api_key":      "sk-test",
+			"api_protocol": APIProtocolAdaptive,
+		},
+	}
+	require.True(t, account.SupportsNativeCNResponses())
+	require.False(t, account.UsesNativeCNResponses())
+	account.Credentials["api_base_urls"] = map[string]any{
+		APIProtocolResponses: " https://kimi-relay.example.com/v1 ",
+	}
+	require.True(t, account.UsesNativeCNResponses())
+	require.Equal(t, "https://kimi-relay.example.com/v1", account.GetCNProtocolBaseURL(APIProtocolResponses))
 }

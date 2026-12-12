@@ -136,6 +136,24 @@ const (
 	grokFreeQuotaWindow = 24 * time.Hour
 )
 
+const (
+	// SenseNova API key accounts use local successful-usage logs to render the
+	// documented rolling point windows. The minute window remains separate for
+	// upstream 429 cooldown handling.
+	senseNovaRateWindow          = time.Minute
+	senseNovaFiveHourWindow      = 5 * time.Hour
+	senseNovaWeeklyWindow        = 7 * 24 * time.Hour
+	senseNovaFiveHourPointsLimit = int64(60000)
+	senseNovaWeeklyPointsLimit   = int64(600000)
+)
+
+const (
+	chatAnywhereFreePointsLimit    int64 = 50000
+	chatAnywhereFreeRequestsLimit  int64 = 100
+	chatAnywhereFreePointsWindow         = 7 * 24 * time.Hour
+	chatAnywhereFreeRequestsWindow       = 24 * time.Hour
+)
+
 // UsageCache 封装账户使用量相关的缓存
 type UsageCache struct {
 	apiCache          sync.Map           // accountID -> *apiUsageCache
@@ -169,27 +187,31 @@ type WindowStats struct {
 
 // UsageProgress 使用量进度
 type UsageProgress struct {
-	Utilization        float64      `json:"utilization"`                   // 使用率百分比 (0-100+，100表示100%)
-	UtilizationUnknown bool         `json:"utilization_unknown,omitempty"` // 仅有本地统计，上游使用率未知
-	ResetsAt           *time.Time   `json:"resets_at"`                     // 重置时间
-	RemainingSeconds   int          `json:"remaining_seconds"`             // 距重置剩余秒数
-	WindowStats        *WindowStats `json:"window_stats,omitempty"`        // 窗口期统计（从窗口开始到当前的使用量）
+	Utilization        float64      `json:"utilization"`
+	UtilizationUnknown bool         `json:"utilization_unknown,omitempty"`
+	ResetsAt           *time.Time   `json:"resets_at"`
+	RemainingSeconds   int          `json:"remaining_seconds"`
+	WindowStats        *WindowStats `json:"window_stats,omitempty"`
 	UsedRequests       int64        `json:"used_requests,omitempty"`
 	LimitRequests      int64        `json:"limit_requests,omitempty"`
+	UsedTokens         int64        `json:"used_tokens,omitempty"`
+	LimitTokens        int64        `json:"limit_tokens,omitempty"`
+	UsedPoints         int64        `json:"used_points,omitempty"`
+	LimitPoints        int64        `json:"limit_points,omitempty"`
 }
 
-// AntigravityQuotaGroup is a group of Antigravity models that share their quota windows.
+// AntigravityQuotaGroup groups models that share quota windows.
 type AntigravityQuotaGroup struct {
-	Key         string                    `json:"key"` // bucket prefix, e.g. "gemini" or "3p"
+	Key         string                    `json:"key"`
 	Name        string                    `json:"name"`
 	Description string                    `json:"description,omitempty"`
 	Windows     []*AntigravityQuotaWindow `json:"windows"`
 }
 
-// AntigravityQuotaWindow is one window ("5h" or "weekly") of an Antigravity quota group.
+// AntigravityQuotaWindow is a 5-hour or weekly quota window.
 type AntigravityQuotaWindow struct {
 	Window      string     `json:"window"`
-	Utilization float64    `json:"utilization"` // used percentage, 0-100
+	Utilization float64    `json:"utilization"`
 	ResetsAt    *time.Time `json:"resets_at"`
 }
 
@@ -350,20 +372,21 @@ type ClaudeUsageFetcher interface {
 
 // AccountUsageService 账号使用量查询服务
 type AccountUsageService struct {
-	accountRepo             AccountRepository
-	usageLogRepo            UsageLogRepository
-	usageFetcher            ClaudeUsageFetcher
-	geminiQuotaService      *GeminiQuotaService
-	antigravityQuotaFetcher *AntigravityQuotaFetcher
-	grokQuotaFetcher        *GrokQuotaFetcher
-	grokQuotaService        *GrokQuotaService
-	openAIQuotaService      *OpenAIQuotaService
-	cache                   *UsageCache
-	identityCache           IdentityCache
-	tlsFPProfileService     *TLSFingerprintProfileService
-	agentIdentityTaskMu     sync.Mutex
-	agentIdentityWS         agentIdentityWSConnectionInvalidator
-	opsMonitoring           opsMonitoringStatusReader
+	accountRepo                 AccountRepository
+	usageLogRepo                UsageLogRepository
+	usageFetcher                ClaudeUsageFetcher
+	geminiQuotaService          *GeminiQuotaService
+	antigravityQuotaFetcher     *AntigravityQuotaFetcher
+	grokQuotaFetcher            *GrokQuotaFetcher
+	grokQuotaService            *GrokQuotaService
+	openAIQuotaService          *OpenAIQuotaService
+	upstreamBillingProbeService *UpstreamBillingProbeService
+	opsMonitoring               opsMonitoringStatusReader
+	cache                       *UsageCache
+	identityCache               IdentityCache
+	tlsFPProfileService         *TLSFingerprintProfileService
+	agentIdentityTaskMu         sync.Mutex
+	agentIdentityWS             agentIdentityWSConnectionInvalidator
 }
 
 // NewAccountUsageService 创建AccountUsageService实例
@@ -573,8 +596,13 @@ func (s *AccountUsageService) getUsageForAccount(ctx context.Context, account *A
 
 // GetUsage 获取账号使用量
 // OAuth账号: 调用Anthropic API获取真实数据（需要profile scope），API响应缓存10分钟，窗口统计缓存1分钟
+// Setup Token账号: 根据session_window推算5h窗口，7d数据不可用（没有profile scope）
+// SenseNova API Key账号: 根据本地日志计算文档定义的滚动积分窗口
+// 其他 API Key账号: 不支持usage查询
+
 // Setup Token账号: 返回响应头采样的5h/7d窗口；无5h采样时回退到session_window估算
 // API Key账号: 不支持usage查询
+
 func (s *AccountUsageService) GetUsage(ctx context.Context, accountID int64, force ...bool) (*UsageInfo, error) {
 	forceProbe := len(force) > 0 && force[0]
 
@@ -594,7 +622,7 @@ func (s *AccountUsageService) GetUsageForAccount(ctx context.Context, account *A
 }
 
 // GetUsageBatch 批量获取账号使用量。
-// Anthropic OAuth/SetupToken 统一走 passive 链路，其他账号复用现有主动查询逻辑。
+// Anthropic OAuth/SetupToken 统一走 passive 链路，其他支持的账号复用主动查询逻辑。
 // 单个账号失败不会中断整批请求，错误会按账号返回。
 func (s *AccountUsageService) GetUsageBatch(ctx context.Context, accountIDs []int64, force bool) (map[int64]*UsageInfo, map[int64]string, error) {
 	if adminaccess.RestrictedFromContext(ctx) != nil {

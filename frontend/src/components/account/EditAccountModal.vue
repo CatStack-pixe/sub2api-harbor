@@ -2110,7 +2110,7 @@
             }}
           </p>
           <div
-            v-if="account?.type === 'apikey'"
+            v-if="supportsGenericUpstreamBillingProbe"
             class="mt-3 flex items-center justify-between gap-3"
           >
             <div class="min-w-0">
@@ -2400,7 +2400,7 @@
       </div>
 
       <div
-        v-if="account?.type === 'apikey'"
+        v-if="supportsGenericUpstreamBillingProbe"
         class="flex items-center justify-between gap-4 border-t border-gray-200 pt-4 dark:border-dark-600"
       >
         <div>
@@ -3640,24 +3640,24 @@ import {
   applyPlanType,
   buildPlanTypeOptions,
   cloneOpenCodeGoProtocolRules,
+  cnSupportsNativeResponses,
   defaultOpenCodeProtocolRules,
   defaultProviderApiProtocol,
   defaultProviderProtocolRules,
   isMultiProtocolApiKeyPlatform,
-  parseOllamaMonthlyCreditUsd,
-  parseOpenCodeGoProtocolRules,
+  usesMultiProtocolAccountForm,
   providerAccountModes,
   providerModeLabel,
   providerNativeProtocols,
   providerRoutesByModel,
   resolveProviderAccountMode,
+  parseOpenCodeGoProtocolRules,
   readPlanType,
   resolveOpenCodeAccountMode,
   isCustomGrokBaseUrl,
   isHeaderOverrideCapable,
   splitHeaderOverridesObject,
   validateHeaderOverrideRows,
-  cnSupportsNativeResponses,
   defaultCNAdaptiveBaseUrls,
   defaultCNBaseUrl,
   isCNProviderPlatform,
@@ -3869,13 +3869,17 @@ interface TempUnschedRuleForm {
 const submitting = ref(false)
 const editBaseUrl = ref('https://api.anthropic.com')
 const editApiKey = ref('')
+const editSenseNovaAccessToken = ref('')
+const tokenRhythmCookie = ref('')
+const tierflowCookie = ref('')
+const tierflowUserId = ref('')
 
 // ── 国产供应商（Kimi / Zhipu / DeepSeek）account_mode / api_protocol 编辑 ──
 // account_mode 决定额度/余额监控路径，api_protocol 决定转发端点与格式；
 // 二者均可修正（早期创建的账号可能存错默认值），切换时重置 base_url 预置。
 // 覆盖全部多协议 API Key 供应商（国产厂商、OpenCode 与走通用表单的供应商）。
 const isCNApiKeyAccount = computed(
-  () => props.account?.type === 'apikey' && isMultiProtocolApiKeyPlatform(props.account.platform)
+  () => props.account?.type === 'apikey' && usesMultiProtocolAccountForm(props.account.platform)
 )
 // 前端没有专属界面、走通用表单的多协议供应商：模式 / 协议 / 默认端点来自 profile。
 const isGenericMultiProtocolAccount = computed(
@@ -4329,6 +4333,25 @@ function setUpstreamGroupSync(enabled: boolean) {
 }
 const upstreamBillingAutoProbeEnabled = ref(false)
 const upstreamBillingRateSyncEnabled = ref(false)
+const genericUpstreamBillingProbeExcludedPlatforms = new Set([
+  'deepseek',
+  'kimi',
+  'tokenrhythm',
+  'chatanywhere',
+  'glm',
+  'modelscope',
+  'dashscope',
+  'minimax',
+  'volcengine',
+  'sensenova',
+  'tierflow',
+  'senseaudio'
+])
+const supportsGenericUpstreamBillingProbe = computed(() => {
+  const platform = props.account?.platform
+  return props.account?.type === 'apikey' &&
+    !genericUpstreamBillingProbeExcludedPlatforms.has(platform || '')
+})
 const mixedScheduling = ref(false) // For antigravity accounts: enable mixed scheduling
 // 上游ID：直接上游声明请求标识的响应头名，留空不记录。
 const upstreamRequestIdHeader = ref('')
@@ -4720,6 +4743,17 @@ const defaultBaseUrl = computed(() => {
   if (props.account?.platform === 'gemini') return 'https://generativelanguage.googleapis.com'
   if (props.account?.platform === 'grok') return 'https://api.x.ai/v1'
   if (props.account?.platform === 'typesafe') return 'https://api.typesafe.ai'
+  if (props.account?.platform === 'agnes') return 'https://apihub.agnes-ai.com/v1'
+  if (props.account?.platform === 'nvidia') return 'https://integrate.api.nvidia.com/v1'
+  if (props.account?.platform === 'tokenrhythm') return 'https://tokenrhythm.studio/v1'
+  if (props.account?.platform === 'tierflow') return 'https://tierflow.cn/v1'
+  if (props.account?.platform === 'senseaudio') return 'https://api.senseaudio.cn/v1'
+  if (props.account?.platform === 'chatanywhere') return 'https://api.chatanywhere.tech/v1'
+  if (props.account?.platform === 'glm') return 'https://open.bigmodel.cn/api/paas/v4'
+  if (props.account?.platform === 'modelscope') return 'https://api-inference.modelscope.cn/v1'
+  if (props.account?.platform === 'dashscope') return 'https://dashscope.aliyuncs.com/compatible-mode/v1'
+  if (props.account?.platform === 'volcengine') return 'https://ark.cn-beijing.volces.com/api/v3'
+  if (props.account?.platform === 'sensenova') return 'https://token.sensenova.cn/v1'
   // CN 供应商：按当前模式/协议回落到官方预设（清空输入框提交时使用），
   // 不能落到 anthropic 默认值（会被当 CC base 拼出错误端点）。
   if (props.account && isMultiProtocolApiKeyPlatform(props.account.platform)) {
@@ -4912,11 +4946,14 @@ const syncFormFromAccount = (newAccount: Account | null) => {
 		typeof extra?.auto_reset_credit_5h_threshold === 'number' ? extra.auto_reset_credit_5h_threshold * 100 : 100
 	autoResetCredit7dThreshold.value =
 		typeof extra?.auto_reset_credit_7d_threshold === 'number' ? extra.auto_reset_credit_7d_threshold * 100 : 100
-	upstreamBillingAutoProbeEnabled.value = extra?.upstream_billing_probe_enabled === true
+	upstreamBillingAutoProbeEnabled.value =
+    supportsGenericUpstreamBillingProbe.value && extra?.upstream_billing_probe_enabled === true
   upstreamGroupSyncEnabled.value =
-    upstreamBillingAutoProbeEnabled.value && extra?.upstream_billing_group_sync_enabled === true
+    newAccount.type === 'apikey' && extra?.upstream_billing_group_sync_enabled === true
   upstreamBillingRateSyncEnabled.value =
-    upstreamBillingAutoProbeEnabled.value && extra?.upstream_billing_rate_sync_enabled === true
+    supportsGenericUpstreamBillingProbe.value &&
+    upstreamBillingAutoProbeEnabled.value &&
+    extra?.upstream_billing_rate_sync_enabled === true
 
   // Load OpenAI passthrough toggle (OpenAI OAuth/SetupToken/API Key)
   openaiPassthroughEnabled.value = false
@@ -4986,13 +5023,6 @@ const syncFormFromAccount = (newAccount: Account | null) => {
       codexCLIOnlyAppServerEnabled.value =
         extra?.codex_cli_only_allow_app_server === true
       codexRequestCompressionEnabled.value = extra?.codex_request_compression === true
-    }
-    if (newAccount.type === 'oauth') {
-      const fpMode = extra?.codex_fingerprint_mode as string | undefined
-      // 缺省/非法值按 off 呈现，与后端 GetCodexFingerprintMode 的 opt-in 语义一致（#5610）
-      codexFingerprintMode.value = (['off', 'device', 'session', 'full'].includes(fpMode || '')
-        ? fpMode as CodexFingerprintMode
-        : 'off')
     }
     if (newAccount.type === 'oauth') {
       const fpMode = extra?.codex_fingerprint_mode as string | undefined
@@ -5137,7 +5167,7 @@ const syncFormFromAccount = (newAccount: Account | null) => {
     const credentials = newAccount.credentials as Record<string, unknown>
     // 国产供应商：读取 account_mode 与 api_protocol 作为可编辑初始值
     // （编辑弹窗允许修正两者，用于修复早期存错默认值的账号）。
-    if (isMultiProtocolApiKeyPlatform(newAccount.platform)) {
+    if (usesMultiProtocolAccountForm(newAccount.platform)) {
       if (newAccount.platform === 'opencode_go') {
         editOpenCodeAccountMode.value = resolveOpenCodeAccountMode(credentials.account_mode)
       } else if (isCNProviderPlatform(newAccount.platform)) {
@@ -5156,8 +5186,11 @@ const syncFormFromAccount = (newAccount: Account | null) => {
         storedProtocol === 'anthropic' ||
         storedProtocol === 'responses'
           ? storedProtocol
-          : defaultProviderApiProtocol(newAccount.platform)
-      if (!cnSupportsNativeResponses(newAccount.platform, currentOpenCodeOrCNMode()) && editApiProtocol.value === 'responses') {
+          : providerRoutesByModel(newAccount.platform) ? 'adaptive' : 'chat_completions'
+      if (
+        editApiProtocol.value !== 'adaptive' &&
+        !providerNativeProtocols(newAccount.platform, currentOpenCodeOrCNMode()).includes(editApiProtocol.value)
+      ) {
         editApiProtocol.value = 'chat_completions'
       }
       const adaptiveDefaults = defaultCNAdaptiveBaseUrls(newAccount.platform, currentOpenCodeOrCNMode())
@@ -5191,29 +5224,45 @@ const syncFormFromAccount = (newAccount: Account | null) => {
         nextAdaptiveBaseUrls[legacyProtocol] = legacyBaseUrl
       }
       editAdaptiveBaseUrls.value = nextAdaptiveBaseUrls
-      // 智谱团队版 Coding Plan：回填组织/项目 ID
       if (newAccount.platform === 'zhipu') {
         editZhipuOrganization.value = typeof credentials.zhipu_organization === 'string' ? credentials.zhipu_organization : ''
         editZhipuProject.value = typeof credentials.zhipu_project === 'string' ? credentials.zhipu_project : ''
+      } else {
+        editZhipuOrganization.value = ''
+        editZhipuProject.value = ''
       }
       if (providerRoutesByModel(newAccount.platform)) {
+        const defaultRules = defaultProviderProtocolRules(newAccount.platform, currentOpenCodeOrCNMode())
         editOpenCodeGoProtocolRules.value =
-          parseOpenCodeGoProtocolRules(credentials.protocol_rules) ??
-          cloneOpenCodeGoProtocolRules(defaultProviderProtocolRules(newAccount.platform, currentOpenCodeOrCNMode()))
+          parseOpenCodeGoProtocolRules(credentials.protocol_rules, defaultRules) ??
+          cloneOpenCodeGoProtocolRules(defaultRules)
       }
     }
-    const platformDefaultUrl =
-      newAccount.platform === 'openai'
-        ? 'https://api.openai.com'
-        : newAccount.platform === 'gemini'
-          ? 'https://generativelanguage.googleapis.com'
-          : newAccount.platform === 'grok'
-            ? 'https://api.x.ai/v1'
-            : newAccount.platform === 'typesafe'
-              ? 'https://api.typesafe.ai'
-            : isMultiProtocolApiKeyPlatform(newAccount.platform)
-              ? defaultCNBaseUrl(newAccount.platform, currentOpenCodeOrCNMode(), editApiProtocol.value)
-              : 'https://api.anthropic.com'
+    const cnPlatform =
+      usesMultiProtocolAccountForm(newAccount.platform)
+        ? newAccount.platform
+        : null
+    const platformDefaultUrls: Record<string, string> = {
+      openai: 'https://api.openai.com',
+      gemini: 'https://generativelanguage.googleapis.com',
+      grok: 'https://api.x.ai/v1',
+      typesafe: 'https://api.typesafe.ai',
+      agnes: 'https://apihub.agnes-ai.com/v1',
+      tokenrhythm: 'https://tokenrhythm.studio/v1',
+      tierflow: 'https://tierflow.cn/v1',
+      senseaudio: 'https://api.senseaudio.cn/v1',
+      chatanywhere: 'https://api.chatanywhere.tech/v1',
+      glm: 'https://open.bigmodel.cn/api/paas/v4',
+      nvidia: 'https://integrate.api.nvidia.com/v1',
+      modelscope: 'https://api-inference.modelscope.cn/v1',
+      dashscope: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+      minimax: 'https://api.minimaxi.com/v1',
+      volcengine: 'https://ark.cn-beijing.volces.com/api/v3',
+      sensenova: 'https://token.sensenova.cn/v1'
+    }
+    const platformDefaultUrl = cnPlatform
+      ? defaultCNBaseUrl(cnPlatform, currentOpenCodeOrCNMode(), editApiProtocol.value)
+      : platformDefaultUrls[newAccount.platform] || 'https://api.anthropic.com'
     editBaseUrl.value = isCNApiKeyAccount.value && editApiProtocol.value === 'adaptive'
       ? editAdaptiveBaseUrls.value.chat_completions
       : (credentials.base_url as string) || platformDefaultUrl
@@ -5356,6 +5405,10 @@ const syncFormFromAccount = (newAccount: Account | null) => {
     selectedErrorCodes.value = []
   }
   editApiKey.value = ''
+  editSenseNovaAccessToken.value = ''
+  tokenRhythmCookie.value = ''
+  tierflowCookie.value = ''
+  tierflowUserId.value = ''
   savedBillingBaseUrl.value = billingBaseUrl.value
 }
 
@@ -6024,11 +6077,18 @@ const handleSubmit = async () => {
       if (form.name === props.account.name) delete updatePayload.name
       if (form.notes === (props.account.notes || '')) delete updatePayload.notes
       updatePayload.upstream_billing_group_sync_enabled = upstreamGroupSyncEnabled.value
+    }
+    if (supportsGenericUpstreamBillingProbe.value) {
       updatePayload.upstream_billing_probe_enabled = upstreamBillingAutoProbeEnabled.value
       updatePayload.upstream_billing_rate_sync_enabled = upstreamBillingRateSyncEnabled.value
       if (upstreamBillingRateSyncEnabled.value) {
         delete updatePayload.rate_multiplier
       }
+    }
+
+    if (props.account.platform === 'tierflow') {
+      // Console balance probes do not provide a model-price multiplier.
+      updatePayload.upstream_billing_rate_sync_enabled = false
     }
 
     // For apikey type, handle credentials update
@@ -6067,10 +6127,10 @@ const handleSubmit = async () => {
         }
         // 智谱团队版 Coding Plan：组织/项目 ID 写入凭据（非空才写，清空即移除回落个人版路径）
         if (props.account.platform === 'zhipu') {
-          const org = editZhipuOrganization.value.trim()
+          const organization = editZhipuOrganization.value.trim()
           const project = editZhipuProject.value.trim()
-          if (org) {
-            newCredentials.zhipu_organization = org
+          if (organization) {
+            newCredentials.zhipu_organization = organization
             if (project) newCredentials.zhipu_project = project
             else delete newCredentials.zhipu_project
           } else {
@@ -6732,16 +6792,6 @@ const handleSubmit = async () => {
         }
       }
 
-      // 指纹收敛模式：默认 off（不写入）；device/session/full 是显式 opt-in，
-      // 必须落键，否则管理员的选择会被后端当作"未设置"而回落到 off（#5610）。
-      if (props.account.type === 'oauth') {
-        if (codexFingerprintMode.value !== 'off') {
-          newExtra.codex_fingerprint_mode = codexFingerprintMode.value
-        } else {
-          delete newExtra.codex_fingerprint_mode
-        }
-      }
-
       updatePayload.extra = newExtra
     }
 
@@ -6753,7 +6803,7 @@ const handleSubmit = async () => {
       // 上游倍率自动探测对全部 API-key 平台开放（sub2api 上游即可应答），
       // Bedrock 凭证无静态 Key 不参与。
       if (props.account.type === 'apikey') {
-        delete newExtra.upstream_billing_probe_enabled
+        if (props.account.platform !== 'tierflow') delete newExtra.upstream_billing_probe_enabled
         delete newExtra.upstream_billing_rate_sync_enabled
         delete newExtra.upstream_billing_group_sync_enabled
         if (props.account.platform === 'ollama_cloud' && !isOpenAIModelRestrictionDisabled.value) {

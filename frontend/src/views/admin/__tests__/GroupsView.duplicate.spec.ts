@@ -9,21 +9,23 @@ import { adminAPI } from '@/api/admin'
 const {
   listGroups,
   duplicateGroup,
+  getLiveCapability,
+  getModelsListCandidates,
   updateGroup,
   getModelAllowlistCandidates,
   getUsageSummary,
   getCapacitySummary,
-  getLiveCapability,
   showSuccess,
   showError
 } = vi.hoisted(() => ({
   listGroups: vi.fn(),
   duplicateGroup: vi.fn(),
+  getLiveCapability: vi.fn().mockResolvedValue({ supported: false }),
+  getModelsListCandidates: vi.fn(),
   updateGroup: vi.fn(),
   getModelAllowlistCandidates: vi.fn(),
   getUsageSummary: vi.fn(),
   getCapacitySummary: vi.fn(),
-  getLiveCapability: vi.fn(),
   showSuccess: vi.fn(),
   showError: vi.fn()
 }))
@@ -35,10 +37,11 @@ vi.mock('@/api/admin', () => ({
     groups: {
       list: listGroups,
       duplicate: duplicateGroup,
+      getLiveCapability,
+      getModelsListCandidates,
       getModelAllowlistCandidates,
       getUsageSummary,
       getCapacitySummary,
-      getLiveCapability,
       getAll: vi.fn(),
       create: vi.fn(),
       update: updateGroup,
@@ -183,11 +186,12 @@ describe('GroupsView duplicate action', () => {
     for (const fn of [
       listGroups,
       duplicateGroup,
+      getLiveCapability,
+      getModelsListCandidates,
       updateGroup,
       getModelAllowlistCandidates,
       getUsageSummary,
       getCapacitySummary,
-      getLiveCapability,
       showSuccess,
       showError
     ]) {
@@ -207,6 +211,8 @@ describe('GroupsView duplicate action', () => {
       name: 'Primary (Copy)',
       status: 'inactive'
     })
+    getLiveCapability.mockResolvedValue({ supported: false })
+    getModelsListCandidates.mockResolvedValue([])
     getModelAllowlistCandidates.mockResolvedValue([])
     getUsageSummary.mockResolvedValue([])
     getCapacitySummary.mockResolvedValue([])
@@ -380,6 +386,35 @@ describe('GroupsView duplicate action', () => {
     await flushPromises()
     expect(updateGroup).toHaveBeenCalledWith(42, expect.objectContaining({
       model_pricing: [expect.objectContaining({ reasoning_effort_multipliers: null })],
+    }))
+    wrapper.unmount()
+  })
+
+  it.each([6e-6, null])('preserves one-hour cache write pricing on group edits: %s', async (price) => {
+    const group = {
+      ...sourceGroup,
+      model_pricing: [{
+        platform: 'openai', models: ['example-model'], billing_mode: 'token',
+        input_price: 3e-6, output_price: 15e-6, cache_write_price: 3.75e-6,
+        cache_write_1h_price: price, cache_read_price: 0.3e-6,
+        image_input_price: null, image_output_price: null, per_request_price: null,
+        intervals: [], time_windows: [], time_pricing: null,
+      }],
+    }
+    listGroups.mockResolvedValue({ items: [group], total: 1, page: 1, page_size: 20, pages: 1 })
+    updateGroup.mockResolvedValue(group)
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.findAll('button').find(button => button.text() === 'common.edit')!.trigger('click')
+    await flushPromises()
+    await wrapper.get('#edit-group-form').trigger('submit')
+    await flushPromises()
+    expect(updateGroup).toHaveBeenCalledWith(42, expect.objectContaining({
+      model_pricing: [expect.objectContaining({
+        cache_write_price: 3.75e-6,
+        cache_write_1h_price: price,
+        cache_read_price: 0.3e-6,
+      })],
     }))
     wrapper.unmount()
   })

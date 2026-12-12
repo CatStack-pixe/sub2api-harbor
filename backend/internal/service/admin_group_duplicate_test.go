@@ -187,22 +187,42 @@ func TestCloneGroupForDuplicateDeepCopiesGroupModelPricing(t *testing.T) {
 func TestDuplicateGroupCopiesConfigurationDeeplyAndResetsRuntimeState(t *testing.T) {
 	createdAt := time.Date(2026, time.July, 1, 2, 3, 4, 0, time.UTC)
 	source := &Group{
-		ID:                           41,
-		Name:                         "高级订阅",
-		Description:                  "configuration",
-		Platform:                     PlatformOpenAI,
-		RateMultiplier:               1.75,
-		PeakRateEnabled:              true,
-		PeakStart:                    "09:00",
-		PeakEnd:                      "18:00",
-		PeakRateMultiplier:           1.2,
-		IsExclusive:                  true,
-		Status:                       StatusActive,
-		Hydrated:                     true,
-		SubscriptionType:             SubscriptionTypeSubscription,
-		DailyLimitUSD:                groupDuplicateTestPointer(11.0),
-		WeeklyLimitUSD:               groupDuplicateTestPointer(22.0),
-		MonthlyLimitUSD:              groupDuplicateTestPointer(33.0),
+		ID:                        41,
+		Name:                      "高级订阅",
+		Description:               "configuration",
+		Platform:                  PlatformOpenAI,
+		RateMultiplier:            1.75,
+		PeakRateEnabled:           true,
+		PeakStart:                 "09:00",
+		PeakEnd:                   "18:00",
+		PeakRateMultiplier:        1.2,
+		IsExclusive:               true,
+		Status:                    StatusActive,
+		Hydrated:                  true,
+		SubscriptionType:          SubscriptionTypeSubscription,
+		DailyLimitUSD:             groupDuplicateTestPointer(11.0),
+		WeeklyLimitUSD:            groupDuplicateTestPointer(22.0),
+		MonthlyLimitUSD:           groupDuplicateTestPointer(33.0),
+		LongContextPricingEnabled: true,
+		GlobalPromptEnabled:       true,
+		GlobalPrompt:              "Follow the group policy.",
+		ModelPricing: []ChannelModelPricing{
+			{
+				Platform:    PlatformOpenAI,
+				Models:      []string{"gpt-5.4", "gpt-5-mini"},
+				BillingMode: BillingModeToken,
+				InputPrice:  groupDuplicateTestPointer(1.25e-6),
+				OutputPrice: groupDuplicateTestPointer(5e-6),
+				Intervals: []PricingInterval{
+					{
+						MinTokens:   0,
+						MaxTokens:   groupDuplicateTestPointer(200000),
+						InputPrice:  groupDuplicateTestPointer(1.25e-6),
+						OutputPrice: groupDuplicateTestPointer(5e-6),
+					},
+				},
+			},
+		},
 		DefaultValidityDays:          91,
 		AllowImageGeneration:         true,
 		AllowBatchImageGeneration:    true,
@@ -243,10 +263,16 @@ func TestDuplicateGroupCopiesConfigurationDeeplyAndResetsRuntimeState(t *testing
 			HaikuMappedModel:   "gpt-5-mini",
 			ExactModelMappings: map[string]string{"claude-special": "gpt-special"},
 		},
-		ModelAllowlist:              GroupModelAllowlist{Enabled: true, Models: []string{"gpt-5.4", "gpt-5-mini"}},
+		ModelsListConfig: GroupModelsListConfig{
+			Enabled:             true,
+			Models:              []string{"gpt-5.4", "gpt-5-mini"},
+			ModelMappingEnabled: true,
+			ModelMapping:        map[string]string{"deepseek-v4-pro": "agnes-2.5-pro-alpha"},
+		},
 		RPMLimit:                    99,
+		ModelAllowlist:              GroupModelAllowlist{Enabled: true, Models: []string{"gpt-5.4", "gpt-5-mini"}},
 		MaxReasoningEffort:          "medium",
-		MaxReasoningEffortOverLimit: ReasoningEffortOverLimitDeny,
+		MaxReasoningEffortOverLimit: ReasoningEffortOverLimitDowngrade,
 		ReasoningEffortMappings:     []ReasoningEffortMapping{{From: "max", To: "xhigh"}},
 		CreatedAt:                   createdAt,
 		UpdatedAt:                   createdAt,
@@ -288,6 +314,7 @@ func TestDuplicateGroupCopiesConfigurationDeeplyAndResetsRuntimeState(t *testing
 	require.Equal(t, source.ForceOpenAIFast, duplicate.ForceOpenAIFast)
 	require.Equal(t, source.ForceOpenAIUltrafast, duplicate.ForceOpenAIUltrafast)
 	require.Equal(t, source.FreeOpenAIFast, duplicate.FreeOpenAIFast)
+	require.Equal(t, source.ModelsListConfig, duplicate.ModelsListConfig)
 	require.Equal(t, source.ModelAllowlist, duplicate.ModelAllowlist)
 	require.Equal(t, source.RPMLimit, duplicate.RPMLimit)
 	require.Equal(t, source.MaxReasoningEffort, duplicate.MaxReasoningEffort)
@@ -306,6 +333,8 @@ func TestDuplicateGroupCopiesConfigurationDeeplyAndResetsRuntimeState(t *testing
 	duplicate.VideoModelPrices[VideoPriceFamilyGrokImagineVideo15][VideoBillingResolution720P] = 999
 	duplicate.SupportedModelScopes[0] = "changed"
 	duplicate.MessagesDispatchModelConfig.ExactModelMappings["claude-special"] = "changed"
+	duplicate.ModelsListConfig.Models[0] = "changed"
+	duplicate.ModelsListConfig.ModelMapping["deepseek-v4-pro"] = "changed"
 	duplicate.ModelAllowlist.Models[0] = "changed"
 	duplicate.ReasoningEffortMappings[0].To = "changed"
 	duplicate.LongContextPricingEnabled = false
@@ -319,6 +348,8 @@ func TestDuplicateGroupCopiesConfigurationDeeplyAndResetsRuntimeState(t *testing
 	require.Equal(t, 0.14, source.VideoModelPrices[VideoPriceFamilyGrokImagineVideo15][VideoBillingResolution720P])
 	require.Equal(t, "claude", source.SupportedModelScopes[0])
 	require.Equal(t, "gpt-special", source.MessagesDispatchModelConfig.ExactModelMappings["claude-special"])
+	require.Equal(t, "gpt-5.4", source.ModelsListConfig.Models[0])
+	require.Equal(t, "agnes-2.5-pro-alpha", source.ModelsListConfig.ModelMapping["deepseek-v4-pro"])
 	require.Equal(t, "gpt-5.4", source.ModelAllowlist.Models[0])
 	require.Equal(t, "xhigh", source.ReasoningEffortMappings[0].To)
 	require.True(t, source.LongContextPricingEnabled)

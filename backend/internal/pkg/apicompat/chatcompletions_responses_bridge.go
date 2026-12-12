@@ -653,7 +653,6 @@ func buildChatMessagesFromItems(messages []ChatMessage, rawItems []json.RawMessa
 		} else {
 			messages = append(messages, msg)
 		}
-		messages = append(messages, msg)
 	}
 
 	return messages, mediaByCallID, nil
@@ -1396,9 +1395,9 @@ func ChatCompletionsResponseToResponses(resp *ChatCompletionsResponse, model str
 	out := &ResponsesResponse{
 		ID:          id,
 		Object:      "response",
-		CreatedAt:   createdAt,
 		Model:       model,
 		Status:      "completed",
+		CreatedAt:   createdAt,
 		ServiceTier: chatServiceTier(resp),
 	}
 	if resp == nil {

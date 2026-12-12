@@ -339,15 +339,42 @@ export default {
         gemini: 'Gemini',
         antigravity: 'Antigravity',
         grok: 'Grok',
+        agnes: 'Agnes',
         kimi: 'Kimi',
         zhipu: 'Zhipu GLM',
         deepseek: 'DeepSeek',
+        nvidia: 'NVIDIA',
+        tokenrhythm: 'TokenRhythm',
+        tierflow: 'Tierflow / 清枢智汇',
+        senseaudio: 'SenseAudio',
+        chatanywhere: 'ChatAnywhere',
+        glm: 'GLM',
+        modelscope: 'ModelScope',
+        dashscope: 'DashScope',
         minimax: 'MiniMax',
+        volcengine: 'Volcengine Ark',
+        sensenova: 'SenseNova',
         opencode_go: 'OpenCode',
         typesafe: 'TypeSafe / Jev',
         ollama_cloud: 'Ollama Cloud',
       },
       cnProviders: {
+        zhipuTeam: {
+          title: '智谱团队版 Coding Plan',
+          organization: '组织 ID',
+          organizationPlaceholder: '团队控制台的组织 ID',
+          project: '项目 ID',
+          projectPlaceholder: '团队控制台的项目 ID',
+          hint: '选填。填写组织和项目 ID 后使用团队额度查询；留空使用个人套餐查询。',
+          help: {
+            title: '查找团队标识',
+            step1: '打开智谱团队版 Coding Plan 控制台。',
+            step2: '选择所属组织和项目。',
+            step3: '在浏览器开发者工具中查看额度查询请求。',
+            step4: '将请求中的组织和项目标识复制到这两个输入框。',
+            example: 'organization_id: ORGANIZATION_ID; project_id: PROJECT_ID'
+          }
+        },
         accountMode: {
           title: '账号类型',
           payg: '按量付费',
@@ -368,32 +395,16 @@ export default {
           responses: 'Responses',
           responsesDesc: '供应商原生 Responses 端点，适配 Codex。',
         },
-        zhipuTeam: {
-          title: '团队版组织 / 项目 ID',
-          organization: '组织 ID（团队版可选）',
-          organizationPlaceholder: '团队版 Coding Plan 的组织 ID',
-          project: '项目 ID（团队版可选）',
-          projectPlaceholder: '团队版 Coding Plan 的项目 ID',
-          hint: '仅团队版 GLM Coding Plan 需要填写，填写后用量查询走团队版端点；个人版留空即可。获取方式点击左侧问号查看教程。',
-          help: {
-            title: '如何获取组织 / 项目 ID',
-            step1: '用团队版账号登录智谱开放平台（bigmodel.cn），进入「Coding Plan → 团队版 → 我的套餐」页面。',
-            step2: '按 F12 打开浏览器开发者工具，切换到「Network / 网络」标签，然后刷新页面。',
-            step3: '在 Network 的筛选框中输入 /api/biz/v1/organization，点击命中的请求（如 api_keys）。',
-            step4: '请求 URL 中 org- 开头的一段即组织 ID、proj_ 开头的一段即项目 ID（也可在 Request Headers 中查看 bigmodel-organization / bigmodel-project 的值），分别填入上方输入框。',
-            example: '示例：…/organization/org-0610bE2D…/projects/proj_0798F20…/api_keys → org-0610bE2D… 填「组织 ID」，proj_0798F20… 填「项目 ID」',
-          },
-        },
-        schedulingThresholdCreateHint: '可选：为该账号覆盖平台级自动停调阈值（按上游原生窗口百分比）。不勾选则跟随系统设置。',
         balance: '余额 --',
-        window5h: '5h',
-        windowWeekly: '7d',
+        window5h: '5 小时窗口',
+        windowWeekly: '每周窗口',
         windowMonthly: '月',
         probe: '查询',
         probeTooltip: '请求供应商额度端点，查询 5 小时 / 每周滚动窗口用量',
         balanceProbeTooltip: '请求供应商余额端点，查询账户余额',
         balanceLow: '余额不足',
         noBalanceEndpoint: '该平台暂无余额查询接口',
+        resetSoon: '即将重置',
       },
       opencodeGo: {
         accountMode: {
@@ -929,6 +940,124 @@ export default {
         testModeDefault: '常规请求',
         testModeCompact: 'Compact 探测',
         modelRestrictionDisabledByPassthrough: '自动透传默认忽略模型限制；开启“透传时按账号模型筛选”后，模型限制仅用于筛选候选账号。',
+      },
+      deepseek: {
+        baseUrlHint: '留空使用官方 DeepSeek API',
+        apiKeyHint: '您的 DeepSeek API Key'
+      },
+      tierflow: {
+        remainingBalance: '上游余额',
+        usedBalance: '上游已用',
+        noBalance: '暂无可用余额数据',
+        refreshBalance: '刷新余额',
+        baseUrlHint: '清枢智汇 OpenAI 兼容接口，默认地址为 https://tierflow.cn/v1。模型列表请从上游同步。',
+        apiKeyHint: '填写清枢智汇控制台创建的 API Key；不需要填写手机号或登录密码。',
+        cookie: '控制台 Session Cookie（可选）',
+        cookiePlaceholder: 'session=… 或 Session Cookie 原值',
+        cookieHint: '仅用于查询上游余额，不会发送到模型推理接口。编辑时留空保留已保存值。',
+        userId: '控制台用户 ID / TF-User（可选）',
+        userIdPlaceholder: '控制台数字用户 ID',
+        userIdHint: '填写控制台请求头 TF-User 中的数字用户 ID，与 Session Cookie 配合查询余额。'
+      },
+      senseaudio: {
+        baseUrlHint: 'SenseAudio OpenAI 兼容接口，默认地址为 https://api.senseaudio.cn/v1。模型列表请从上游同步。',
+        apiKeyHint: 'SenseAudio API Key。',
+        initialBalance: '导入时余额',
+        noInitialBalance: '暂无导入时余额',
+        initialBalanceHint: '仅为导入时记录，不是实时余额。'
+      },
+      tokenrhythm: {
+        baseUrlHint: 'TokenRhythm 使用固定的官方 OpenAI 兼容接口。',
+        apiKeyHint: '您的 TokenRhythm API Key',
+        session: 'Sess 会话 Key',
+        sessionPlaceholder: 'sess_...',
+        sessionHint: '使用所选代理向 TokenRhythm 验证会话，自动生成余额查询 Cookie 和邀请链接；Sess 不会保存。',
+        resolveSession: '生成 Cookie 与邀请链接',
+        resolvingSession: '正在生成',
+        sessionResolved: 'TokenRhythm Cookie 和邀请链接已生成',
+        sessionResolveFailed: 'TokenRhythm Sess 验证失败',
+        inviteLink: '邀请链接',
+        inviteLinkOpen: '打开邀请链接',
+        inviteCode: '邀请码：{code}',
+        cookie: '完整 Cookie 请求头',
+        cookiePlaceholder: 'tr_session=sess_...; tr_csrf=...',
+        cookieHint: '仅用于余额查询，服务端只保存必需的 TokenRhythm Cookie。',
+        cookieEditHint: '留空保留已存的余额查询 Cookie；粘贴新的完整 Cookie 请求头可替换。',
+        cookieRequired: '查询 TokenRhythm 余额需要提供 Cookie 请求头。',
+        manageKey: '管理 API Key',
+        keyName: 'Key 名称',
+        keyNamePlaceholder: 'sub2api-tokenrhythm',
+        manageKeyHint: '使用 TokenRhythm Sess 在服务器端创建新 Key，成功后会自动回填本表单。Sess 不会保存。',
+        createKey: '创建 Key',
+        creatingKey: '创建中',
+        keyCreated: 'TokenRhythm API Key 已创建并回填',
+        keyCreateFailed: 'TokenRhythm API Key 创建失败',
+        keyCreatedOnce: '新建 Key 只会在本次返回后查看，请立即保存。',
+        copyKey: '复制 Key',
+        keyCopied: 'Key 已复制',
+        keyCopyFailed: '复制失败',
+        keyInventory: '上游 API Key',
+        keyInventoryHint: '仅返回名称、状态和脱敏标识，不会显示已有密钥全文。',
+        listKeys: '加载 Key',
+        loadingKeys: '加载中',
+        noKeys: '未找到上游 API Key。',
+        unknownStatus: '状态未知',
+        disableKey: '禁用',
+        working: '处理中',
+        disableConfirm: '确认禁用上游 Key「{name}」？',
+        deleteConfirm: '确认永久删除上游 Key「{name}」？',
+        keyListFailed: '加载 TokenRhythm API Key 失败',
+        keyActionFailed: '更新 TokenRhythm API Key 失败',
+        accountCredentialSource: '默认使用当前账户已保存的凭据；重新解析会话后使用新凭据。',
+        credentialPersistWarning: '上游操作已成功，但轮换后的 Cookie 未能自动保存。请先保存当前账户再继续操作。'
+      },
+      kimi: {
+        baseUrlHint: '可使用预设地址，也可填写自定义 OpenAI 兼容 Base URL；自定义地址不支持 Kimi 官方余额查询。',
+        apiKeyHint: '您的 Kimi Open Platform API Key',
+        chinaRegion: '中国区：api.moonshot.cn',
+        internationalRegion: '国际区：api.moonshot.ai'
+      },
+      nvidia: {
+        baseUrlHint: 'OpenAI 兼容的 NVIDIA NIM 接口，默认地址已包含 /v1。',
+        apiKeyHint: '您的 NVIDIA API Key'
+      },
+      chatanywhere: {
+        baseUrlHint: '请选择 ChatAnywhere 官方国内或海外接口。',
+        apiKeyHint: '您的 ChatAnywhere API Key',
+        chinaRegion: '国内：api.chatanywhere.tech',
+        globalRegion: '海外：api.chatanywhere.org'
+      },
+      glm: {
+        baseUrlHint: 'GLM 使用智谱官方 OpenAI 兼容端点，地址不可修改。',
+        apiKeyHint: '智谱 AI 开放平台（中国大陆）API Key'
+      },
+      modelscope: {
+        baseUrlHint: 'ModelScope OpenAI 兼容推理接口，默认地址包含 /v1。',
+        apiKeyHint: '您的 ModelScope 访问令牌'
+      },
+      dashscope: {
+        baseUrlHint: '阿里云百炼 DashScope OpenAI 兼容接口。',
+        apiKeyHint: '您的 DashScope API Key'
+      },
+      minimax: {
+        baseUrlHint: 'MiniMax OpenAI 兼容接口，默认地址包含 /v1。',
+        apiKeyHint: '您的 MiniMax API Key'
+      },
+      volcengine: {
+        baseUrlHint: '火山引擎 Ark OpenAI 兼容接口。',
+        apiKeyHint: '您的火山引擎 Ark API Key'
+      },
+      sensenova: {
+        baseUrlHint: 'SenseNova TokenPlan OpenAI 兼容接口，默认地址为 https://token.sensenova.cn/v1。',
+        apiKeyHint: '您的 SenseNova API Key',
+        quotaAccessToken: 'Token Plan 额度访问令牌（可选）',
+        quotaAccessTokenHint: '仅用于原生 5 小时 / 7 天额度监控。编辑时留空表示保留已有令牌。',
+        quotaProbe: '查询额度',
+        quotaProbeTooltip: '查询 SenseNova 原生 Token Plan 额度',
+        quotaPool: '额度池',
+        quota5h: '5 小时',
+        quota7d: '7 天',
+        quotaResetSoon: '即将重置'
       },
       grok: {
         baseUrlHint: 'Grok OAuth 账号会转发到官方 xAI API Base URL。',

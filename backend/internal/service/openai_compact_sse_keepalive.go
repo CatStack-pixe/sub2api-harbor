@@ -107,17 +107,19 @@ func (a *openAICompactSSEKeepaliveAccounting) load() int {
 // 首拍延迟一个 interval：绝大多数硬错误（鉴权/参数/限流）在此之前返回，仍走
 // 原 JSON+状态码链路（Codex 按 HTTP 状态码重试）；首拍之后状态码固化为 200，
 // 后续错误由写回方降级为 response.failed 流内终止事件。
-type openAICompactSSEKeepalive struct {
-	mu      sync.Mutex
-	writer  gin.ResponseWriter
-	started bool
-	stopped bool
-	// accounting 是本请求所有心跳器已写出的注释字节累计（跨重试/嵌套实例
-	// 共享）。心跳不构成语义响应，handler 的"Forward 期间是否已写响应"判定
-	// （failover 放弃换号的依据）必须扣除这部分字节，见
-	// OpenAICompactKeepaliveAdjustedWrittenSize。
-	accounting *openAICompactSSEKeepaliveAccounting
-	stop       chan struct{}
+type openAIResponsesSSEKeepalive struct {
+	mu                     sync.Mutex
+	writer                 gin.ResponseWriter
+	interval               time.Duration
+	started                bool
+	stopped                bool
+	lastWriteAt            time.Time
+	externalCommentPending bool
+	// bytes 是心跳已写出的注释字节数。心跳不构成语义响应，handler 的
+	// "Forward 期间是否已写响应"判定（failover 放弃换号的依据）必须扣除
+	// 这部分字节，见 OpenAICompactKeepaliveAdjustedWrittenSize。
+	bytes int
+	stop  chan struct{}
 }
 
 type openAICompactSSEKeepalive = openAIResponsesSSEKeepalive
@@ -145,11 +147,23 @@ func startOpenAISSEKeepalive(c *gin.Context, interval time.Duration) func() {
 	if c == nil || c.Writer == nil || interval <= 0 {
 		return func() {}
 	}
+	return StartOpenAIResponsesSSEKeepalive(c, interval)
+}
+
+// StartOpenAIResponsesSSEKeepalive 为已完成校验的 Responses 流式请求启动预输出
+// 心跳。调用方负责限定平台与 stream:true；已有心跳时为 no-op。
+func StartOpenAIResponsesSSEKeepalive(c *gin.Context, interval time.Duration) func() {
+	if c == nil || c.Writer == nil || interval <= 0 {
+		return func() {}
+	}
+	if _, ok := c.Get(openAIResponsesSSEKeepaliveKey); ok {
+		return func() {}
+	}
 	originalWriter := c.Writer
-	k := &openAICompactSSEKeepalive{
-		writer:     originalWriter,
-		accounting: openAICompactSSEKeepaliveAccountingFor(c),
-		stop:       make(chan struct{}),
+	k := &openAIResponsesSSEKeepalive{
+		writer:   originalWriter,
+		interval: interval,
+		stop:     make(chan struct{}),
 	}
 	c.Set(openAIResponsesSSEKeepaliveKey, k)
 	wrappedWriter := &openAIResponsesKeepaliveWriter{ResponseWriter: originalWriter, k: k}
@@ -210,7 +224,8 @@ func (k *openAIResponsesSSEKeepalive) writeBeatLocked() bool {
 		k.started = true
 	}
 	n, err := k.writer.Write([]byte(": keepalive\n\n"))
-	k.accounting.add(n)
+	k.bytes += n
+	k.lastWriteAt = time.Now()
 	if err != nil {
 		k.stopped = true
 		return false
@@ -334,17 +349,52 @@ func OpenAIResponsesKeepaliveAdjustedWrittenSize(c *gin.Context) int {
 	return -1
 }
 
-// openAICompactSSEKeepaliveAccountingFor 返回本请求共享的心跳字节计数，
-// 首次调用时创建并存入 gin.Context。
-func openAICompactSSEKeepaliveAccountingFor(c *gin.Context) *openAICompactSSEKeepaliveAccounting {
-	if value, ok := c.Get(openAICompactSSEKeepaliveAccountingKey); ok {
-		if accounting, valid := value.(*openAICompactSSEKeepaliveAccounting); valid && accounting != nil {
-			return accounting
-		}
+type openAIResponsesSSEKeepaliveOwner struct {
+	k *openAIResponsesSSEKeepalive
+}
+
+// takeOverOpenAIResponsesSSEKeepalive 停止后台心跳 goroutine，并将写入所有权
+// 交给流式事件循环。此后心跳与业务事件由同一 goroutine 串行写出。
+func takeOverOpenAIResponsesSSEKeepalive(c *gin.Context) (*openAIResponsesSSEKeepaliveOwner, bool, time.Time, time.Duration) {
+	if c == nil {
+		return nil, false, time.Time{}, 0
 	}
-	accounting := &openAICompactSSEKeepaliveAccounting{}
-	c.Set(openAICompactSSEKeepaliveAccountingKey, accounting)
-	return accounting
+	value, ok := c.Get(openAIResponsesSSEKeepaliveKey)
+	if !ok {
+		return nil, false, time.Time{}, 0
+	}
+	k, ok := value.(*openAIResponsesSSEKeepalive)
+	if !ok || k == nil {
+		return nil, false, time.Time{}, 0
+	}
+	k.mu.Lock()
+	k.markStoppedLocked()
+	committed := k.started
+	lastWriteAt := k.lastWriteAt
+	interval := k.interval
+	k.mu.Unlock()
+	if current, ok := c.Writer.(*openAIResponsesKeepaliveWriter); ok && current.k == k {
+		c.Writer = k.writer
+	}
+	return &openAIResponsesSSEKeepaliveOwner{k: k}, committed, lastWriteAt, interval
+}
+
+func (o *openAIResponsesSSEKeepaliveOwner) beat() bool {
+	if o == nil || o.k == nil {
+		return false
+	}
+	o.k.mu.Lock()
+	defer o.k.mu.Unlock()
+	return o.k.writeBeatLocked()
+}
+
+func (o *openAIResponsesSSEKeepaliveOwner) committed() bool {
+	if o == nil || o.k == nil {
+		return false
+	}
+	o.k.mu.Lock()
+	defer o.k.mu.Unlock()
+	return o.k.started
 }
 
 // openAICompactKeepaliveWriter 包装 gin.ResponseWriter：写侧方法先停拍心跳

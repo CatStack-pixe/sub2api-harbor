@@ -335,6 +335,20 @@ func schedulerCanonicalAccountQueryCount() int {
 	return count
 }
 
+func expectedSchedulerCanonicalBucketCount() int {
+	return len(expectedGroupLifecycleBuckets(1))
+}
+
+func expectedSchedulerPlatformQueryCount() int {
+	count := len(schedulerSnapshotPlatforms())
+	for _, platform := range schedulerSnapshotPlatforms() {
+		if platform == PlatformAnthropic || platform == PlatformGemini {
+			count++
+		}
+	}
+	return count
+}
+
 func bucketStrings(buckets []SchedulerBucket) map[string]struct{} {
 	out := make(map[string]struct{}, len(buckets))
 	for _, bucket := range buckets {
@@ -451,7 +465,9 @@ func TestSchedulerGroupLifecycleActiveReopensAndRebuildsAllCurrentBuckets(t *tes
 	require.Contains(t, bucketStrings(registered), historical.String())
 	require.Len(t, cache.tokens(), len(current))
 	require.Equal(t, schedulerCanonicalAccountQueryCount(), accounts.callCount())
-	require.Equal(t, 1, accounts.platformCallCount(PlatformOpenAI))
+	// Each compatible platform rebuild queries the shared account pool. The
+	// repository fixture attributes these queries to its first platform (OpenAI).
+	require.Equal(t, len(accountPlatformsForGroupPlatform(PlatformOpenAI)), accounts.platformCallCount(PlatformOpenAI))
 	for _, bucket := range current {
 		_, published := cache.counts(bucket)
 		require.Equal(t, 1, published, bucket.String())

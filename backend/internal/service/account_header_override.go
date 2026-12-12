@@ -78,10 +78,7 @@ func (a *Account) IsHeaderOverrideEligible() bool {
 	if a == nil {
 		return false
 	}
-	switch {
-	case a.Platform == PlatformAnthropic, a.Platform == PlatformOpenAI, IsMultiProtocolAPIKeyProvider(a.Platform):
-		return a.Type == AccountTypeAPIKey
-	case a.Platform == PlatformGrok:
+	if a.IsGrok() {
 		return a.Type == AccountTypeAPIKey || a.Type == AccountTypeOAuth
 	}
 	return (a.IsAnthropic() || a.IsOpenAICompatible() || a.IsMultiProtocolAPIKey()) && a.Type == AccountTypeAPIKey

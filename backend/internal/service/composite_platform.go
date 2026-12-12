@@ -239,16 +239,42 @@ func DetectModelPlatform(model string) (string, bool) {
 			return PlatformGemini, true
 		case "xai", "x-ai", "grok":
 			return PlatformGrok, true
+		case "agnes":
+			return PlatformAgnes, true
+		case "deepseek":
+			return PlatformDeepSeek, true
+		case "nvidia":
+			return PlatformNvidia, true
+		case "tokenrhythm":
+			return PlatformTokenRhythm, true
 		case "kimi", "moonshot":
 			return PlatformKimi, true
-		case "zhipu", "glm", "bigmodel":
+		case "tierflow":
+			return PlatformTierflow, true
+		case "chatanywhere":
+			return PlatformChatAnywhere, true
+		case "glm":
+			return PlatformGLM, true
+		case "zhipu", "bigmodel":
 			return PlatformZhipu, true
-		case "deepseek":
-			return PlatformDeepseek, true
+		case "modelscope":
+			return PlatformModelScope, true
+		case "dashscope", "aliyun", "qwen":
+			return PlatformDashScope, true
 		case "minimax":
 			return PlatformMiniMax, true
 		case "typesafe", "jev":
 			return PlatformTypeSafe, true
+		case "volcengine", "ark", "doubao":
+			return PlatformVolcengine, true
+		case "sensenova", "sensecore", "sensechat":
+			return PlatformSenseNova, true
+		case "senseaudio":
+			return PlatformSenseAudio, true
+		case "z-ai", "zai":
+			// NVIDIA NIM also publishes models under these namespaces. Leave
+			// ambiguous names unresolved unless a composite route is explicit.
+			return "", false
 		}
 		if rest != "" {
 			normalized = strings.TrimPrefix(rest, "models/")
@@ -282,17 +308,33 @@ func DetectModelPlatform(model string) (string, bool) {
 		strings.HasPrefix(normalized, "kimi-"),
 		strings.HasPrefix(normalized, "moonshot-"):
 		return PlatformKimi, true
-	case strings.HasPrefix(normalized, "glm-"):
-		return PlatformZhipu, true
+	case strings.HasPrefix(normalized, "agnes-"):
+		return PlatformAgnes, true
 	case strings.HasPrefix(normalized, "deepseek-"):
-		return PlatformDeepseek, true
-	case strings.HasPrefix(normalized, "minimax-"),
-		strings.HasPrefix(normalized, "abab5"),
-		strings.HasPrefix(normalized, "abab6"),
-		strings.HasPrefix(normalized, "abab7"):
+		return PlatformDeepSeek, true
+	case strings.HasPrefix(normalized, "nvidia-"):
+		return PlatformNvidia, true
+	case strings.HasPrefix(normalized, "tokenrhythm-"):
+		return PlatformTokenRhythm, true
+	case normalized == "tierflow", strings.HasPrefix(normalized, "tierflow-"), strings.HasPrefix(normalized, "tierflow_"):
+		return PlatformTierflow, true
+	case strings.HasPrefix(normalized, "chatanywhere-"):
+		return PlatformChatAnywhere, true
+	case strings.HasPrefix(normalized, "glm-"):
+		return PlatformGLM, true
+	case strings.HasPrefix(normalized, "qwen-"):
+		return PlatformDashScope, true
+	case strings.HasPrefix(normalized, "minimax-"), strings.HasPrefix(normalized, "abab5"), strings.HasPrefix(normalized, "abab6"), strings.HasPrefix(normalized, "abab7"):
 		return PlatformMiniMax, true
 	case normalized == "jev-latest" || strings.HasPrefix(normalized, "jev-"):
 		return PlatformTypeSafe, true
+	case strings.HasPrefix(normalized, "doubao-"):
+		return PlatformVolcengine, true
+	case strings.HasPrefix(normalized, "sensenova-"),
+		strings.HasPrefix(normalized, "sensechat-"):
+		return PlatformSenseNova, true
+	case strings.HasPrefix(normalized, "senseaudio-"):
+		return PlatformSenseAudio, true
 	default:
 		return "", false
 	}

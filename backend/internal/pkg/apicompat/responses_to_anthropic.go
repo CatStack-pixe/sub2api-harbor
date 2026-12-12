@@ -228,12 +228,18 @@ type ResponsesEventToAnthropicState struct {
 	MessageStartSent bool
 	MessageStopSent  bool
 
-	ContentBlockIndex         int
-	ContentBlockOpen          bool
-	CurrentBlockType          string // "text" | "thinking" | "tool_use"
-	CurrentToolName           string
-	CurrentToolArgs           string
-	CurrentToolHadDelta       bool
+	// ContentBlockIndex is the next Anthropic content block index to allocate.
+	ContentBlockIndex   int
+	ContentBlockOpen    bool
+	CurrentBlockIndex   int
+	CurrentOutputIndex  int
+	CurrentBlockType    string // "text" | "thinking" | "tool_use"
+	CurrentToolName     string
+	CurrentToolArgs     string
+	CurrentToolHadDelta bool
+	// These mirrors preserve the legacy active-tool accumulation state. They
+	// are also the copy-on-write boundary when callers shallow-copy the stream
+	// state while a Read tool is being validated.
 	currentToolArgsBuffer     *strings.Builder
 	currentToolArgsValidation *streamStringBytes
 	// PendingThinkingSignature is filled from reasoning.encrypted_content and
@@ -263,13 +269,6 @@ type ResponsesEventToAnthropicState struct {
 	// before its remaining arguments arrive or overlaps text with tool blocks.
 	pendingTextEvents []ResponsesStreamEvent
 
-	// textByPart records the text already delivered for each output_text part
-	// so that a done payload can be reconciled against it. It outlives the
-	// content block; closeCurrentBlock must not reset it.
-	textByPart map[responsesTextPart]*strings.Builder
-	// textDelivered records whether any assistant text reached the client.
-	textDelivered bool
-
 	InputTokens              int
 	OutputTokens             int
 	CacheReadInputTokens     int
@@ -284,6 +283,8 @@ type ResponsesEventToAnthropicState struct {
 func NewResponsesEventToAnthropicState() *ResponsesEventToAnthropicState {
 	return &ResponsesEventToAnthropicState{
 		OutputIndexToBlockIdx: make(map[int]int),
+		toolBlocksByOutput:    make(map[int]*responsesAnthropicToolBlockState),
+		toolOutputByCallID:    make(map[string]int),
 		textByPart:            make(map[responsesTextPart]*strings.Builder),
 		Created:               time.Now().Unix(),
 	}
@@ -300,10 +301,8 @@ func ResponsesEventToAnthropicEvents(
 		return resToAnthHandleCreated(evt, state)
 	case "response.output_item.added":
 		return resToAnthHandleOutputItemAdded(evt, state)
-	case "response.output_text.delta":
-		return resToAnthHandleTextDelta(evt, state)
-	case "response.output_text.done":
-		return resToAnthHandleTextDone(evt, state)
+	case "response.output_text.delta", "response.output_text.done":
+		return resToAnthHandleTextEvent(evt, state)
 	case "response.function_call_arguments.delta",
 		// custom/freeform 工具的输入增量与 function_call 参数增量同形。
 		"response.custom_tool_call_input.delta":
@@ -427,11 +426,13 @@ func resToAnthHandleOutputItemAdded(evt *ResponsesStreamEvent, state *ResponsesE
 	// function_call 与 custom_tool_call（custom/freeform 工具，如新版 apply_patch）
 	// 同样映射为 Anthropic 的 tool_use 块。
 	case "function_call", "custom_tool_call":
+		state.ensureToolBlockMaps()
+		if existing := state.findToolBlock(evt); existing != nil {
+			return nil
+		}
 		if state.XAIServerSideSearch && IsServerSideSearchCall(evt.Item.Type, evt.Item.CallID) {
 			return nil
 		}
-		var events []AnthropicStreamEvent
-		events = append(events, closeCurrentBlock(state)...)
 
 		events := closeCurrentNonToolBlock(state)
 		idx := allocateAnthropicContentBlockIndex(state)
@@ -448,13 +449,11 @@ func resToAnthHandleOutputItemAdded(evt *ResponsesStreamEvent, state *ResponsesE
 			Open:        true,
 		}
 		state.OutputIndexToBlockIdx[evt.OutputIndex] = idx
-		state.ContentBlockOpen = true
-		state.CurrentBlockType = "tool_use"
-		state.CurrentToolName = evt.Item.Name
-		state.CurrentToolArgs = ""
-		state.currentToolArgsBuffer = nil
-		state.currentToolArgsValidation = nil
-		state.CurrentToolHadDelta = false
+		state.toolBlocksByOutput[evt.OutputIndex] = tool
+		if tool.CallID != "" {
+			state.toolOutputByCallID[tool.CallID] = evt.OutputIndex
+		}
+		state.mirrorToolBlock(tool)
 		state.HasToolCall = true
 
 		events = append(events, AnthropicStreamEvent{
@@ -582,7 +581,7 @@ func resToAnthEmitText(text string, part responsesTextPart, state *ResponsesEven
 	_, _ = delivered.WriteString(text)
 	state.textDelivered = true
 
-	idx := state.ContentBlockIndex
+	idx := state.CurrentBlockIndex
 	events = append(events, AnthropicStreamEvent{
 		Type:  "content_block_delta",
 		Index: &idx,
@@ -624,11 +623,11 @@ func resToAnthHandleTextDone(evt *ResponsesStreamEvent, state *ResponsesEventToA
 	if state.MessageStopSent {
 		// The message is already terminated; a late payload cannot be delivered
 		// without emitting a content block after message_stop.
-		return resToAnthHandleBlockDone(state)
+		return resToAnthHandleBlockDone(evt, state)
 	}
 
 	events := resToAnthRecoverText(evt.Text, resToAnthTextPartOf(evt), state)
-	return append(events, resToAnthHandleBlockDone(state)...)
+	return append(events, resToAnthHandleBlockDone(evt, state)...)
 }
 
 func resToAnthHandleFuncArgsDelta(evt *ResponsesStreamEvent, state *ResponsesEventToAnthropicState) []AnthropicStreamEvent {
@@ -636,10 +635,27 @@ func resToAnthHandleFuncArgsDelta(evt *ResponsesStreamEvent, state *ResponsesEve
 		return nil
 	}
 
-	if state.CurrentBlockType == "tool_use" && state.CurrentToolName == "Read" {
-		previousArgs := state.CurrentToolArgs
-		state.CurrentToolArgs = appendStreamString(&state.currentToolArgsBuffer, state.CurrentToolArgs, evt.Delta)
-		if state.CurrentToolHadDelta || !json.Valid(appendStreamStringBytes(&state.currentToolArgsValidation, previousArgs, state.CurrentToolArgs, evt.Delta)) {
+	tool := state.writableToolBlock(evt)
+	if tool == nil || !tool.Open || tool.StopSent {
+		return nil
+	}
+
+	previousArgs := tool.Arguments
+	if state.isMirroredToolBlock(tool) {
+		previousArgs = state.CurrentToolArgs
+		tool.ArgumentsBuffer = state.currentToolArgsBuffer
+		tool.ArgumentsValidation = state.currentToolArgsValidation
+	}
+	tool.Arguments = appendStreamString(&tool.ArgumentsBuffer, previousArgs, evt.Delta)
+	state.mirrorToolBlock(tool)
+
+	if tool.Name == "Read" {
+		if tool.HadDelta {
+			return nil
+		}
+		validatedArgs := appendStreamStringBytes(&tool.ArgumentsValidation, previousArgs, tool.Arguments, evt.Delta)
+		state.mirrorToolValidation(tool)
+		if !json.Valid(validatedArgs) {
 			return nil
 		}
 
@@ -789,7 +805,8 @@ func resToAnthHandleWebSearchDone(evt *ResponsesStreamEvent, state *ResponsesEve
 	})
 
 	// Emit web_search_tool_result block (start + stop).
-	idx2 := state.ContentBlockIndex
+	// Use result metadata when available; some providers expose no result details.
+	idx2 := allocateAnthropicContentBlockIndex(state)
 	events = append(events, AnthropicStreamEvent{
 		Type:  "content_block_start",
 		Index: &idx2,
@@ -838,45 +855,15 @@ func resToAnthRecoverTerminalText(evt *ResponsesStreamEvent, state *ResponsesEve
 	return events
 }
 
-// resToAnthRecoverTerminalText emits assistant text that only ever appeared in
-// the terminal response payload, which some streams populate without sending
-// any output_text event.
-//
-// It only runs when no text at all reached the client. Streamed events and the
-// terminal output array carry no guaranteed common identity, so reconciling
-// them part by part risks repeating an answer the client already has, which is
-// worse than leaving a partially streamed response as it is.
-func resToAnthRecoverTerminalText(evt *ResponsesStreamEvent, state *ResponsesEventToAnthropicState) []AnthropicStreamEvent {
-	if state.textDelivered || evt.Response == nil {
-		return nil
-	}
-
-	var events []AnthropicStreamEvent
-	for outputIndex, item := range evt.Response.Output {
-		if item.Type != "message" {
-			continue
-		}
-		for contentIndex, content := range item.Content {
-			if content.Type != "output_text" {
-				continue
-			}
-			part := responsesTextPart{OutputIndex: outputIndex, ContentIndex: contentIndex}
-			events = append(events, resToAnthEmitText(content.Text, part, state)...)
-		}
-	}
-	if len(events) > 0 {
-		events = append(events, closeCurrentBlock(state)...)
-	}
-	return events
-}
-
 func resToAnthHandleCompleted(evt *ResponsesStreamEvent, state *ResponsesEventToAnthropicState) []AnthropicStreamEvent {
 	if state.MessageStopSent {
 		return nil
 	}
 
 	var events []AnthropicStreamEvent
-	events = append(events, closeCurrentBlock(state)...)
+	events = append(events, closeAllOpenBlocks(state)...)
+	events = append(events, resToAnthFlushPendingText(state)...)
+	events = append(events, closeCurrentNonToolBlock(state)...)
 	events = append(events, resToAnthRecoverTerminalText(evt, state)...)
 
 	stopReason := "end_turn"
@@ -960,8 +947,6 @@ func closeCurrentBlock(state *ResponsesEventToAnthropicState) []AnthropicStreamE
 	state.CurrentOutputIndex = 0
 	state.CurrentToolName = ""
 	state.CurrentToolArgs = ""
-	state.currentToolArgsBuffer = nil
-	state.currentToolArgsValidation = nil
 	state.CurrentToolHadDelta = false
 	events = append(events, AnthropicStreamEvent{
 		Type:  "content_block_stop",

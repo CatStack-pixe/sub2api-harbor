@@ -39,23 +39,27 @@ func (r codexModelsVisibilityAccountRepo) ListSchedulableByGroupID(_ context.Con
 	return append([]Account(nil), accounts...), nil
 }
 
-func (r codexModelsVisibilityAccountRepo) ListModelAvailabilityCandidates(_ context.Context, groupID *int64, _ []string, _ bool) ([]Account, error) {
+func (r codexModelsVisibilityAccountRepo) ListByGroup(_ context.Context, groupID int64) ([]Account, error) {
+	accounts := r.byGroup[groupID]
+	return append([]Account(nil), accounts...), nil
+}
+
+func (r codexModelsVisibilityAccountRepo) ListModelAvailabilityCandidates(ctx context.Context, groupID *int64, _ []string, _ bool) ([]Account, error) {
 	if groupID == nil {
 		return nil, nil
 	}
-	accounts := r.byGroup[*groupID]
-	return append([]Account(nil), accounts...), nil
+	return r.ListByGroup(ctx, *groupID)
 }
 
 type countingCodexModelsAccountRepo struct {
 	AccountRepository
-	accounts        []Account
-	err             error
-	availabilityErr error
-	groupID         *int64
-	platforms       []string
-	includeGrouped  bool
-	calls           atomic.Int32
+	accounts       []Account
+	err            error
+	listByGroupErr error
+	calls          atomic.Int32
+	groupID        *int64
+	platforms      []string
+	includeGrouped bool
 }
 
 func (r *countingCodexModelsAccountRepo) ListSchedulableByGroupID(_ context.Context, _ int64) ([]Account, error) {
@@ -66,24 +70,24 @@ func (r *countingCodexModelsAccountRepo) ListSchedulableByGroupID(_ context.Cont
 	return append([]Account(nil), r.accounts...), nil
 }
 
-func (r *countingCodexModelsAccountRepo) ListModelAvailabilityCandidates(_ context.Context, groupID *int64, platforms []string, includeGrouped bool) ([]Account, error) {
-	if groupID != nil {
-		value := *groupID
-		r.groupID = &value
-	}
-	r.platforms = append([]string(nil), platforms...)
-	r.includeGrouped = includeGrouped
-	if r.availabilityErr != nil {
-		return nil, r.availabilityErr
+func (r *countingCodexModelsAccountRepo) ListByGroup(_ context.Context, _ int64) ([]Account, error) {
+	if r.listByGroupErr != nil {
+		return nil, r.listByGroupErr
 	}
 	return append([]Account(nil), r.accounts...), nil
+}
+
+func (r *countingCodexModelsAccountRepo) ListModelAvailabilityCandidates(ctx context.Context, groupID *int64, platforms []string, includeGrouped bool) ([]Account, error) {
+	r.groupID = groupID
+	r.platforms = append([]string(nil), platforms...)
+	r.includeGrouped = includeGrouped
+	return r.ListByGroup(ctx, 0)
 }
 
 type splitCodexModelsAccountRepo struct {
 	AccountRepository
 	schedulable map[int64][]Account
 	catalog     map[int64][]Account
-	all         map[int64][]Account
 }
 
 func (r splitCodexModelsAccountRepo) ListSchedulableByGroupID(_ context.Context, groupID int64) ([]Account, error) {
@@ -91,18 +95,36 @@ func (r splitCodexModelsAccountRepo) ListSchedulableByGroupID(_ context.Context,
 }
 
 func (r splitCodexModelsAccountRepo) ListByGroup(_ context.Context, groupID int64) ([]Account, error) {
-	accounts := r.all[groupID]
-	if accounts == nil {
-		accounts = r.catalog[groupID]
-	}
-	return append([]Account(nil), accounts...), nil
+	return append([]Account(nil), r.catalog[groupID]...), nil
 }
 
-func (r splitCodexModelsAccountRepo) ListModelAvailabilityCandidates(_ context.Context, groupID *int64, _ []string, _ bool) ([]Account, error) {
+func (r splitCodexModelsAccountRepo) ListModelAvailabilityCandidates(ctx context.Context, groupID *int64, _ []string, _ bool) ([]Account, error) {
 	if groupID == nil {
 		return nil, nil
 	}
-	return append([]Account(nil), r.catalog[*groupID]...), nil
+	return r.ListByGroup(ctx, *groupID)
+}
+
+func TestMergeGroupCodexModelsPreservesCustomSelectionAndAdditionalAllowlist(t *testing.T) {
+	t.Parallel()
+	svc := &OpenAIGatewayService{accountRepo: codexModelsVisibilityAccountRepo{}}
+	group := &Group{
+		ID: 90, Platform: PlatformOpenAI,
+		ModelsListConfig: GroupModelsListConfig{
+			Enabled: true, Models: []string{"codex-auto-review", "gpt-5.6-sol", "gpt-4o"},
+		},
+		ModelAllowlist: GroupModelAllowlist{
+			Enabled: true, Models: []string{"codex-*", "gpt-5.6-sol", "gpt-5.5"},
+		},
+	}
+	manifest := &OpenAIModelsResponse{Body: []byte(`{"models":[
+		{"slug":"codex-auto-review","provider_metadata":"preserved"},
+		{"slug":"gpt-5.6-sol"},{"slug":"gpt-4o"},{"slug":"gpt-5.5"}
+	]}`)}
+	require.NoError(t, svc.MergeGroupConfiguredCodexModels(context.Background(), group, manifest, ""))
+	require.Equal(t, []string{"codex-auto-review", "gpt-5.6-sol"}, codexManifestModelSlugs(t, manifest.Body))
+	require.Equal(t, "preserved", decodeCodexManifestModels(t, manifest.Body)[0]["provider_metadata"])
+	require.Equal(t, codexModelsManifestBodyETag(manifest.Body), manifest.ETag)
 }
 
 func newCodexCatalogMappedAccount(
@@ -194,7 +216,7 @@ func codexManifestModelSlugs(t *testing.T, body []byte) []string {
 	return slugs
 }
 
-func requireCompleteConfiguredCodexModel(t *testing.T, model map[string]any, slug string) {
+func requireCompleteConfiguredCodexModel(t *testing.T, model map[string]any, slug string, suppliedTiers ...[]any) {
 	t.Helper()
 
 	require.Equal(t, slug, model["slug"])
@@ -205,7 +227,11 @@ func requireCompleteConfiguredCodexModel(t *testing.T, model map[string]any, slu
 	require.Equal(t, true, model["supported_in_api"])
 	require.NotNil(t, model["priority"])
 	require.Equal(t, []any{}, model["additional_speed_tiers"])
-	require.IsType(t, []any{}, model["service_tiers"])
+	expectedTiers := []any{}
+	if len(suppliedTiers) > 0 {
+		expectedTiers = suppliedTiers[0]
+	}
+	require.Equal(t, expectedTiers, model["service_tiers"])
 	require.Contains(t, model, "default_service_tier")
 	require.Contains(t, model, "availability_nux")
 	require.Contains(t, model, "upgrade")
@@ -373,12 +399,7 @@ func TestNewConfiguredCodexModelDescriptorUsesProviderMetadataAndSafeFallback(t 
 	require.Equal(t, "xhigh", *gpt6Astra.MultiAgentReasoningEffort)
 	require.Equal(t, "v2", gpt6Astra.MultiAgentVersion)
 	require.NotContains(t, gpt6Astra.SupportedReasoningLevels, configuredCodexReasoningLevel{Effort: "none"})
-	require.True(t, configuredCodexSupportsPriorityServiceTier("gpt-6-astra"))
-	require.Equal(t, []configuredCodexServiceTier{{
-		ID:          "priority",
-		Name:        "Fast",
-		Description: "Priority processing for lower latency.",
-	}}, gpt6Astra.ServiceTiers)
+	require.Empty(t, gpt6Astra.ServiceTiers, "model-name defaults must not invent speed tiers")
 	require.True(t, isOpenAICodexImageInputModel("gpt-6-astra"))
 	require.True(t, isOpenAICodexReasoningGPTModel("openai/gpt-6-astra"))
 	require.True(t, isOpenAIGPT6AstraModel("gpt-6-astra-2026-09-01"))
@@ -490,8 +511,8 @@ func TestBuildCodexModelsManifestKeepsKnownReasoningChoices(t *testing.T) {
 	require.NotEqual(t, "none", firstLevel["effort"])
 }
 
-// Scenario: 支持 Fast 的 GPT 型号在目录中声明 priority service tier。
-func TestBuildCodexModelsManifestAdvertisesPriorityServiceTierForFastGPTModels(t *testing.T) {
+// Model-name fallbacks preserve the fork's policy of not advertising speed tiers.
+func TestBuildCodexModelsManifestDoesNotInventPriorityServiceTier(t *testing.T) {
 	t.Parallel()
 
 	body, err := BuildCodexModelsManifest([]string{
@@ -504,19 +525,13 @@ func TestBuildCodexModelsManifestAdvertisesPriorityServiceTierForFastGPTModels(t
 	require.Len(t, models, 3)
 
 	for _, model := range models {
-		require.Equal(t, []any{
-			map[string]any{
-				"id":          "priority",
-				"name":        "Fast",
-				"description": "Priority processing for lower latency.",
-			},
-		}, model["service_tiers"])
+		require.Equal(t, []any{}, model["service_tiers"])
 		require.Nil(t, model["default_service_tier"])
 	}
 }
 
-// Scenario: GPT-5.6 Sol 在 Fast 之外额外声明 ultrafast service tier。
-func TestBuildCodexModelsManifestAdvertisesUltrafastServiceTierForSol(t *testing.T) {
+// Sol aliases must not reintroduce synthesized Fast or Ultrafast entries.
+func TestBuildCodexModelsManifestDoesNotInventUltrafastServiceTierForSol(t *testing.T) {
 	t.Parallel()
 
 	body, err := BuildCodexModelsManifest([]string{
@@ -527,20 +542,8 @@ func TestBuildCodexModelsManifestAdvertisesUltrafastServiceTierForSol(t *testing
 	models := decodeCodexManifestModels(t, body)
 	require.Len(t, models, 2)
 
-	wantTiers := []any{
-		map[string]any{
-			"id":          "priority",
-			"name":        "Fast",
-			"description": "Priority processing for lower latency.",
-		},
-		map[string]any{
-			"id":          "ultrafast",
-			"name":        "Ultrafast",
-			"description": "Ultra-low latency processing.",
-		},
-	}
 	for _, model := range models {
-		require.Equal(t, wantTiers, model["service_tiers"])
+		require.Equal(t, []any{}, model["service_tiers"])
 		require.Nil(t, model["default_service_tier"])
 	}
 }
@@ -654,7 +657,7 @@ func TestBuildCodexModelsManifestForGroupAdvertisesOfficialOpenAIResponsesImageI
 	require.Equal(t, []any{"text", "image"}, models[0]["input_modalities"])
 }
 
-func TestBuildCodexModelsManifestForGroupUsesProviderImageCapabilities(t *testing.T) {
+func TestBuildCodexModelsManifestForGroupUsesConservativeProviderImageCapabilities(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -762,15 +765,6 @@ func TestBuildCodexModelsManifestForGroupUsesProviderImageCapabilities(t *testin
 			model: "gpt-5.6-sol",
 			accounts: []Account{{
 				ID: 18, Platform: PlatformOpenAI, Type: AccountTypeAPIKey,
-				Credentials: map[string]any{"base_url": "https://openai-compatible.example.test/v1"},
-			}},
-			modalities: []any{"text", "image"},
-		},
-		{
-			name:  "custom OpenAI-compatible host with unknown model",
-			model: "company-coding-model",
-			accounts: []Account{{
-				ID: 29, Platform: PlatformOpenAI, Type: AccountTypeAPIKey,
 				Credentials: map[string]any{"base_url": "https://openai-compatible.example.test/v1"},
 			}},
 			modalities: []any{"text"},
@@ -987,10 +981,10 @@ func TestBuildCodexModelsManifestForGroupUsesDeclaredImageInputModels(t *testing
 func TestBuildCodexModelsManifestForGroupPrefersSyncedOpenAIImageCapabilities(t *testing.T) {
 	t.Parallel()
 
-	newAccount := func(id int64, modalities []string) Account {
+	newAccount := func(id int64, baseURL string, modalities []string) Account {
 		account := Account{
 			ID: id, Platform: PlatformOpenAI, Type: AccountTypeAPIKey,
-			Credentials: map[string]any{"base_url": "https://openai-compatible.example.test/v1"},
+			Credentials: map[string]any{"base_url": baseURL},
 		}
 		if modalities != nil {
 			account.SetUpstreamModelMetadataSnapshot(UpstreamModelMetadataSnapshot{Models: map[string]UpstreamModelMetadata{
@@ -1008,16 +1002,32 @@ func TestBuildCodexModelsManifestForGroupPrefersSyncedOpenAIImageCapabilities(t 
 		{
 			name: "explicit text-only snapshot narrows local fallback",
 			accounts: []Account{
-				newAccount(30, nil),
-				newAccount(31, []string{"text"}),
+				newAccount(30, "https://api.openai.com/v1", nil),
+				newAccount(31, "https://api.openai.com/v1", []string{"text"}),
 			},
 			modalities: []any{"text"},
 		},
 		{
 			name: "explicit multimodal snapshot preserves local fallback",
 			accounts: []Account{
-				newAccount(32, nil),
-				newAccount(33, []string{"text", "image"}),
+				newAccount(32, "https://api.openai.com/v1", nil),
+				newAccount(33, "https://api.openai.com/v1", []string{"text", "image"}),
+			},
+			modalities: []any{"text", "image"},
+		},
+		{
+			name: "unknown custom host capability stays text-only",
+			accounts: []Account{
+				newAccount(34, "https://relay.example/v1", nil),
+				newAccount(35, "https://relay.example/v1", []string{"text", "image"}),
+			},
+			modalities: []any{"text"},
+		},
+		{
+			name: "explicit custom host snapshots enable image input",
+			accounts: []Account{
+				newAccount(36, "https://relay.example/v1", []string{"text", "image"}),
+				newAccount(37, "https://relay.example/v1", []string{"text", "image"}),
 			},
 			modalities: []any{"text", "image"},
 		},
@@ -1404,6 +1414,85 @@ func TestBuildGroupConfiguredCodexModelsManifestUsesAdministratorConfiguration(t
 	require.Equal(t, manifest.ETag, notModified.ETag)
 }
 
+func TestBuildGroupConfiguredCodexModelsManifestUsesChatAnywhereMappingsAsTextOnly(t *testing.T) {
+	t.Parallel()
+
+	const groupID int64 = 81
+	account := Account{
+		Platform: PlatformChatAnywhere,
+		Type:     AccountTypeAPIKey,
+		Credentials: map[string]any{
+			"model_mapping": map[string]any{"gpt-5.6-luna": "gpt-5.6-luna"},
+		},
+	}
+	reasoning := true
+	account.SetUpstreamModelMetadataSnapshot(UpstreamModelMetadataSnapshot{Models: map[string]UpstreamModelMetadata{
+		"gpt-5.6-luna": {
+			ID:              "gpt-5.6-luna",
+			Reasoning:       &reasoning,
+			InputModalities: []string{"text", "image"},
+			ContextWindow:   272_000,
+		},
+	}})
+	svc := &OpenAIGatewayService{accountRepo: codexModelsVisibilityAccountRepo{
+		byGroup: map[int64][]Account{groupID: {account}},
+	}}
+	group := &Group{
+		ID:       groupID,
+		Platform: PlatformOpenAI,
+		ModelsListConfig: GroupModelsListConfig{
+			Enabled: true,
+			Models:  []string{"gpt-5.6-luna"},
+		},
+	}
+
+	manifest, configured, err := svc.BuildGroupConfiguredCodexModelsManifest(context.Background(), group, "")
+	require.NoError(t, err)
+	require.True(t, configured)
+	models := decodeCodexManifestModels(t, manifest.Body)
+	require.Len(t, models, 1)
+	require.Equal(t, "gpt-5.6-luna", models[0]["slug"])
+	require.Equal(t, []any{"text"}, models[0]["input_modalities"])
+	require.Equal(t, false, models[0]["supports_image_detail_original"])
+}
+
+func TestBuildGroupConfiguredCodexModelsManifestIntersectsChatAnywhereImageCapability(t *testing.T) {
+	t.Parallel()
+
+	const groupID int64 = 82
+	modelMapping := map[string]any{"gpt-5.6-sol": "gpt-5.6-sol"}
+	svc := &OpenAIGatewayService{accountRepo: codexModelsVisibilityAccountRepo{
+		byGroup: map[int64][]Account{groupID: {
+			{
+				Platform: PlatformOpenAI,
+				Type:     AccountTypeOAuth,
+				Credentials: map[string]any{
+					"model_mapping": modelMapping,
+				},
+			},
+			{
+				Platform: PlatformChatAnywhere,
+				Type:     AccountTypeAPIKey,
+				Credentials: map[string]any{
+					"model_mapping": modelMapping,
+				},
+			},
+		}},
+	}}
+
+	manifest, configured, err := svc.BuildGroupConfiguredCodexModelsManifest(
+		context.Background(),
+		&Group{ID: groupID, Platform: PlatformOpenAI},
+		"",
+	)
+	require.NoError(t, err)
+	require.True(t, configured)
+	models := decodeCodexManifestModels(t, manifest.Body)
+	require.Len(t, models, 1)
+	require.Equal(t, []any{"text"}, models[0]["input_modalities"])
+	require.Equal(t, false, models[0]["supports_image_detail_original"])
+}
+
 // Scenario: OpenAI 通配映射展开组内精确选择，但不发布通配符 slug。
 func TestBuildGroupConfiguredCodexModelsManifestExpandsSelectedModelCoveredByWildcardMapping(t *testing.T) {
 	t.Parallel()
@@ -1436,9 +1525,8 @@ func TestBuildGroupConfiguredCodexModelsManifestExpandsSelectedModelCoveredByWil
 	require.NotContains(t, string(manifest.Body), "gpt-*")
 }
 
-// Scenario: OpenAI 配置目录对仅因瞬态状态退出当前调度池的账号取能力交集，
-// 且不发布其独有模型。持久 schedulable 仍为 true。
-func TestBuildGroupConfiguredCodexModelsManifestIntersectsTransientlyUnschedulableMappedAccounts(t *testing.T) {
+// Scenario: OpenAI 配置目录对暂时不可调度账号取能力交集，且不发布其独有模型。
+func TestBuildGroupConfiguredCodexModelsManifestIntersectsUnschedulableMappedAccounts(t *testing.T) {
 	t.Parallel()
 
 	const groupID int64 = 79
@@ -1452,19 +1540,19 @@ func TestBuildGroupConfiguredCodexModelsManifestIntersectsTransientlyUnschedulab
 		true,
 		nil,
 	)
-	transientlyUnschedulable := newCodexCatalogMappedAccount(
+	unschedulable := newCodexCatalogMappedAccount(
 		42,
 		"glm-5.3",
 		"GLM 5.3",
 		[]string{"low", "medium", "high"},
 		[]string{"text"},
 		272_000,
-		true,
+		false,
 		map[string]any{"exclusive-model": "exclusive-upstream"},
 	)
 	svc := &OpenAIGatewayService{accountRepo: splitCodexModelsAccountRepo{
 		schedulable: map[int64][]Account{groupID: {schedulable}},
-		catalog:     map[int64][]Account{groupID: {schedulable, transientlyUnschedulable}},
+		catalog:     map[int64][]Account{groupID: {schedulable, unschedulable}},
 	}}
 
 	manifest, configured, err := svc.BuildGroupConfiguredCodexModelsManifest(
@@ -1481,52 +1569,6 @@ func TestBuildGroupConfiguredCodexModelsManifestIntersectsTransientlyUnschedulab
 	require.Equal(t, []string{"low", "medium", "high"}, effortsFromManifestModel(t, models[0]))
 	require.Equal(t, []any{"text"}, models[0]["input_modalities"])
 	require.EqualValues(t, 272_000, models[0]["context_window"])
-}
-
-// Scenario: 管理员持久禁用的账号不能继续收窄 Codex 能力目录。
-func TestBuildGroupConfiguredCodexModelsManifestIgnoresPersistentlyDisabledMappedAccounts(t *testing.T) {
-	t.Parallel()
-
-	const groupID int64 = 80
-	enabled := newCodexCatalogMappedAccount(
-		51,
-		"gpt-5.6-sol",
-		"GPT-5.6 Sol",
-		[]string{"low", "medium", "high", "xhigh"},
-		[]string{"text", "image"},
-		1_000_000,
-		true,
-		nil,
-	)
-	disabled := newCodexCatalogMappedAccount(
-		52,
-		"glm-5.3",
-		"GLM 5.3",
-		[]string{"low", "medium", "high"},
-		[]string{"text"},
-		272_000,
-		false,
-		nil,
-	)
-	svc := &OpenAIGatewayService{accountRepo: splitCodexModelsAccountRepo{
-		schedulable: map[int64][]Account{groupID: {enabled}},
-		catalog:     map[int64][]Account{groupID: {enabled}},
-		all:         map[int64][]Account{groupID: {enabled, disabled}},
-	}}
-
-	manifest, configured, err := svc.BuildGroupConfiguredCodexModelsManifest(
-		context.Background(),
-		&Group{ID: groupID, Platform: PlatformOpenAI},
-		"",
-	)
-	require.NoError(t, err)
-	require.True(t, configured)
-	models := decodeCodexManifestModels(t, manifest.Body)
-	require.Len(t, models, 1)
-	require.Equal(t, "my-coder", models[0]["slug"])
-	require.Equal(t, []string{"low", "medium", "high", "xhigh"}, effortsFromManifestModel(t, models[0]))
-	require.Equal(t, []any{"text", "image"}, models[0]["input_modalities"])
-	require.EqualValues(t, 1_000_000, models[0]["context_window"])
 }
 
 // Scenario: 没有管理员模型配置时保留现有上游发现路径。
@@ -2221,8 +2263,6 @@ func TestFetchCodexModelsManifestAPIKeyConvertsStandardOpenAIModelList(t *testin
 	require.Len(t, models, 2)
 	requireCompleteConfiguredCodexModel(t, models[0], "gpt-5.6")
 	requireCompleteConfiguredCodexModel(t, models[1], "gpt-5.6-codex")
-	require.Equal(t, []any{"text", "image"}, models[0]["input_modalities"])
-	require.Equal(t, []any{"text", "image"}, models[1]["input_modalities"])
 	require.Equal(t, codexModelsManifestBodyETag(manifest.Body), manifest.ETag)
 	require.Equal(t, `W/"openai-list"`, manifest.upstreamETag)
 }
@@ -2252,16 +2292,15 @@ func TestCompleteAPIKeyCodexModelsManifestForClientPreservesProviderMetadata(t *
 	require.NoError(t, svc.CompleteAPIKeyCodexModelsManifestForClient(manifest, account))
 	models := decodeCodexManifestModels(t, manifest.Body)
 	require.Len(t, models, 1)
-	requireCompleteConfiguredCodexModel(t, models[0], "grok-4.6")
-	require.Equal(t, "Provider supplied", models[0]["description"])
-	require.Equal(t, map[string]any{"kept": true}, models[0]["unknown"])
-	require.Equal(t, []any{
+	requireCompleteConfiguredCodexModel(t, models[0], "grok-4.6", []any{
 		map[string]any{
 			"id":          "provider-priority",
 			"name":        "Provider Fast",
 			"description": "Provider supplied tier.",
 		},
-	}, models[0]["service_tiers"])
+	})
+	require.Equal(t, "Provider supplied", models[0]["description"])
+	require.Equal(t, map[string]any{"kept": true}, models[0]["unknown"])
 	require.Equal(t, []any{"text"}, models[0]["input_modalities"])
 	require.Equal(t, []string{"low", "medium", "high", "xhigh"}, effortsFromManifestModel(t, models[0]))
 	modelMessages, ok := models[0]["model_messages"].(map[string]any)
@@ -2276,7 +2315,7 @@ func TestCompleteAPIKeyCodexModelsManifestForClientPreservesProviderMetadata(t *
 	require.Equal(t, map[string]any{"source": "upstream"}, envelope["metadata"])
 }
 
-func TestCompleteAPIKeyCodexModelsManifestForClientUsesKnownGPTImageFallback(t *testing.T) {
+func TestCompleteAPIKeyCodexModelsManifestForClientKeepsCustomHostImageCapabilitiesConservative(t *testing.T) {
 	t.Parallel()
 
 	svc := &OpenAIGatewayService{}
@@ -2297,7 +2336,7 @@ func TestCompleteAPIKeyCodexModelsManifestForClientUsesKnownGPTImageFallback(t *
 		require.True(t, ok)
 		bySlug[slug] = model
 	}
-	require.Equal(t, []any{"text", "image"}, bySlug["gpt-5.6-sol"]["input_modalities"])
+	require.Equal(t, []any{"text"}, bySlug["gpt-5.6-sol"]["input_modalities"])
 	require.Equal(t, []any{"text"}, bySlug["company-coding-model"]["input_modalities"])
 	require.Equal(t, []any{"text"}, bySlug["gpt-4o"]["input_modalities"])
 }
@@ -3973,6 +4012,386 @@ func TestGPT61SolAPIKeyCatalogUsesFullResponses(t *testing.T) {
 	require.NoError(t, json.Unmarshal(body, &catalog))
 	require.Equal(t, false, catalog.Models[0]["use_responses_lite"])
 	require.Equal(t, "low", catalog.Models[0]["default_reasoning_level"])
+}
+
+func TestConfiguredCodexServiceTierHelpersKeepStandaloneCatalogAccountScoped(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		model string
+		tiers []string
+	}{
+		{"openai/gpt-5.4-mini", []string{"priority"}},
+		{"gpt-5.5", []string{"priority"}},
+		{"gpt-5.6-sol", []string{"priority", "ultrafast"}},
+		{"gpt-5.6", []string{"priority", "ultrafast"}},
+		{"gpt-6", []string{"priority"}},
+		{"openai/gpt-6-astra", []string{"priority"}},
+		{"gpt-6-sol", []string{"priority"}},
+		{"gpt-6-luna", []string{"priority"}},
+		{"openai/gpt-6.1-sol", []string{"priority"}},
+		{"gpt-4o", []string{}},
+		{"claude-sonnet-5-5", []string{}},
+		{"company-coding-model", []string{}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.model, func(t *testing.T) {
+			tiers := configuredCodexServiceTiersForModel(tc.model)
+			require.NotNil(t, tiers)
+			ids := make([]string, 0, len(tiers))
+			for _, tier := range tiers {
+				ids = append(ids, tier.ID)
+				require.NotEmpty(t, tier.Name)
+				require.NotEmpty(t, tier.Description)
+			}
+			require.Equal(t, tc.tiers, ids)
+			if !openai.IsGPT61SolModelSpelling(tc.model) {
+				// GPT-6.1 has bundled official metadata, not inferred tier hints.
+				require.Empty(t, newConfiguredCodexModelDescriptor(tc.model).ServiceTiers)
+			}
+		})
+	}
+}
+
+func TestGPT61SolCodexCatalogRetainsOfficialExtensionFieldsAndPublicSlug(t *testing.T) {
+	t.Parallel()
+
+	var official map[string]any
+	require.NoError(t, json.Unmarshal(openai.CodexGPT61SolMetadata, &official))
+	for _, slug := range []string{"gpt-6.1-sol", "openai/gpt-6.1-sol"} {
+		t.Run(slug, func(t *testing.T) {
+			body, err := BuildCodexModelsManifest([]string{slug})
+			require.NoError(t, err)
+			models := decodeCodexManifestModels(t, body)
+			require.Len(t, models, 1)
+			model := models[0]
+			require.Equal(t, slug, model["slug"])
+			for _, field := range []string{
+				"prefer_websockets", "minimal_client_version", "available_in_plans",
+				"supports_reasoning_summaries", "supports_reasoning_effort_updates",
+				"requires_sandboxed_review", "guardian", "service_tiers",
+				"multi_agent_reasoning_effort", "multi_agent_version",
+			} {
+				require.Contains(t, official, field)
+				require.Contains(t, model, field)
+				require.Equal(t, official[field], model[field], field)
+			}
+			require.Equal(t, official["model_messages"], model["model_messages"])
+		})
+	}
+}
+
+func TestClaude55CodexCatalogKeepsMetadataAndNonGPTInstructions(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		model, displayName, defaultEffort string
+	}{
+		{"claude-opus-5-5", "Claude Opus 5.5", "medium"},
+		{"anthropic/claude-opus-5-5", "Claude Opus 5.5", "medium"},
+		{"claude-sonnet-5-5", "Claude Sonnet 5.5", "high"},
+		{"anthropic/claude-sonnet-5-5", "Claude Sonnet 5.5", "high"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.model, func(t *testing.T) {
+			body, err := BuildCodexModelsManifest([]string{tc.model})
+			require.NoError(t, err)
+			models := decodeCodexManifestModels(t, body)
+			require.Len(t, models, 1)
+			model := models[0]
+			require.Equal(t, tc.displayName, model["display_name"])
+			require.Equal(t, tc.defaultEffort, model["default_reasoning_level"])
+			require.EqualValues(t, 1_000_000, model["context_window"])
+			require.EqualValues(t, 1_000_000, model["max_context_window"])
+			require.Equal(t, []string{"low", "medium", "high", "xhigh", "max"}, effortsFromManifestModel(t, model))
+			messages, ok := model["model_messages"].(map[string]any)
+			require.True(t, ok)
+			require.NotContains(t, messages["instructions_template"], "GPT-")
+		})
+	}
+}
+
+func TestBuildGroupConfiguredCodexModelsManifestPreservesLocalProviderContracts(t *testing.T) {
+	t.Parallel()
+
+	for _, platform := range []string{
+		PlatformAgnes, PlatformNvidia, PlatformTokenRhythm, PlatformChatAnywhere,
+		PlatformGLM, PlatformModelScope, PlatformDashScope, PlatformVolcengine,
+		PlatformSenseNova, PlatformSenseAudio, PlatformTierflow,
+		PlatformKimi, PlatformZhipu, PlatformDeepseek, PlatformMiniMax, PlatformOpenCodeGo,
+	} {
+		t.Run(platform, func(t *testing.T) {
+			const groupID int64 = 95
+			account := Account{
+				ID: 501, Platform: platform, Type: AccountTypeAPIKey,
+				Status: StatusActive, Schedulable: true,
+				Credentials: map[string]any{
+					"model_mapping": map[string]any{"public-*": "gpt-6.1-sol"},
+				},
+			}
+			reasoning := true
+			account.SetUpstreamModelMetadataSnapshot(UpstreamModelMetadataSnapshot{
+				Models: map[string]UpstreamModelMetadata{
+					"gpt-6.1-sol": {
+						ID: "gpt-6.1-sol", Reasoning: &reasoning,
+						DefaultReasoningLevel: "high", SupportedReasoningLevels: []string{"low", "high"},
+						ContextWindow: 160_000, InputModalities: []string{"text", "image"},
+						CodexToolCapabilities: map[string]json.RawMessage{
+							"service_tiers":        json.RawMessage(`[{"id":"provider-fast","name":"Provider Fast","provider_extension":{"kept":true}}]`),
+							"supports_search_tool": json.RawMessage("false"),
+							"use_responses_lite":   json.RawMessage("false"),
+						},
+					},
+				},
+			})
+			svc := &OpenAIGatewayService{accountRepo: codexModelsVisibilityAccountRepo{
+				byGroup: map[int64][]Account{groupID: {account}},
+			}}
+			group := &Group{
+				ID: groupID, Platform: PlatformOpenAI,
+				ModelsListConfig: GroupModelsListConfig{Enabled: true, Models: []string{"public-coder"}},
+				ModelAllowlist:   GroupModelAllowlist{Enabled: true, Models: []string{"public-coder"}},
+			}
+			manifest, configured, err := svc.BuildGroupConfiguredCodexModelsManifest(context.Background(), group, "")
+			require.NoError(t, err)
+			require.True(t, configured)
+			models := decodeCodexManifestModels(t, manifest.Body)
+			require.Len(t, models, 1)
+			model := models[0]
+			require.Equal(t, "public-coder", model["slug"])
+			require.Equal(t, "public-coder", model["display_name"])
+			require.Equal(t, configuredCodexCustomDescription, model["description"])
+			require.Equal(t, []string{"low", "high"}, effortsFromManifestModel(t, model))
+			require.Equal(t, "high", model["default_reasoning_level"])
+			require.EqualValues(t, 160_000, model["context_window"])
+			require.EqualValues(t, 160_000, model["max_context_window"])
+			if platform == PlatformChatAnywhere {
+				require.Equal(t, []any{"text"}, model["input_modalities"])
+			} else {
+				require.Equal(t, []any{"text", "image"}, model["input_modalities"])
+			}
+			require.Equal(t, false, model["supports_search_tool"])
+			require.Equal(t, false, model["use_responses_lite"])
+			require.Equal(t, []any{map[string]any{
+				"id": "provider-fast", "name": "Provider Fast",
+				"provider_extension": map[string]any{"kept": true},
+			}}, model["service_tiers"])
+			require.NotContains(t, string(manifest.Body), "public-*")
+			require.Equal(t, codexModelsManifestBodyETag(manifest.Body), manifest.ETag)
+			cached, configured, err := svc.BuildGroupConfiguredCodexModelsManifest(context.Background(), group, manifest.ETag)
+			require.NoError(t, err)
+			require.True(t, configured)
+			require.True(t, cached.NotModified)
+			require.Empty(t, cached.Body)
+		})
+	}
+}
+
+func TestCompleteAPIKeyCodexManifestKeepsRemoteCatalogTierAndMessageExtensions(t *testing.T) {
+	t.Parallel()
+
+	account := newCodexModelsAPIKeyTestAccount("https://provider.example/v1")
+	manifest := &OpenAIModelsResponse{Body: []byte(`{
+		"metadata":{"remote_catalog":"kept"},
+		"models":[{
+			"slug":"gpt-6.1-sol",
+			"service_tiers":[{"id":"provider-fast","provider_extension":{"kept":true}}],
+			"default_service_tier":"provider-fast",
+			"input_modalities":["text"],
+			"use_responses_lite":false,
+			"model_messages":{
+				"instructions_template":"Provider instructions",
+				"tools":{"remote_tool":"kept"},
+				"confirmation_policies":{"remote_policy":"kept"}
+			}
+		}]
+	}`)}
+	svc := &OpenAIGatewayService{}
+	require.NoError(t, svc.CompleteAPIKeyCodexModelsManifestForClient(manifest, account))
+	models := decodeCodexManifestModels(t, manifest.Body)
+	require.Len(t, models, 1)
+	model := models[0]
+	require.Equal(t, []any{map[string]any{
+		"id": "provider-fast", "provider_extension": map[string]any{"kept": true},
+	}}, model["service_tiers"])
+	require.Equal(t, "provider-fast", model["default_service_tier"])
+	require.Equal(t, []any{"text"}, model["input_modalities"])
+	require.Equal(t, false, model["use_responses_lite"])
+	messages, ok := model["model_messages"].(map[string]any)
+	require.True(t, ok)
+	require.Equal(t, "Provider instructions", messages["instructions_template"])
+	require.Equal(t, map[string]any{"remote_tool": "kept"}, messages["tools"])
+	confirmationPolicies, ok := messages["confirmation_policies"].(map[string]any)
+	require.True(t, ok)
+	require.Equal(t, "kept", confirmationPolicies["remote_policy"])
+	require.Contains(t, messages, "persistent_instructions")
+	var envelope map[string]any
+	require.NoError(t, json.Unmarshal(manifest.Body, &envelope))
+	require.Equal(t, map[string]any{"remote_catalog": "kept"}, envelope["metadata"])
+	require.Equal(t, codexModelsManifestBodyETag(manifest.Body), manifest.ETag)
+}
+
+func TestGPT61CodexAccountCatalogDoesNotGrantOfflineCapabilitiesWithoutSnapshots(t *testing.T) {
+	t.Parallel()
+
+	for _, platform := range []string{PlatformOpenAI, PlatformSenseNova, PlatformSenseAudio, PlatformTierflow, PlatformChatAnywhere} {
+		for _, partialSnapshot := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/partial=%t", platform, partialSnapshot), func(t *testing.T) {
+				const groupID int64 = 96
+				account := Account{
+					ID: 502, Platform: platform, Type: AccountTypeAPIKey,
+					Status: StatusActive, Schedulable: true,
+					Credentials: map[string]any{
+						"base_url":      "https://provider.example/v1",
+						"model_mapping": map[string]any{"public-coder": "gpt-6.1-sol"},
+					},
+				}
+				if partialSnapshot {
+					reasoning := true
+					account.SetUpstreamModelMetadataSnapshot(UpstreamModelMetadataSnapshot{
+						Models: map[string]UpstreamModelMetadata{
+							"gpt-6.1-sol": {ID: "gpt-6.1-sol", Reasoning: &reasoning, SupportedReasoningLevels: []string{"high"}},
+						},
+					})
+				}
+				svc := &OpenAIGatewayService{accountRepo: codexModelsVisibilityAccountRepo{
+					byGroup: map[int64][]Account{groupID: {account}},
+				}}
+				group := &Group{
+					ID: groupID, Platform: PlatformOpenAI,
+					ModelsListConfig: GroupModelsListConfig{Enabled: true, Models: []string{"public-coder"}},
+				}
+				manifest, configured, err := svc.BuildGroupConfiguredCodexModelsManifest(context.Background(), group, "")
+				require.NoError(t, err)
+				require.True(t, configured)
+				models := decodeCodexManifestModels(t, manifest.Body)
+				require.Len(t, models, 1)
+				require.Equal(t, "public-coder", models[0]["slug"])
+				require.Equal(t, []any{"text"}, models[0]["input_modalities"])
+				require.Equal(t, false, models[0]["supports_image_detail_original"])
+				require.Equal(t, []any{}, models[0]["service_tiers"])
+				require.Equal(t, []any{}, models[0]["additional_speed_tiers"])
+				require.Equal(t, false, models[0]["use_responses_lite"])
+				require.Nil(t, models[0]["tool_mode"])
+			})
+		}
+	}
+
+	account := newCodexModelsAPIKeyTestAccount("https://provider.example/v1")
+	svc := &OpenAIGatewayService{}
+	for _, body := range [][]byte{
+		[]byte(`{"models":[{"slug":"gpt-6.1-sol"}]}`),
+		convertOpenAIModelListToCodexManifestForAccount([]byte(`{"data":[{"id":"gpt-6.1-sol"}]}`), account),
+	} {
+		manifest := &OpenAIModelsResponse{Body: body}
+		require.NoError(t, svc.CompleteAPIKeyCodexModelsManifestForClient(manifest, account))
+		models := decodeCodexManifestModels(t, manifest.Body)
+		require.Len(t, models, 1)
+		require.Equal(t, []any{"text"}, models[0]["input_modalities"])
+		require.Equal(t, false, models[0]["supports_image_detail_original"])
+		require.Equal(t, []any{}, models[0]["service_tiers"])
+		require.Equal(t, false, models[0]["use_responses_lite"])
+		require.Nil(t, models[0]["tool_mode"])
+	}
+}
+
+func TestGPT61CodexMixedProviderCatalogIntersectsMissingImageCapabilities(t *testing.T) {
+	t.Parallel()
+
+	const groupID int64 = 97
+	mapping := map[string]any{"gpt-6.1-sol": "gpt-6.1-sol"}
+	accounts := []Account{
+		{
+			ID: 503, Platform: PlatformOpenAI, Type: AccountTypeOAuth,
+			Credentials: map[string]any{"model_mapping": mapping},
+		},
+		{
+			ID: 504, Platform: PlatformSenseNova, Type: AccountTypeAPIKey,
+			Credentials: map[string]any{"model_mapping": mapping},
+		},
+	}
+	svc := &OpenAIGatewayService{accountRepo: codexModelsVisibilityAccountRepo{
+		byGroup: map[int64][]Account{groupID: accounts},
+	}}
+	manifest, configured, err := svc.BuildGroupConfiguredCodexModelsManifest(
+		context.Background(), &Group{ID: groupID, Platform: PlatformOpenAI}, "",
+	)
+	require.NoError(t, err)
+	require.True(t, configured)
+	models := decodeCodexManifestModels(t, manifest.Body)
+	require.Len(t, models, 1)
+	require.Equal(t, []any{"text"}, models[0]["input_modalities"])
+	require.Equal(t, false, models[0]["supports_image_detail_original"])
+	require.Equal(t, []any{}, models[0]["service_tiers"])
+}
+
+func TestGPT61CodexResponsesLiteGuardCoversEquivalentSpellingAndMappedAliases(t *testing.T) {
+	t.Parallel()
+
+	for _, target := range []string{
+		"gpt-6.1-sol", "openai/gpt-6.1-sol", "gpt_6.1_sol",
+		"gpt-6.1-sol-high", "openai/gpt-6.1-sol-xhigh", "gpt-6.1-sol-openai-compact",
+	} {
+		for _, mapped := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/mapped=%t", target, mapped), func(t *testing.T) {
+				slug := target
+				account := newCodexModelsAPIKeyTestAccount("https://provider.example/v1")
+				if mapped {
+					slug = "public-coder"
+					account.Credentials["model_mapping"] = map[string]any{slug: target}
+				}
+				body, err := json.Marshal(map[string]any{
+					"models":         []map[string]any{{"slug": slug, "use_responses_lite": true}},
+					"remote_catalog": map[string]any{"kept": true},
+				})
+				require.NoError(t, err)
+				adjusted, err := adjustAPIKeyCodexModelsManifest(body, account)
+				require.NoError(t, err)
+				models := decodeCodexManifestModels(t, adjusted)
+				require.Len(t, models, 1)
+				require.Equal(t, slug, models[0]["slug"])
+				require.Equal(t, false, models[0]["use_responses_lite"])
+				var envelope map[string]any
+				require.NoError(t, json.Unmarshal(adjusted, &envelope))
+				require.Equal(t, map[string]any{"kept": true}, envelope["remote_catalog"])
+			})
+		}
+	}
+}
+
+func TestCompleteAPIKeyCodexManifestPreservesNullableRemoteMessageExtensions(t *testing.T) {
+	t.Parallel()
+
+	svc := &OpenAIGatewayService{}
+	account := newCodexModelsAPIKeyTestAccount("https://provider.example/v1")
+	for _, tiers := range []json.RawMessage{json.RawMessage("null"), json.RawMessage("[]")} {
+		body, err := json.Marshal(map[string]any{
+			"models": []map[string]any{{
+				"slug": "gpt-6.1-sol", "service_tiers": tiers,
+				"model_messages": map[string]any{
+					"instructions_template": nil, "persistent_instructions": nil,
+					"confirmation_policies": nil, "tools": nil,
+					"approvals": nil, "guardian_v2": nil,
+				},
+			}},
+		})
+		require.NoError(t, err)
+		manifest := &OpenAIModelsResponse{Body: body}
+		require.NoError(t, svc.CompleteAPIKeyCodexModelsManifestForClient(manifest, account))
+		models := decodeCodexManifestModels(t, manifest.Body)
+		require.Len(t, models, 1)
+		messages, ok := models[0]["model_messages"].(map[string]any)
+		require.True(t, ok)
+		// The required template is repaired, but optional explicit nulls stay null.
+		require.NotEmpty(t, messages["instructions_template"])
+		for _, field := range []string{"persistent_instructions", "confirmation_policies", "tools", "approvals", "guardian_v2"} {
+			require.Contains(t, messages, field)
+			require.Nil(t, messages[field], field)
+		}
+		var expectedTiers any
+		require.NoError(t, json.Unmarshal(tiers, &expectedTiers))
+		require.Equal(t, expectedTiers, models[0]["service_tiers"])
+	}
 }
 
 func TestGPT61SolAPIKeyCatalogContextWindow(t *testing.T) {

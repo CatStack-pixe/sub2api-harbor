@@ -53,29 +53,6 @@ func TestFilterPlazaVisibleGroups_AuthedEmptySetSeesNoExclusive(t *testing.T) {
 	require.Len(t, visible, 2)
 }
 
-func TestFilterPlazaVisibleGroups_RestrictedUserSeesOnlyGrantedPublic(t *testing.T) {
-	// 开启公开分组限制后，公开分组也必须落在授权集合内，否则用户会在广场
-	// 看到自己实际绑定不了的分组。
-	allowed := map[int64]struct{}{1: {}, 2: {}}
-	visible := filterPlazaVisibleGroups(plazaGroups(), allowed, true)
-	ids := make([]int64, 0, len(visible))
-	for _, g := range visible {
-		ids = append(ids, g.ID)
-	}
-	// 3 是未授权的公开分组，受限后不可见；4 是未授权的专属分组，一贯不可见。
-	require.ElementsMatch(t, []int64{1, 2}, ids)
-}
-
-func TestFilterPlazaVisibleGroups_RestrictionDoesNotAffectAnonymous(t *testing.T) {
-	// 匿名没有用户记录，限制标志无从谈起，可见性必须与未受限时一致。
-	visible := filterPlazaVisibleGroups(plazaGroups(), nil, true)
-	ids := make([]int64, 0, len(visible))
-	for _, g := range visible {
-		ids = append(ids, g.ID)
-	}
-	require.ElementsMatch(t, []int64{1, 3}, ids)
-}
-
 func TestModelPlazaHandler_NilSettingServiceFailsClosed404(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	h := &ModelPlazaHandler{} // settingService == nil → fail-closed
@@ -252,18 +229,40 @@ func TestToModelPlazaGroupDTO_TimePricing(t *testing.T) {
 	require.Equal(t, true, weekdaysTP["weekdays_only"])
 }
 
-func TestFilterPlazaVisibleGroups_SubscribedExclusiveGroup(t *testing.T) {
+func TestFilterPlazaVisibleGroups_GrantedExclusiveSubscriptionGroup(t *testing.T) {
 	groups := []service.PlazaGroup{
 		{ID: 42, IsExclusive: true, SubscriptionType: "subscription"},
 		{ID: 43, IsExclusive: true, SubscriptionType: "subscription"},
 		{ID: 44, IsExclusive: true, SubscriptionType: "standard"},
+		{ID: 45, SubscriptionType: "subscription"},
 	}
-	require.Empty(t, filterPlazaVisibleGroups(groups, nil, false))
-	for _, restricted := range []bool{false, true} {
-		visible := filterPlazaVisibleGroups(groups, map[int64]struct{}{42: {}}, restricted)
-		require.Len(t, visible, 1)
-		require.Equal(t, int64(42), visible[0].ID)
+	for _, tt := range []struct {
+		name    string
+		allowed map[int64]struct{}
+		want    []int64
+	}{
+		{name: "anonymous sees public subscriptions", want: []int64{45}},
+		{name: "no grants hides exclusive subscriptions", allowed: map[int64]struct{}{}, want: []int64{45}},
+		{name: "explicit grant exposes only that exclusive subscription", allowed: map[int64]struct{}{42: {}}, want: []int64{42, 45}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			visible := filterPlazaVisibleGroups(groups, tt.allowed, false)
+			ids := make([]int64, 0, len(visible))
+			for _, group := range visible {
+				ids = append(ids, group.ID)
+			}
+			require.Equal(t, tt.want, ids)
+		})
 	}
+}
+
+func TestFilterPlazaVisibleGroups_RestrictedPublicGroupsNeedGrant(t *testing.T) {
+	visible := filterPlazaVisibleGroups(plazaGroups(), map[int64]struct{}{1: {}, 4: {}}, true)
+	ids := make([]int64, 0, len(visible))
+	for _, group := range visible {
+		ids = append(ids, group.ID)
+	}
+	require.Equal(t, []int64{1, 4}, ids)
 }
 
 type plazaVarySettingRepo struct{ service.SettingRepository }

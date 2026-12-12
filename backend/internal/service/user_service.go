@@ -112,7 +112,7 @@ type UserUpdateFields struct {
 	BalanceNotifyExtraEmails bool
 	// AllowedGroups 为 true 时才同步 user_allowed_groups 关联表。
 	AllowedGroups bool
-	// RestrictPublicGroups 覆盖 restrict_public_groups 列。
+	// RestrictPublicGroups 为 true 时才写入公开分组限制开关，包含显式关闭。
 	RestrictPublicGroups bool
 }
 

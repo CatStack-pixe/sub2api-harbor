@@ -193,6 +193,12 @@ func cloneGroupForDuplicate(source *Group, operationID string) *Group {
 		RequirePrivacySet:               source.RequirePrivacySet,
 		DefaultMappedModel:              source.DefaultMappedModel,
 		MessagesDispatchModelConfig:     cloneGroupMessagesDispatchModelConfig(source.MessagesDispatchModelConfig),
+		ModelsListConfig: GroupModelsListConfig{
+			Enabled:             source.ModelsListConfig.Enabled,
+			Models:              append([]string(nil), source.ModelsListConfig.Models...),
+			ModelMappingEnabled: source.ModelsListConfig.ModelMappingEnabled,
+			ModelMapping:        cloneGroupStringMap(source.ModelsListConfig.ModelMapping),
+		},
 		ModelAllowlist: GroupModelAllowlist{
 			Enabled: source.ModelAllowlist.Enabled,
 			Models:  append([]string(nil), source.ModelAllowlist.Models...),

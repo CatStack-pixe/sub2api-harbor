@@ -21,7 +21,6 @@ import (
 	"time"
 
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
-	"github.com/Wei-Shaw/sub2api/internal/pkg/httpclient"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
 	"golang.org/x/sync/singleflight"
 )
@@ -933,15 +932,6 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 			"protocol", input.Protocol)
 		return allow, nil
 	}
-	_, input.riskControlLogOnly = runtimeSnapshot.allowlistedUsers[input.UserID]
-	// Keep audit evidence while ensuring all local rejection paths allow trusted users.
-	defer func() {
-		if input.riskControlLogOnly && decision != nil {
-			decision.Allowed, decision.Blocked = true, false
-			decision.Action = ContentModerationActionAllow
-			decision.Message, decision.StatusCode = "", 0
-		}
-	}()
 	cfg := runtimeSnapshot.config
 	if !cfg.Enabled {
 		slog.Debug("content_moderation.skip_config_disabled",

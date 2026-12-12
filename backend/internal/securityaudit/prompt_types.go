@@ -69,8 +69,7 @@ const (
 
 type Request struct {
 	RequestID  string
-	AccountID  int64
-	SkipLegacy bool
+	ClientIP   string
 	UserID     int64
 	Username   string
 	UserEmail  string

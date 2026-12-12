@@ -27,9 +27,9 @@ func bindGroupPlatformJSON(t *testing.T, target any, body string) error {
 func TestGroupPlatformBinding_AllowedPlatforms(t *testing.T) {
 	allowed := []string{
 		"anthropic", "openai", "gemini", "antigravity", "grok",
-		"kimi", "zhipu", "deepseek", "minimax", "opencode_go", "composite",
-		"typesafe",
-		"command_code", "cline", "ollama_cloud",
+		"agnes", "deepseek", "nvidia", "tokenrhythm", "kimi", "zhipu",
+		"chatanywhere", "glm", "modelscope", "dashscope", "minimax", "volcengine", "sensenova", "tierflow", "opencode_go", "composite",
+		"senseaudio", "typesafe", "command_code", "cline",
 	}
 	for _, platform := range allowed {
 		t.Run("create_"+platform, func(t *testing.T) {
@@ -54,7 +54,6 @@ func TestGroupPlatformBinding_RejectsInvalidPlatforms(t *testing.T) {
 		"moonshot", // 厂商别名,不是平台标识
 		"Kimi",     // 大小写敏感
 		"openai ",  // 尾随空格
-		"glm",
 		"bogus",
 	}
 	for _, platform := range invalid {

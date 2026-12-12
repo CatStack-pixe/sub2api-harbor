@@ -113,6 +113,10 @@ func writeOpenAICompactSSEFailureMessage(c *gin.Context, statusCode int, errType
 	writeOpenAICompactSSEFailureEvent(c, statusCode, errType, errType, message)
 }
 
+func writeOpenAIResponsesSSEFailureMessage(c *gin.Context, statusCode int, errType, message string) {
+	writeOpenAICompactSSEFailureEvent(c, statusCode, errType, errType, message)
+}
+
 // writeOpenAICompactSSEFailureWithCode 同 writeOpenAICompactSSEFailureMessage，
 // 但 response.error.code 使用调用方给出的结构化错误码（如
 // invalid_encrypted_content），供客户端区分确定性请求失败；code 为空时回落

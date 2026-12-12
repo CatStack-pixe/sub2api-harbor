@@ -69,14 +69,16 @@ func (s *GatewayService) buildUpstreamRequest(ctx context.Context, c *gin.Contex
 	baseURL := ""
 	if account.Type == AccountTypeAPIKey {
 		baseURL = getAnthropicGatewayBaseURL(account)
-		protocolTargetURL, err := s.anthropicUpstreamTargetURL(account, "/v1/messages")
-		if err != nil {
-			return nil, nil, err
-		}
-		if protocolTargetURL != "" {
-			targetURL = protocolTargetURL
-		} else if account.Platform != PlatformAnthropic {
-			return nil, nil, fmt.Errorf("account %d (%s) has no anthropic base url and cannot default to api.anthropic.com", account.ID, account.Platform)
+		if baseURL != "" {
+			validatedURL, err := s.validateUpstreamBaseURL(baseURL)
+			if err != nil {
+				return nil, nil, err
+			}
+			if account.IsChatAnywhere() {
+				targetURL = strings.TrimRight(validatedURL, "/") + "/messages"
+			} else {
+				targetURL = buildAnthropicMessagesURL(validatedURL)
+			}
 		}
 	} else if account.IsCustomBaseURLEnabled() {
 		customURL := account.GetCustomBaseURL()
@@ -179,9 +181,12 @@ func (s *GatewayService) buildUpstreamRequest(ctx context.Context, c *gin.Contex
 	if tokenType == "oauth" {
 		setHeaderRaw(req.Header, "authorization", "Bearer "+token)
 	} else {
-		// Ollama Cloud Anthropic 兼容端点按实际 base_url 强制 Bearer（同上方
-		// targetURL 的 base 取值），其余保持 extra/default 行为。
+		// Authentication follows the selected protocol endpoint.
 		setAnthropicAPIKeyAuthHeader(req.Header, account, token, baseURL)
+		if account.IsChatAnywhere() {
+			deleteHeaderAllForms(req.Header, "x-api-key")
+			setHeaderRaw(req.Header, "authorization", "Bearer "+token)
+		}
 	}
 
 	// 白名单透传 headers

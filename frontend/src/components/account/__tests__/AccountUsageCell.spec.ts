@@ -1430,7 +1430,7 @@ describe('AccountUsageCell', () => {
 	expect(wrapper.text()).toContain('5h|0|200')
   })
 
-  it('OpenAI 重置响应更新账号行后重新拉取 usage', async () => {
+  it('OpenAI 重置响应更新账号行时不会额外拉取 usage', async () => {
     getUsage.mockResolvedValue({
       five_hour: {
         utilization: 0,
@@ -1471,7 +1471,7 @@ describe('AccountUsageCell', () => {
     await wrapper.setProps({ account: updatedAccount as Account })
     await flushPromises()
 
-    expect(getUsage).toHaveBeenCalledTimes(2)
+    expect(getUsage).toHaveBeenCalledTimes(1)
   })
 
   it('OpenAI OAuth 已限额时显示 /usage API 返回的限额数据', async () => {
@@ -2572,6 +2572,51 @@ describe('AccountUsageCell', () => {
     expect(text).not.toContain('admin.accounts.gemini.quotaPolicy.simulatedNote')
     expect(text).not.toContain('admin.accounts.gemini.rateLimit.unlimited')
     expect(getUsage).not.toHaveBeenCalled()
+  })
+
+  it.each([false, true])('reloads Gemini quotas after switching between relay and official URLs (batched: %s)', async (batched) => {
+    const account = makeAccount({
+      id: batched ? 9402 : 9401,
+      platform: 'gemini',
+      type: 'apikey',
+      credentials: { base_url: 'https://relay.example.com' },
+      extra: {}
+    })
+    getUsage.mockResolvedValue({
+      gemini_pro_daily: { utilization: 20, resets_at: '2026-10-15T00:00:00Z', remaining_seconds: 3600 }
+    })
+    const requestBatchedUsage = vi.fn()
+    const wrapper = mount(AccountUsageCell, {
+      props: { account, ...(batched ? { requestBatchedUsage } : {}) },
+      global: { stubs: { UsageProgressBar: true, AccountQuotaInfo: true } }
+    })
+    await flushPromises()
+    expect(getUsage).not.toHaveBeenCalled()
+    expect(requestBatchedUsage).not.toHaveBeenCalled()
+
+    const official = { ...account, credentials: { base_url: 'https://generativelanguage.googleapis.com' } }
+    await wrapper.setProps({ account: official })
+    await flushPromises()
+    const requests = batched ? requestBatchedUsage : getUsage
+    expect(requests).toHaveBeenCalledTimes(1)
+    if (batched) {
+      expect(requestBatchedUsage).toHaveBeenLastCalledWith(official, { force: true })
+      expect(getUsage).not.toHaveBeenCalled()
+    } else {
+      expect(getUsage).toHaveBeenLastCalledWith(account.id)
+      expect(wrapper.text()).not.toContain('admin.accounts.gemini.rateLimit.unlimited')
+    }
+
+    await wrapper.setProps({ account: { ...official, updated_at: '2026-10-14T02:00:00Z' } })
+    await flushPromises()
+    expect(requests).toHaveBeenCalledTimes(1)
+    await wrapper.setProps({ account })
+    await flushPromises()
+    expect(requests).toHaveBeenCalledTimes(1)
+    await wrapper.setProps({ account: official })
+    await flushPromises()
+    expect(requests).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
   })
 
   it('Gemini 官方 API Key 保留 AI Studio 等级与模拟配额', async () => {

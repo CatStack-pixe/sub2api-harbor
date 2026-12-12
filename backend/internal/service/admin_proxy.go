@@ -56,6 +56,14 @@ func (s *adminServiceImpl) GetProxiesByIDs(ctx context.Context, ids []int64) ([]
 }
 
 func (s *adminServiceImpl) CreateProxy(ctx context.Context, input *CreateProxyInput) (*Proxy, error) {
+	var proxyGroupName string
+	if input.ProxyGroupID != nil {
+		group, err := s.proxyGroupRepo.GetByID(ctx, *input.ProxyGroupID)
+		if err != nil {
+			return nil, err
+		}
+		proxyGroupName = group.Name
+	}
 	if !isJSONTimeInRange(input.ExpiresAt) {
 		return nil, infraerrors.BadRequest("PROXY_EXPIRY_INVALID", "proxy expiry year must be between 0 and 9999")
 	}
@@ -96,6 +104,14 @@ func (s *adminServiceImpl) CreateProxy(ctx context.Context, input *CreateProxyIn
 }
 
 func (s *adminServiceImpl) UpdateProxy(ctx context.Context, id int64, input *UpdateProxyInput) (*Proxy, error) {
+	var proxyGroupName string
+	if input.ProxyGroupIDSet && input.ProxyGroupID != nil {
+		group, err := s.proxyGroupRepo.GetByID(ctx, *input.ProxyGroupID)
+		if err != nil {
+			return nil, err
+		}
+		proxyGroupName = group.Name
+	}
 	if !isJSONTimeInRange(input.ExpiresAt) {
 		return nil, infraerrors.BadRequest("PROXY_EXPIRY_INVALID", "proxy expiry year must be between 0 and 9999")
 	}
@@ -152,6 +168,10 @@ func (s *adminServiceImpl) UpdateProxy(ctx context.Context, id int64, input *Upd
 	proxy.BackupProxyID = backupID
 	if input.ExpiryWarnDays != nil {
 		proxy.ExpiryWarnDays = *input.ExpiryWarnDays
+	}
+	if input.ProxyGroupIDSet {
+		proxy.ProxyGroupID = input.ProxyGroupID
+		proxy.ProxyGroupName = proxyGroupName
 	}
 
 	if err := s.proxyRepo.Update(ctx, proxy); err != nil {

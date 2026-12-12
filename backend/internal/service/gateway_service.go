@@ -1513,7 +1513,7 @@ func (s *GatewayService) DoGrokNativeResponsesJSON(ctx context.Context, account 
 // GeminiMessagesCompatService.listSchedulableAccountsOnce: a gemini group may be
 // served by antigravity accounts, so model listing must consider them too.
 func mixedListingAccountAllowed(groupPlatform string, account *Account) bool {
-	return groupPlatform == PlatformGemini && account.IsMixedSchedulingEnabled()
+	return groupPlatform == PlatformGemini && account != nil && account.Platform == PlatformAntigravity && account.IsMixedSchedulingEnabled()
 }
 
 // mixedListingModelAllowed limits what a mixed-scheduling account may advertise
@@ -1522,14 +1522,24 @@ func mixedListingModelAllowed(groupPlatform, model string) bool {
 	return groupPlatform == PlatformGemini && isAntigravityGeminiModel(model)
 }
 
-func (s *GatewayService) listModelCatalogAccounts(ctx context.Context, groupID *int64) ([]Account, error) {
-	if groupID != nil {
-		return s.accountRepo.ListSchedulableByGroupID(ctx, *groupID)
+// modelListingMappingAllowed keeps model-list aggregation aligned with the
+// account candidates selected above. Ordinary OpenAI-compatible groups share
+// compatible account mappings, while Gemini mixed scheduling remains limited
+// to the wire models that its Antigravity adapter can serve.
+func modelListingMappingAllowed(groupPlatform string, account *Account, model string, exactPlatform bool) bool {
+	if account == nil {
+		return false
 	}
-	if s.cfg.SimpleModeGroupIsolationEnabled() {
-		return s.accountRepo.ListSchedulableUngroupedByPlatforms(ctx, domain.ConcretePlatformIDs())
+	if exactPlatform {
+		return account.Platform == groupPlatform
 	}
-	return s.accountRepo.ListSchedulable(ctx)
+	if account.Platform == groupPlatform {
+		return true
+	}
+	if mixedListingAccountAllowed(groupPlatform, account) {
+		return mixedListingModelAllowed(groupPlatform, model)
+	}
+	return accountPlatformMatchesGroup(groupPlatform, account.Platform)
 }
 
 func (s *GatewayService) GetAvailableModels(ctx context.Context, groupID *int64, platform string) []string {
@@ -1580,7 +1590,10 @@ func (s *GatewayService) getAvailableModelDirectory(ctx context.Context, groupID
 	if platform != "" {
 		filtered := make([]Account, 0)
 		for _, acc := range accounts {
-			if acc.Platform == platform || mixedListingAccountAllowed(platform, &acc) {
+			if (groupID != nil && ((exactPlatform && acc.Platform == platform) ||
+				(!exactPlatform && accountPlatformMatchesGroup(platform, acc.Platform)))) ||
+				(groupID == nil && acc.Platform == platform) ||
+				(!exactPlatform && mixedListingAccountAllowed(platform, &acc)) {
 				filtered = append(filtered, acc)
 			}
 		}
@@ -1603,29 +1616,13 @@ func (s *GatewayService) getAvailableModelDirectory(ctx context.Context, groupID
 		}
 
 		mapping := acc.GetModelMapping()
-		if len(mapping) > 0 {
-			for model := range mapping {
-				// Accounts pulled in through mixed scheduling only contribute the
-				// models that belong to the listing platform (e.g. an antigravity
-				// account's claude-* mappings must not surface on a gemini group).
-				if platform != "" && acc.Platform != platform && !mixedListingModelAllowed(platform, model) {
-					continue
-				}
-				modelSet[model] = struct{}{}
-				hasAnyMapping = true
+		for model := range mapping {
+			// Accounts pulled in through mixed scheduling only contribute the
+			// models that belong to the listing platform (e.g. an antigravity
+			// account's claude-* mappings must not surface on a gemini group).
+			if platform != "" && !modelListingMappingAllowed(platform, &acc, model, exactPlatform) {
+				continue
 			}
-		} else if acc.IsOllamaCloud() {
-			// ollama_cloud 空 mapping：extra.allowed_models 清单即公开模型
-			// 列表（空映射下公开名=出站名）；无清单（deny-all）账号不贡献
-			// 任何模型名，与 IsModelSupported 的运行时白名单语义一致。
-			if allowed := ollamaCloudOutboundModelNames(&acc); len(allowed) > 0 {
-				hasAnyMapping = true
-				for _, model := range allowed {
-					modelSet[model] = struct{}{}
-				}
-			}
-			modelSet[model] = struct{}{}
-			hasAnyMapping = true
 		}
 	}
 
@@ -1633,7 +1630,8 @@ func (s *GatewayService) getAvailableModelDirectory(ctx context.Context, groupID
 	if !hasAnyMapping && platform == PlatformOpenAI {
 		models := filterRetiredOpenAIModelIDs(accounts, openai.DefaultModelIDs())
 		if len(models) != len(openai.DefaultModels) {
-			return models
+			directory.ModelIDs = models
+			return directory
 		}
 	}
 	if !hasAnyMapping {
@@ -1653,89 +1651,14 @@ func (s *GatewayService) getAvailableModelDirectory(ctx context.Context, groupID
 
 	if platform == PlatformOpenAI {
 		models = supplementUnmappedOpenAIModels(accounts, models)
-		models = filterRetiredOpenAIModelIDs(accounts, models)
-		// nil means "use defaults" to listing callers; an empty filtered catalog
-		// must remain authoritative instead of resurrecting retired defaults.
-		if len(models) == 0 {
-			return models
-		}
 	}
+	directory.ModelIDs = directory.FilterRetiredModels(models)
 
-	if s.modelsListCache != nil {
-		s.modelsListCache.Set(cacheKey, cloneStringSlice(models), s.modelsListCacheTTL)
+	if cacheEnabled {
+		s.modelsListCache.Set(cacheKey, directory.clone(), s.modelsListCacheTTL)
 		modelsListCacheStoreTotal.Add(1)
 	}
 	return directory.clone()
-}
-
-func (s *GatewayService) resolveCompositeModelOwnership(ctx context.Context, groupID int64, model string) (CompositeModelOwnership, error) {
-	model = strings.TrimSpace(model)
-	if s == nil || s.accountRepo == nil || groupID <= 0 || model == "" {
-		return CompositeModelOwnership{}, nil
-	}
-
-	cacheKey := compositeModelOwnershipCacheKey(groupID, model)
-	if s.modelsListCache != nil {
-		if cached, found := s.modelsListCache.Get(cacheKey); found {
-			if ownership, ok := cached.(CompositeModelOwnership); ok {
-				return ownership, nil
-			}
-		}
-	}
-
-	// 归属取决于配置而非运行时健康：限流/临时不可调度不应让同一模型在
-	// 「唯一归属」与「歧义」之间来回翻转，否则配置错误只会间歇暴露。
-	accounts, err := s.accountRepo.ListModelAvailabilityCandidates(ctx, &groupID, domain.ConcretePlatformIDs(), false)
-	if err != nil {
-		return CompositeModelOwnership{}, err
-	}
-
-	platforms := make(map[string]struct{})
-	ownership := CompositeModelOwnership{}
-	for _, account := range accounts {
-		if explicitModelMappingClaims(account, model) {
-			platforms[account.Platform] = struct{}{}
-			ownership.OpenAIGatewayOAuthClaimed = ownership.OpenAIGatewayOAuthClaimed ||
-				(account.IsOAuth() && domain.UsesOpenAIGateway(account.Platform))
-		}
-	}
-
-	if len(platforms) == 1 {
-		for platform := range platforms {
-			ownership.TargetPlatform = platform
-		}
-		ownership.Matched = true
-	} else if len(platforms) > 1 {
-		ownership.Ambiguous = true
-	}
-
-	if s.modelsListCache != nil {
-		s.modelsListCache.Set(cacheKey, ownership, s.modelsListCacheTTL)
-	}
-	return ownership, nil
-}
-
-func explicitModelMappingClaims(account Account, model string) bool {
-	if account.Credentials == nil || model == "" {
-		return false
-	}
-	mapped, ok := stringMappingFromRaw(account.Credentials["model_mapping"])[model]
-	return ok && strings.TrimSpace(mapped) != ""
-}
-
-// GetCompositeRouteModels returns public IDs from enabled exact composite routes.
-func (s *GatewayService) GetCompositeRouteModels(ctx context.Context, groupID *int64, endpoint string, includeSystemOne bool) ([]string, error) {
-	if s == nil || s.compositeResolver == nil || groupID == nil {
-		return nil, nil
-	}
-	return s.compositeResolver.ListExactPublicModels(ctx, *groupID, endpoint, includeSystemOne)
-}
-
-func (s *GatewayService) FilterCompositeCodexModels(ctx context.Context, groupID int64, models []string) ([]string, error) {
-	if s == nil || s.compositeResolver == nil {
-		return models, nil
-	}
-	return s.compositeResolver.FilterCodexModels(ctx, groupID, models)
 }
 
 // compositeOwnershipQueryPlatforms 返回 ownership 候选扫描的平台全集。

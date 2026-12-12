@@ -144,47 +144,6 @@ func TestPatchGrokResponsesBodyDropsViewImageOnlyToolMetadata(t *testing.T) {
 	require.False(t, gjson.GetBytes(patched, "parallel_tool_calls").Exists())
 }
 
-func TestPatchGrokResponsesBodyPreservesGrokShellFunctionOutputImages(t *testing.T) {
-	t.Parallel()
-
-	body := []byte(`{
-		"model":"grok-4.6",
-		"input":[
-			{"type":"function_call","call_id":"call_read","name":"read_file","arguments":"{}"},
-			{"type":"function_call_output","call_id":"call_read","content":"Read image file: /tmp/example.png","images":[{"type":"image","url":"data:image/png;base64,QUE="}]}
-		]
-	}`)
-
-	patched, _, err := patchGrokResponsesBodyWithClientTools(body, "grok-4.6")
-	require.NoError(t, err)
-	require.Equal(t, "function_call_output", gjson.GetBytes(patched, "input.1.type").String())
-	require.Equal(t, "Read image file: /tmp/example.png", gjson.GetBytes(patched, "input.1.output").String())
-	require.Equal(t, "message", gjson.GetBytes(patched, "input.2.type").String())
-	require.Equal(t, "input_image", gjson.GetBytes(patched, "input.2.content.1.type").String())
-	require.Equal(t, "data:image/png;base64,QUE=", gjson.GetBytes(patched, "input.2.content.1.image_url").String())
-}
-
-func TestPatchGrokResponsesBodyPreservesGrok105StructuredFunctionOutputImages(t *testing.T) {
-	t.Parallel()
-
-	body := []byte(`{
-		"model":"grok-4.6",
-		"input":[
-			{"type":"function_call","call_id":"call_read","name":"read_file","arguments":"{}"},
-			{"type":"function_call_output","call_id":"call_read","output":[
-				{"type":"input_text","text":"Read image file: /tmp/example.png"},
-				{"type":"input_image","detail":"auto","image_url":"data:image/png;base64,QUE="}
-			]}
-		]
-	}`)
-
-	patched, _, err := patchGrokResponsesBodyWithClientTools(body, "grok-4.6")
-	require.NoError(t, err)
-	require.Equal(t, "Read image file: /tmp/example.png", gjson.GetBytes(patched, "input.1.output").String())
-	require.Equal(t, "input_image", gjson.GetBytes(patched, "input.2.content.1.type").String())
-	require.Equal(t, "data:image/png;base64,QUE=", gjson.GetBytes(patched, "input.2.content.1.image_url").String())
-}
-
 func TestPatchGrokResponsesBodySanitizesComposerReasoningParameters(t *testing.T) {
 	t.Parallel()
 
@@ -432,62 +391,6 @@ func TestSanitizeGrokResponsesToolsRemovesDeferredFlagsWithToolSearch(t *testing
 	require.False(t, gjson.GetBytes(patched, `tools.#(type=="tool_search")`).Exists())
 	require.False(t, gjson.GetBytes(patched, `tools.#(name=="shell").defer_loading`).Exists())
 	require.True(t, gjson.GetBytes(patched, `tools.#(name=="apply_patch")`).Exists())
-}
-
-func TestSanitizeGrokResponsesToolsSimplifiesInvalidRootUnion(t *testing.T) {
-	body := []byte(`{"tools":[
-		{"type":"function","name":"mcp__codex_app__automation_update","strict":true,"parameters":{"oneOf":[{"type":"object","properties":{"id":{"type":"string"}}},{"type":"null"}]}},
-		{"type":"function","name":"object_only","strict":true,"parameters":{"type":"object","anyOf":[{"type":"object","properties":{"a":{"type":"string"}}},{"type":"object","properties":{"b":{"type":"integer"}}}]}}
-	]}`)
-
-	patched, err := sanitizeGrokResponsesTools(body)
-	require.NoError(t, err)
-	require.True(t, json.Valid(patched))
-
-	mixed := gjson.GetBytes(patched, `tools.#(name=="mcp__codex_app__automation_update")`)
-	require.Equal(t, "object", mixed.Get("parameters.type").String())
-	require.True(t, mixed.Get("parameters.properties").IsObject())
-	require.True(t, mixed.Get("parameters.additionalProperties").Bool())
-	require.False(t, mixed.Get("parameters.oneOf").Exists())
-	require.Equal(t, gjson.False, mixed.Get("strict").Type)
-
-	objectOnly := gjson.GetBytes(patched, `tools.#(name=="object_only")`)
-	require.True(t, objectOnly.Get("parameters.anyOf").Exists())
-	require.Equal(t, gjson.True, objectOnly.Get("strict").Type)
-}
-
-func TestPatchGrokResponsesBodySimplifiesTypedInvalidRootUnion(t *testing.T) {
-	body := []byte(`{
-		"model":"grok-4.6",
-		"metadata":{"session_id":"abc"},
-		"tools":[{
-			"type":"namespace",
-			"name":"mcp__codex_app",
-			"tools":[{
-				"type":"function",
-				"name":"automation_update",
-				"strict":true,
-				"parameters":{
-					"type":"object",
-					"oneOf":[{"$ref":"#/$defs/update"},{"type":"null"}],
-					"$defs":{"update":{"type":"object","properties":{"id":{"type":"string"}}}}
-				}
-			}]
-		}]
-	}`)
-
-	patched, _, err := patchGrokResponsesBodyWithClientTools(body, "grok-4.6")
-	require.NoError(t, err)
-	require.True(t, json.Valid(patched))
-	require.False(t, gjson.GetBytes(patched, "metadata").Exists())
-
-	tool := gjson.GetBytes(patched, `tools.#(name=="mcp__codex_app__automation_update")`)
-	require.Equal(t, "object", tool.Get("parameters.type").String())
-	require.True(t, tool.Get("parameters.properties").IsObject())
-	require.True(t, tool.Get("parameters.additionalProperties").Bool())
-	require.False(t, tool.Get("parameters.oneOf").Exists())
-	require.False(t, tool.Get("parameters.$defs").Exists())
-	require.Equal(t, gjson.False, tool.Get("strict").Type)
 }
 
 func TestSanitizeGrokResponsesToolsKeepsToolChoiceOnlyWithSupportedTools(t *testing.T) {
@@ -2257,7 +2160,6 @@ func TestForwardGrokResponsesAPIKeyUsesXAIResponses(t *testing.T) {
 	require.Empty(t, upstream.lastReq.Header.Get("X-Grok-Client-Version"))
 	require.NotEqual(t, defaultGrokUpstreamUserAgent(), upstream.lastReq.Header.Get("User-Agent"))
 	require.Equal(t, "grok-4.6", gjson.GetBytes(upstream.lastBody, "model").String())
-	require.False(t, gjson.GetBytes(upstream.lastBody, "metadata").Exists())
 	require.Equal(t, "resp_grok_api_key", result.ResponseID)
 	require.Equal(t, 2, result.Usage.InputTokens)
 	require.Equal(t, 1, result.Usage.OutputTokens)

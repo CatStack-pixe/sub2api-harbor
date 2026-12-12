@@ -47,7 +47,7 @@ jobs:
       - name: Verify the patched certificate validation behavior
         working-directory: .github/security-tools/x509check
         run: |
-          test "$(go env GOVERSION)" = "go1.27.4"
+          test "$(go env GOVERSION)" = "go1.27.5"
           python ci.py --expect patched --output "$RUNNER_TEMP/x509check-patched"
           "$RUNNER_TEMP/x509check-patched" -check crypto -json > "$RUNNER_TEMP/x509-patched.json"
       - name: Build the production runtime context
@@ -83,7 +83,7 @@ jobs:
           check-latest: false
           cache-dependency-path: backend/go.sum
       - name: Verify Go version
-        run: test "$(go env GOVERSION)" = "go1.27.4"
+        run: test "$(go env GOVERSION)" = "go1.27.5"
       # The generation directives use the module graph, including x/tools v0.50.0,
       # so Ent and Wire read the export format produced by this Go toolchain.
       - name: Generate Ent
@@ -126,7 +126,7 @@ jobs:
           check-latest: false
           cache-dependency-path: backend/go.sum
       - name: Verify Go version
-        run: test "$(go env GOVERSION)" = "go1.27.4"
+        run: test "$(go env GOVERSION)" = "go1.27.5"
       - name: Record pinned historical routing baseline
         id: record
         working-directory: .
@@ -206,9 +206,40 @@ jobs:
           cache: true
           cache-dependency-path: backend/go.sum
       - name: Verify Go version
-        run: |
-          go version | grep -q 'go1.27.5'
+        run: test "$(go env GOVERSION)" = "go1.27.5"
+      - name: Generate Ent and Wire
+        working-directory: backend
+        run: go generate ./ent ./cmd/server
       - name: Unit tests
+        working-directory: backend
+        env:
+          ROUTING_MATRIX_DIFFERENCES_OUTPUT: ${{ runner.temp }}/routing-differences.json
+        run: make test-unit
+      - name: Upload routing comparison evidence
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: routing-differences-${{ github.sha }}
+          path: ${{ runner.temp }}/routing-differences.json
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Integration tests
+        working-directory: backend
+        run: make test-integration
+
+  integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: backend/go.mod
+          check-latest: false
+          cache: true
+          cache-dependency-path: backend/go.sum
+      - name: Verify Go version
+        run: test "$(go env GOVERSION)" = "go1.27.5"
+      - name: Generate Ent and Wire
         working-directory: backend
         run: go generate ./ent ./cmd/server
       - name: Integration tests
@@ -226,7 +257,7 @@ jobs:
           cache: true
           cache-dependency-path: backend/go.sum
       - name: Verify Go version
-        run: test "$(go env GOVERSION)" = "go1.27.4"
+        run: test "$(go env GOVERSION)" = "go1.27.5"
       - name: Generate Ent and Wire
         working-directory: backend
         run: go generate ./ent ./cmd/server
@@ -250,7 +281,7 @@ jobs:
           cache: true
           cache-dependency-path: backend/go.sum
       - name: Verify Go version
-        run: test "$(go env GOVERSION)" = "go1.27.4"
+        run: test "$(go env GOVERSION)" = "go1.27.5"
       - name: Generate Ent and Wire
         working-directory: backend
         run: go generate ./ent ./cmd/server
@@ -306,8 +337,10 @@ jobs:
           cache: true
           cache-dependency-path: backend/go.sum
       - name: Verify Go version
-        run: |
-          go version | grep -q 'go1.27.5'
+        run: test "$(go env GOVERSION)" = "go1.27.5"
+      - name: Generate Ent and Wire
+        working-directory: backend
+        run: go generate ./ent ./cmd/server
       - name: golangci-lint
         uses: golangci/golangci-lint-action@v9
         with:

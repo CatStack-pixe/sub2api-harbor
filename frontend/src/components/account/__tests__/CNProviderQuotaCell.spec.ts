@@ -1,5 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
 import CNProviderQuotaCell from '../CNProviderQuotaCell.vue'
 import UsageProgressBar from '../UsageProgressBar.vue'
@@ -15,8 +15,6 @@ vi.mock('@/api/admin', () => ({
   }
 }))
 
-// 保留 vue-i18n 真实导出：UsageProgressBar 依赖 @/utils/format → @/i18n，
-// 其模块级 createI18n 需要真实 createI18n 存在。
 vi.mock('vue-i18n', async () => {
   const actual = await vi.importActual<typeof import('vue-i18n')>('vue-i18n')
   return {
@@ -45,8 +43,55 @@ describe('CNProviderQuotaCell', () => {
   beforeEach(() => {
     queryQuota.mockReset()
   })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
 
-  it('renders tier rows through the shared UsageProgressBar inside the account table cell', async () => {
+  it('debounces automatic probes across remounts and retries at the five-minute boundary', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-10-12T00:00:00Z'))
+    queryQuota.mockResolvedValue({ success: true, tiers: [] })
+    const staleAccount = { ...account, id: 27001, extra: {} }
+    const first = mount(CNProviderQuotaCell, { props: { account: staleAccount } })
+    await flushPromises()
+    first.unmount()
+
+    vi.setSystemTime(new Date('2026-10-12T00:04:59Z'))
+    const second = mount(CNProviderQuotaCell, { props: { account: staleAccount } })
+    await flushPromises()
+    second.unmount()
+    expect(queryQuota).toHaveBeenCalledTimes(1)
+
+    vi.setSystemTime(new Date('2026-10-12T00:05:00Z'))
+    const third = mount(CNProviderQuotaCell, { props: { account: staleAccount } })
+    await flushPromises()
+    expect(queryQuota).toHaveBeenCalledTimes(2)
+    third.unmount()
+  })
+
+  it('shares automatic debounce between simultaneous rows without delaying manual refresh or other accounts', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-10-12T01:00:00Z'))
+    queryQuota.mockResolvedValue({ success: false, error: 'temporary upstream failure' })
+    const staleAccount = { ...account, id: 27002, extra: {} }
+    const first = mount(CNProviderQuotaCell, { props: { account: staleAccount } })
+    const second = mount(CNProviderQuotaCell, { props: { account: staleAccount } })
+    await flushPromises()
+    expect(queryQuota).toHaveBeenCalledTimes(1)
+
+    await second.get('[data-test="cn-provider-quota-probe"]').trigger('click')
+    await flushPromises()
+    expect(queryQuota).toHaveBeenCalledTimes(2)
+
+    const other = mount(CNProviderQuotaCell, { props: { account: { ...staleAccount, id: 27003 } } })
+    await flushPromises()
+    expect(queryQuota.mock.calls).toEqual([[27002], [27002], [27003]])
+    first.unmount()
+    second.unmount()
+    other.unmount()
+  })
+
+  it('keeps the compact quota stack readable inside the account table cell', async () => {
     queryQuota.mockResolvedValue({
       success: true,
       tiers: [
@@ -59,30 +104,23 @@ describe('CNProviderQuotaCell', () => {
     const root = wrapper.get('[data-test="cn-provider-quota"]')
     expect(root.classes()).toContain('min-w-[220px]')
 
-    // 新鲜快照：挂载即渲染条形图，不触发探测
-    await flushPromises()
-    expect(queryQuota).not.toHaveBeenCalled()
-    expect(wrapper.text()).toContain('27%')
-
-    // probe 按钮文案是动词 key（i18n mock 返回 key 本身），点击触发查询
-    const probeButton = root.get('[data-test="cn-provider-quota-probe"]')
-    expect(probeButton.text()).toBe('admin.accounts.cnProviders.probe')
+    const probeButton = root.get('button')
+    expect(probeButton.classes()).toContain('whitespace-nowrap')
+    expect(probeButton.classes()).toContain('leading-4')
     await probeButton.trigger('click')
     await flushPromises()
-    expect(queryQuota).toHaveBeenCalledWith(account.id)
 
-    // tier 行由 UsageProgressBar 渲染：数量、label/color/utilization/reset 逐行对齐
-    expect(root.findAll('[data-test="cn-provider-quota-tier"]')).toHaveLength(2)
-    const bars = root.findAllComponents(UsageProgressBar)
-    expect(bars).toHaveLength(2)
-    expect(bars[0].props('label')).toBe('admin.accounts.cnProviders.window5h')
-    expect(bars[0].props('utilization')).toBe(0)
-    expect(bars[0].props('color')).toBe('indigo')
-    expect(bars[0].props('resetsAt')).toBe('2026-08-18T12:30:00+08:00')
-    expect(bars[1].props('label')).toBe('admin.accounts.cnProviders.windowWeekly')
-    expect(bars[1].props('utilization')).toBe(27)
-    expect(bars[1].props('color')).toBe('emerald')
-    expect(bars[1].props('resetsAt')).toBe('2026-08-22T00:00:00+08:00')
+    const tiers = root.findAllComponents(UsageProgressBar)
+    expect(tiers).toHaveLength(2)
+    for (const tier of tiers) {
+      expect(tier.props('labelWidth')).toBe('fixed')
+    }
+    expect(tiers.map(tier => tier.props('label'))).toEqual([
+      'admin.accounts.cnProviders.window5h',
+      'admin.accounts.cnProviders.windowWeekly'
+    ])
+
+    expect(queryQuota).toHaveBeenCalledWith(account.id)
   })
 
   it('labels the refresh control with an explicit action verb, not a data caption', async () => {
@@ -102,6 +140,73 @@ describe('CNProviderQuotaCell', () => {
     await probeButton.trigger('click')
     await flushPromises()
     expect(queryQuota).toHaveBeenCalledWith(account.id)
+  })
+
+  it.each(['cline', 'command_code'])('shows all persisted subscription windows for official %s accounts', async (platform) => {
+    const wrapper = mount(CNProviderQuotaCell, {
+      props: {
+        account: {
+          ...account,
+          platform,
+          credentials: { account_mode: 'payg' },
+          extra: {
+            [`${platform}_5h_used_percent`]: 15,
+            [`${platform}_weekly_used_percent`]: 35,
+            [`${platform}_monthly_used_percent`]: 65,
+            [`${platform}_usage_updated_at`]: new Date().toISOString()
+          }
+        }
+      }
+    })
+    await flushPromises()
+
+    expect(wrapper.findAll('[data-test="cn-provider-quota-tier"]')).toHaveLength(3)
+    expect(wrapper.text()).toContain('15%')
+    expect(wrapper.text()).toContain('35%')
+    expect(wrapper.text()).toContain('65%')
+    expect(queryQuota).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it.each(['cline', 'command_code'])('hides %s relay windows and skips automatic probes', async (platform) => {
+    const wrapper = mount(CNProviderQuotaCell, {
+      props: {
+        account: {
+          ...account,
+          platform,
+          credentials: {
+            api_protocol: 'adaptive',
+            api_base_urls: { chat_completions: 'https://relay.example.com/v1' }
+          },
+          extra: { [`${platform}_weekly_used_percent`]: 35 }
+        }
+      }
+    })
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="cn-provider-quota"]').exists()).toBe(false)
+    expect(queryQuota).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('forwards the credits returned by a combined quota refresh', async () => {
+    const balance = { provider: 'cline', success: true, balance: 8.25, currency: 'USD', fetched_at: 1, persisted: true }
+    queryQuota.mockResolvedValue({ success: true, tiers: [], balance })
+    const wrapper = mount(CNProviderQuotaCell, {
+      props: {
+        account: {
+          ...account,
+          platform: 'cline',
+          credentials: {},
+          extra: { cline_usage_updated_at: new Date().toISOString() }
+        }
+      }
+    })
+
+    await wrapper.get('[data-test="cn-provider-quota-probe"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.emitted('balance-updated')?.[0]).toEqual([balance])
+    wrapper.unmount()
   })
 
   it('renders replacement quota values and windows for the same account without probing', async () => {

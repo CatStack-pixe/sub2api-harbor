@@ -29,6 +29,7 @@ type ProxyQuery struct {
 	withAccounts       *AccountQuery
 	withPrimaryProxies *ProxyQuery
 	withBackupProxy    *ProxyQuery
+	withProxyGroup     *ProxyGroupQuery
 	modifiers          []func(*sql.Selector)
 	// intermediate query (i.e. traversal path).
 	sql  *sql.Selector
@@ -125,6 +126,28 @@ func (_q *ProxyQuery) QueryBackupProxy() *ProxyQuery {
 			sqlgraph.From(proxy.Table, proxy.FieldID, selector),
 			sqlgraph.To(proxy.Table, proxy.FieldID),
 			sqlgraph.Edge(sqlgraph.M2O, false, proxy.BackupProxyTable, proxy.BackupProxyColumn),
+		)
+		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
+		return fromU, nil
+	}
+	return query
+}
+
+// QueryProxyGroup chains the current query on the "proxy_group" edge.
+func (_q *ProxyQuery) QueryProxyGroup() *ProxyGroupQuery {
+	query := (&ProxyGroupClient{config: _q.config}).Query()
+	query.path = func(ctx context.Context) (fromU *sql.Selector, err error) {
+		if err := _q.prepareQuery(ctx); err != nil {
+			return nil, err
+		}
+		selector := _q.sqlQuery(ctx)
+		if err := selector.Err(); err != nil {
+			return nil, err
+		}
+		step := sqlgraph.NewStep(
+			sqlgraph.From(proxy.Table, proxy.FieldID, selector),
+			sqlgraph.To(proxygroup.Table, proxygroup.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, false, proxy.ProxyGroupTable, proxy.ProxyGroupColumn),
 		)
 		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
 		return fromU, nil
@@ -327,6 +350,7 @@ func (_q *ProxyQuery) Clone() *ProxyQuery {
 		withAccounts:       _q.withAccounts.Clone(),
 		withPrimaryProxies: _q.withPrimaryProxies.Clone(),
 		withBackupProxy:    _q.withBackupProxy.Clone(),
+		withProxyGroup:     _q.withProxyGroup.Clone(),
 		// clone intermediate query.
 		sql:  _q.sql.Clone(),
 		path: _q.path,
@@ -455,7 +479,7 @@ func (_q *ProxyQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*Proxy,
 	var (
 		nodes       = []*Proxy{}
 		_spec       = _q.querySpec()
-		loadedTypes = [3]bool{
+		loadedTypes = [4]bool{
 			_q.withAccounts != nil,
 			_q.withPrimaryProxies != nil,
 			_q.withBackupProxy != nil,

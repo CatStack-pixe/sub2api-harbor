@@ -4,6 +4,7 @@
  */
 
 import { apiClient } from '../client'
+import { reactive, watchSyncEffect } from 'vue'
 import { listPlatformIds } from '@/constants/platformCatalog'
 import type { AccountPlatform, AdminUser, UpdateUserRequest, PaginatedResponse, ApiKey } from '@/types'
 
@@ -357,11 +358,16 @@ export async function bindUserAuthIdentity(
 /**
  * Platform quota types
  */
-// 与后端 AllowedQuotaPlatforms 同源：平台清单中的全部具体平台。
+// Preserve fork platforms alongside upstream quota platforms.
 export function platformQuotaPlatforms(): PlatformQuotaPlatform[] {
   return listPlatformIds()
 }
 export type PlatformQuotaPlatform = AccountPlatform
+/** Preserve the existing export for callers that consume a platform array. */
+export const PLATFORM_QUOTA_PLATFORMS: PlatformQuotaPlatform[] = reactive([])
+watchSyncEffect(() => {
+  PLATFORM_QUOTA_PLATFORMS.splice(0, PLATFORM_QUOTA_PLATFORMS.length, ...platformQuotaPlatforms())
+})
 export type PlatformQuotaWindow = 'daily' | 'weekly' | 'monthly'
 
 export interface PlatformQuotaItem {

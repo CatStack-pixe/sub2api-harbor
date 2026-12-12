@@ -24,6 +24,12 @@ func (a *Account) GetAnthropicAPIKeyAuthScheme() string {
 	if a == nil || a.Type != AccountTypeAPIKey {
 		return AnthropicAPIKeyAuthSchemeXAPIKey
 	}
+	if a.IsTokenRhythm() {
+		return AnthropicAPIKeyAuthSchemeAuthorizationBearer
+	}
+	if a.IsSenseAudio() {
+		return AnthropicAPIKeyAuthSchemeAuthorizationBearer
+	}
 	if a.Platform != PlatformAnthropic && !a.RoutesProtocolByInbound() {
 		return AnthropicAPIKeyAuthSchemeXAPIKey
 	}

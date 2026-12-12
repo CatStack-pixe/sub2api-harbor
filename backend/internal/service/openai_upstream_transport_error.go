@@ -75,10 +75,14 @@ func classifyUpstreamTransportError(err error) upstreamTransportErrorClass {
 	return upstreamTransportTransient
 }
 
-// isClientCanceledTransportError reports whether a transport-level failure was
-// caused by the client disconnecting: the request context itself is canceled
-// and the round-trip aborted with context.Canceled. Such a failure says nothing
-// about the upstream, so it is not recorded as an Ops upstream error event.
+// classifyOpenAITransportError is retained as the OpenAI gateway name for the
+// shared transport classifier used by failover handling.
+func classifyOpenAITransportError(err error) upstreamTransportErrorClass {
+	return classifyUpstreamTransportError(err)
+}
+
+// isClientCanceledTransportError identifies a canceled client request rather
+// than a fault in the upstream account or its proxy.
 func isClientCanceledTransportError(ctx context.Context, err error) bool {
 	return errors.Is(err, context.Canceled) && ctx != nil && errors.Is(ctx.Err(), context.Canceled)
 }
@@ -133,17 +137,8 @@ func (s *OpenAIGatewayService) handleOpenAIUpstreamTransportError(ctx context.Co
 		return err
 	}
 
-	switch classifyUpstreamTransportError(err) {
-	case upstreamTransportReachability:
-		// A pool-mode upstream (e.g. a self-hosted cluster restarting) is expected
-		// to come back on its own, so reachability failures only fail the attempt
-		// over instead of cooling the whole pool account down. Rejected proxy
-		// credentials are a local configuration fault and still cool down below.
-		if !account.IsPoolMode() {
-			s.tempUnscheduleOpenAITransportError(ctx, account, safeErr, openAITransportReachabilityCooldown)
-		}
-	case upstreamTransportProxyAuth:
-		s.tempUnscheduleOpenAITransportError(ctx, account, safeErr, openAITransportProxyAuthCooldown)
+	if classifyOpenAITransportError(err).Persistent {
+		s.tempUnscheduleOpenAITransportError(ctx, account, safeErr)
 	}
 
 	// DeepSeek connection resets are commonly transient proxy/upstream blips.

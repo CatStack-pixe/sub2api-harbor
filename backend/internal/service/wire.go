@@ -238,6 +238,7 @@ func ProvideAccountUsageService(
 	identityCache IdentityCache,
 	tlsFPProfileService *TLSFingerprintProfileService,
 	openAIGatewayService *OpenAIGatewayService,
+	upstreamBillingProbeService *UpstreamBillingProbeService,
 	opsService *OpsService,
 ) *AccountUsageService {
 	service := NewAccountUsageService(
@@ -254,6 +255,7 @@ func ProvideAccountUsageService(
 		tlsFPProfileService,
 	)
 	service.agentIdentityWS = openAIGatewayService
+	service.upstreamBillingProbeService = upstreamBillingProbeService
 	if opsService != nil {
 		service.opsMonitoring = opsService
 	}
@@ -312,6 +314,16 @@ func ProvideCNProviderQuotaService(
 	cfg *config.Config,
 ) *CNProviderQuotaService {
 	return NewCNProviderQuotaService(accountRepo, proxyRepo, httpUpstream, cfg)
+}
+
+// ProvideSenseNovaQuotaService constructs the native Token Plan quota probe.
+func ProvideSenseNovaQuotaService(
+	accountRepo AccountRepository,
+	proxyRepo ProxyRepository,
+	httpUpstream HTTPUpstream,
+	cfg *config.Config,
+) *SenseNovaQuotaService {
+	return NewSenseNovaQuotaService(accountRepo, proxyRepo, httpUpstream, cfg)
 }
 
 // ProvideCNProviderBalanceService 构造国产供应商余额探测服务。
@@ -920,6 +932,7 @@ var ProviderSet = wire.NewSet(
 	ProvideOpenAIQuotaAutoResetService,
 	ProvideGrokQuotaService,
 	ProvideCNProviderQuotaService,
+	ProvideSenseNovaQuotaService,
 	ProvideCNProviderBalanceService,
 	ProvideCNProviderBalanceCheckService,
 	ProvideClaudeTokenProvider,
@@ -1067,8 +1080,12 @@ func ProvideChannelMonitorRunner(
 	svc *ChannelMonitorService,
 	settingService *SettingService,
 	quotaFetcher *ChannelMonitorQuotaFetcher,
+	senseNovaQuota *SenseNovaQuotaService,
 ) *ChannelMonitorRunner {
 	r := NewChannelMonitorRunner(svc, settingService)
+	if quotaFetcher != nil {
+		quotaFetcher.SetSenseNovaQuotaService(senseNovaQuota)
+	}
 	if svc != nil {
 		// Ensure runtime reader is set even if ProvideChannelMonitorService
 		// was constructed without settings (tests / alternate providers).

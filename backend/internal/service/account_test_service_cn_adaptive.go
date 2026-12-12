@@ -18,10 +18,8 @@ import (
 const accountTestSuppressCompletionContextKey = "account_test_suppress_completion"
 
 // testCNProviderAdaptiveConnection verifies every native endpoint used by an
-// adaptive account of a provider that routes by inbound protocol. Zhipu uses
-// Chat Completions plus Anthropic; DeepSeek and Kimi additionally use their
-// native Responses endpoints. Endpoints the provider profile does not offer are
-// skipped.
+// adaptive account that routes by inbound protocol. Unsupported profile endpoints
+// are skipped. Existing Kimi accounts bridge Responses unless explicitly configured.
 func (s *AccountTestService) testCNProviderAdaptiveConnection(c *gin.Context, account *Account, modelID string, prompt string) error {
 	requestedModelID := strings.TrimSpace(modelID)
 	if requestedModelID == "" {
@@ -51,7 +49,7 @@ func (s *AccountTestService) testCNProviderAdaptiveConnection(c *gin.Context, ac
 		}
 	}
 
-	if account.SupportsNativeCNResponses() {
+	if account.UsesNativeCNResponses() {
 		if err := s.testCNProviderAdaptiveResponsesConnection(c, account, testModelID, authToken); err != nil {
 			return err
 		}
@@ -174,8 +172,8 @@ func (s *AccountTestService) testCNProviderAdaptiveResponsesConnection(c *gin.Co
 	apiURL := buildOpenAIResponsesURLForPlatform(account.Platform, baseURL)
 
 	payload := createOpenAITestPayload(testModelID, false)
-	// DeepSeek / Kimi / Ollama Cloud native Responses endpoints are stateless and
-	// do not need the OpenAI probe's synthetic instructions.
+	// DeepSeek's native Responses endpoint is stateless and does not need the
+	// OpenAI probe's synthetic instructions.
 	delete(payload, "instructions")
 	payloadBytes, _ := json.Marshal(payload)
 	payloadBytes, payloadErr := normalizeDeepSeekResponsesRequestBody(account, payloadBytes)

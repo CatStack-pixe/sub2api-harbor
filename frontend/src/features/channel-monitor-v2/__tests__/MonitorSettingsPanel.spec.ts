@@ -71,7 +71,12 @@ async function add(wrapper: Awaited<ReturnType<typeof panel>>, platform: string)
 beforeEach(() => {
   vi.clearAllMocks()
   mocks.groups.mockResolvedValue([])
-  mocks.updateConfig.mockImplementation(async (value) => JSON.parse(JSON.stringify(value)))
+  mocks.updateConfig.mockImplementation(async (value: MonitorConfig) => {
+    const saved = JSON.parse(JSON.stringify(value)) as MonitorConfig
+    saved.version += 1
+    saved.platforms.sort((left, right) => left.platform.localeCompare(right.platform))
+    return saved
+  })
 })
 
 describe('MonitorSettingsPanel platform configuration', () => {
@@ -106,7 +111,8 @@ describe('MonitorSettingsPanel platform configuration', () => {
     const persisted = mocks.updateConfig.mock.results[0].value
     wrapper.unmount()
     const reloaded = await panel(await persisted)
-    expect((reloaded.findAll('input[type="text"]').at(-1)!.element as HTMLInputElement).value).toBe('deepseek-chat, deepseek-reasoner')
+    expect(reloaded.findAll('input[type="text"]').map(input => (input.element as HTMLInputElement).value))
+      .toContain('deepseek-chat, deepseek-reasoner')
     expect(reloaded.findComponent(Select).props('options')).not.toContainEqual(
       expect.objectContaining({ value: 'deepseek' })
     )
@@ -138,6 +144,40 @@ describe('MonitorSettingsPanel platform configuration', () => {
     )
     expect(wrapper.findAll('input[type="text"]')).toHaveLength(2)
     expect(button(wrapper, 'save').attributes('disabled')).toBeDefined()
+    wrapper.unmount()
+  })
+
+  it('uses the canonical server version for a second save', async () => {
+    const wrapper = await panel()
+    await add(wrapper, 'kimi')
+    await button(wrapper, 'save').trigger('click')
+    await flushPromises()
+    await add(wrapper, 'deepseek')
+    await button(wrapper, 'save').trigger('click')
+    await flushPromises()
+
+    expect(mocks.updateConfig.mock.calls.map(([value]) => value.version)).toEqual([2, 3])
+    expect(button(wrapper, 'save').attributes('disabled')).toBeDefined()
+    wrapper.unmount()
+  })
+
+  it('reloads the canonical configuration after a version conflict', async () => {
+    const wrapper = await panel()
+    const current = { ...config(), version: 8 }
+    mocks.getConfig.mockResolvedValueOnce(current)
+    mocks.updateConfig.mockRejectedValueOnce({
+      response: { status: 409, data: { message: 'configuration version conflict' } }
+    })
+    await add(wrapper, 'minimax')
+    await button(wrapper, 'save').trigger('click')
+    await flushPromises()
+    expect(mocks.showError).toHaveBeenCalledOnce()
+    expect(button(wrapper, 'save').attributes('disabled')).toBeDefined()
+
+    await add(wrapper, 'kimi')
+    await button(wrapper, 'save').trigger('click')
+    await flushPromises()
+    expect(mocks.updateConfig.mock.calls[1][0].version).toBe(8)
     wrapper.unmount()
   })
 

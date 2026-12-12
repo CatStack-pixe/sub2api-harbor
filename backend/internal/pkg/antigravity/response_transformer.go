@@ -97,10 +97,6 @@ func TransformGeminiToClaudeWithOptions(geminiResp []byte, originalModel string,
 		v1Resp.ModelVersion = directResp.ModelVersion
 	}
 
-	if len(v1Resp.Response.Candidates) > 0 && v1Resp.Response.Candidates[0].FinishReason == "MALFORMED_FUNCTION_CALL" {
-		return nil, nil, ErrMalformedFunctionCall
-	}
-
 	// 使用处理器转换
 	processor := NewNonStreamingProcessor()
 	processor.dropTextSignatures = opts.DropTextSignatures
