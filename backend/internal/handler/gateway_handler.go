@@ -1250,6 +1250,14 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 							_ = h.antigravityGatewayService.WriteMappedClaudeError(c, account, promptTooLongErr.StatusCode, promptTooLongErr.RequestID, promptTooLongErr.Body)
 							return
 						}
+						if !service.GroupOwnersMatch(apiKey.Group, fallbackGroup) {
+							reqLog.Warn("gateway.fallback_group_owner_mismatch",
+								zap.Int64("fallback_group_id", fallbackGroup.ID),
+								zap.Any("source_group_id", apiKey.GroupID),
+							)
+							_ = h.antigravityGatewayService.WriteMappedClaudeError(c, account, http.StatusForbidden, promptTooLongErr.RequestID, promptTooLongErr.Body)
+							return
+						}
 						fallbackAPIKey := cloneAPIKeyWithGroup(apiKey, fallbackGroup)
 						if err := h.billingCacheService.CheckBillingEligibility(c.Request.Context(), fallbackAPIKey.User, fallbackAPIKey, fallbackGroup, nil, service.PlatformFromAPIKey(fallbackAPIKey)); err != nil {
 							status, code, message, retryAfter := billingErrorDetails(err)

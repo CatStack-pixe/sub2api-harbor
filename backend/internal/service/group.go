@@ -168,6 +168,19 @@ func (g *Group) IsActive() bool {
 	return g.Status == StatusActive
 }
 
+// GroupOwnersMatch reports whether two groups belong to the same ownership
+// scope. A nil owner is the platform-owned scope; two nil owners therefore
+// match, while a platform-owned group and a user-owned group do not.
+func GroupOwnersMatch(left, right *Group) bool {
+	if left == nil || right == nil {
+		return false
+	}
+	if left.OwnerUserID == nil || right.OwnerUserID == nil {
+		return left.OwnerUserID == nil && right.OwnerUserID == nil
+	}
+	return *left.OwnerUserID == *right.OwnerUserID
+}
+
 func (g *Group) IsSubscriptionType() bool {
 	return g.SubscriptionType == SubscriptionTypeSubscription
 }

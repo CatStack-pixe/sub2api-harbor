@@ -25,20 +25,17 @@
         <label v-if="form.platform === 'tokenrhythm'" class="block"><span class="input-label">{{ t('privatePool.cookie') }}</span>
           <input v-model="form.cookie" class="input" type="password" autocomplete="new-password">
         </label>
-        <fieldset class="space-y-2"><legend class="input-label">{{ t('privatePool.groups') }}</legend>
-          <label v-for="group in compatibleGroups" :key="group.id" class="flex items-center gap-2 text-sm">
-            <input v-model="form.group_ids" type="checkbox" :value="group.id" :disabled="!isCompatible(group.platform)">
-            <span :class="{ 'opacity-50': !isCompatible(group.platform) }">{{ group.name }} · {{ group.platform }}</span>
-          </label>
-          <p v-if="!compatibleGroups.length" class="text-xs text-amber-600">{{ t('privatePool.needGroup') }}</p>
-        </fieldset>
-        <label class="block"><span class="input-label">{{ t('privatePool.proxy') }}</span>
-          <select v-model.number="form.proxy_id" class="input" required>
-            <option :value="0" disabled>{{ t('common.selectOption') }}</option>
-            <option v-for="proxy in proxies.filter(item => item.status === 'active')" :key="proxy.id" :value="proxy.id">{{ proxy.name }}</option>
-          </select>
+        <GroupSelector
+          v-model="form.group_ids"
+          :groups="selectorGroups"
+          searchable
+        />
+        <p v-if="!selectorGroups.length" class="text-xs text-amber-600">{{ t('privatePool.needGroup') }}</p>
+        <div class="block">
+          <label class="input-label">{{ t('privatePool.proxy') }}</label>
+          <ProxySelector v-model="form.proxy_id" :proxies="activeProxies" :testing-enabled="false" />
           <span class="input-hint">{{ t('privatePool.proxyRequired') }}</span>
-        </label>
+        </div>
       </template>
       <template v-else-if="kind === 'proxies'">
         <label class="block"><span class="input-label">{{ t('privatePool.protocol') }}</span>
@@ -82,8 +79,10 @@ import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { privatePoolAPI as api } from '@/api/privatePool'
 import BaseDialog from '@/components/common/BaseDialog.vue'
+import GroupSelector from '@/components/common/GroupSelector.vue'
+import ProxySelector from '@/components/common/ProxySelector.vue'
 import { useAppStore } from '@/stores/app'
-import type { ProxyProtocol } from '@/types'
+import type { Group, Proxy, ProxyProtocol } from '@/types'
 import type { PoolAccount, PoolGroup, PoolInputs, PoolProxy, PoolProxyGroup, PoolResource, PoolRow } from '@/types/privatePool'
 
 const props = defineProps<{
@@ -99,10 +98,30 @@ const blank = () => ({ name: '', platform: '', api_key: '', cookie: '', group_id
   protocol: 'http' as ProxyProtocol, host: '', port: 1080, username: '', password: '', proxy_group_id: 0 })
 const form = reactive(blank())
 const compatibleGroups = computed(() => props.groups)
+const selectorGroups = computed(() => compatibleGroups.value
+  .filter(group => isCompatible(group.platform))
+  .map(group => ({
+    ...group,
+    description: null,
+    rate_multiplier: 1,
+    subscription_type: 'standard' as const
+  })) as unknown as Group[])
+const activeProxies = computed(() => props.proxies
+  .filter(proxy => proxy.status === 'active')
+  .map(proxy => ({
+    ...proxy,
+    username: proxy.username ?? null,
+    status: 'active' as const,
+    expires_at: null,
+    fallback_mode: 'none' as const,
+    expiry_warn_days: 0,
+    proxy_group_name: null
+  })) as unknown as Proxy[])
 const readyAccount = computed(() => props.kind !== 'accounts' || (
   (props.row || form.api_key.trim()) && form.platform && form.group_ids.some(id => isCompatible(
     compatibleGroups.value.find(group => group.id === id)?.platform ?? ''
-  )) && form.proxy_id > 0
+  ) && selectorGroups.value.some(group => group.id === id)) &&
+  activeProxies.value.some(proxy => proxy.id === form.proxy_id)
 ))
 function isCompatible(platform: string) { return !form.platform || platform === form.platform }
 
@@ -125,7 +144,7 @@ watch(() => [props.row, props.kind] as const, ([row, kind]) => {
 }, { immediate: true })
 
 async function save() {
-  if (saving.value || !form.name.trim()) return
+  if (saving.value || !form.name.trim() || (props.kind === 'accounts' && !readyAccount.value)) return
   saving.value = true
   try {
     const kind = props.kind

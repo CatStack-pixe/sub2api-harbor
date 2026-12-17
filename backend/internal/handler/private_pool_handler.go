@@ -246,8 +246,12 @@ func (h *PrivatePoolHandler) Accounts(c *gin.Context) {
 	if !ok {
 		return
 	}
-	rows, err := h.db.QueryContext(c.Request.Context(), `SELECT id,name,platform,type,status,proxy_id,concurrency,priority,last_used_at,created_at
-		FROM accounts WHERE owner_user_id=$1 AND deleted_at IS NULL ORDER BY id DESC`, owner)
+	rows, err := h.db.QueryContext(c.Request.Context(), `SELECT a.id,a.name,a.platform,a.type,a.status,a.proxy_id,a.concurrency,a.priority,a.last_used_at,a.created_at,
+		COALESCE((SELECT string_agg(ag.group_id::text, ',' ORDER BY ag.group_id)
+			FROM account_groups ag JOIN groups g ON g.id=ag.group_id
+				AND g.owner_user_id=a.owner_user_id AND g.deleted_at IS NULL
+			WHERE ag.account_id=a.id), '')
+		FROM accounts a WHERE a.owner_user_id=$1 AND a.deleted_at IS NULL ORDER BY a.id DESC`, owner)
 	if err != nil {
 		response.Error(c, 500, "Unable to list private accounts")
 		return
@@ -260,15 +264,26 @@ func (h *PrivatePoolHandler) Accounts(c *gin.Context) {
 		var proxyID sql.NullInt64
 		var concurrency, priority int
 		var last, created any
-		if err := rows.Scan(&id, &name, &platform, &typ, &status, &proxyID, &concurrency, &priority, &last, &created); err != nil {
+		var groupIDsRaw string
+		if err := rows.Scan(&id, &name, &platform, &typ, &status, &proxyID, &concurrency, &priority, &last, &created, &groupIDsRaw); err != nil {
 			response.Error(c, 500, "Unable to list private accounts")
 			return
+		}
+		groupIDs := make([]int64, 0)
+		for _, rawID := range strings.Split(groupIDsRaw, ",") {
+			if rawID == "" {
+				continue
+			}
+			groupID, parseErr := strconv.ParseInt(rawID, 10, 64)
+			if parseErr == nil && groupID > 0 {
+				groupIDs = append(groupIDs, groupID)
+			}
 		}
 		var p any
 		if proxyID.Valid {
 			p = proxyID.Int64
 		}
-		items = append(items, map[string]any{"id": id, "name": name, "platform": platform, "type": typ, "status": status, "proxy_id": p, "concurrency": concurrency, "priority": priority, "last_used_at": last, "created_at": created})
+		items = append(items, map[string]any{"id": id, "name": name, "platform": platform, "type": typ, "status": status, "proxy_id": p, "group_ids": groupIDs, "concurrency": concurrency, "priority": priority, "last_used_at": last, "created_at": created})
 	}
 	if rows.Err() != nil {
 		response.Error(c, 500, "Unable to list private accounts")

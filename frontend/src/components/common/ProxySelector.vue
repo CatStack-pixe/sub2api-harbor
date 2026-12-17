@@ -38,7 +38,7 @@
             />
           </div>
           <button
-            v-if="matchingProxies.length > 0"
+            v-if="testingEnabled && matchingProxies.length > 0"
             type="button"
             @click.stop="handleBatchTest"
             :disabled="batchTesting || matchingProxies.length > MAX_VISIBLE_PROXIES"
@@ -145,6 +145,7 @@
 
             <!-- Individual test button -->
             <button
+              v-if="testingEnabled"
               type="button"
               @click.stop="handleTestProxy(proxy)"
               :disabled="testingProxyIds.has(proxy.id)"
@@ -227,10 +228,12 @@ interface Props {
   modelValue: number | null
   proxies: Proxy[]
   disabled?: boolean
+  testingEnabled?: boolean
 }
 
 const props = withDefaults(defineProps<Props>(), {
-  disabled: false
+  disabled: false,
+  testingEnabled: true
 })
 
 const emit = defineEmits<{
@@ -349,7 +352,7 @@ const selectOption = (value: number | null) => {
 }
 
 const handleTestProxy = async (proxy: Proxy) => {
-  if (testingProxyIds.has(proxy.id)) return
+  if (!props.testingEnabled || testingProxyIds.has(proxy.id)) return
 
   testingProxyIds.add(proxy.id)
   try {
@@ -366,6 +369,7 @@ const handleTestProxy = async (proxy: Proxy) => {
 }
 
 const handleBatchTest = async () => {
+  if (!props.testingEnabled) return
   const targets = matchingProxies.value
   if (
     batchTesting.value ||
