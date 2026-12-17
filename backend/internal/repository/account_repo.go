@@ -3535,6 +3535,7 @@ type accountGroupQueryOptions struct {
 func (r *accountRepository) queryAccountsByGroup(ctx context.Context, groupID int64, opts accountGroupQueryOptions) ([]service.Account, error) {
 	group, err := r.client.Group.Query().
 		Where(dbgroup.IDEQ(groupID)).
+		Select(dbgroup.FieldOwnerUserID).
 		Only(ctx)
 	if err != nil {
 		return nil, err

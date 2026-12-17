@@ -96,6 +96,8 @@ func accountToPluginInfo(account *Account) PluginAccountInfo {
 //     credential surface exactly what the outbound-identity channel already
 //     exposes. (Extra and the proxy — including its password, which is already
 //     handed out via the resolved ProxyURL — are intentionally NOT stripped.)
+//   - OwnerUserID: tenant ownership metadata is internal to Sub2API and is not
+//     part of the plugin's scoped readable-account contract.
 //   - Groups / AccountGroups: relational graphs with *Group/*Account
 //     back-references. encoding/json does NOT detect reference cycles and would
 //     recurse into a stack-overflow panic if the reverse relation is ever
@@ -109,6 +111,7 @@ func accountReadableSnapshotJSON(account *Account) []byte {
 	}
 	clone := *account
 	clone.Credentials = nil
+	clone.OwnerUserID = nil
 	clone.Groups = nil
 	clone.AccountGroups = nil
 	data, err := json.Marshal(&clone)

@@ -26,6 +26,8 @@ func TestListModelAvailabilityCandidates_GroupQueryIgnoresTransientState(t *test
 	t.Cleanup(func() { _ = client.Close() })
 	repo := newAccountRepositoryWithSQL(client, db, nil)
 
+	mock.ExpectQuery("private pool group owner").
+		WillReturnRows(sqlmock.NewRows([]string{"owner_user_id"}).AddRow(nil))
 	mock.ExpectQuery("model availability candidates").
 		WillReturnRows(sqlmock.NewRows([]string{"id"}))
 	groupID := int64(42)
