@@ -970,6 +970,13 @@ func (s *GatewayService) resolveGatewayGroup(ctx context.Context, groupID *int64
 		if group.FallbackGroupID == nil {
 			return nil, nil, ErrClaudeCodeOnly
 		}
+		fallbackGroup, err := s.resolveGroupByID(ctx, *group.FallbackGroupID)
+		if err != nil {
+			return nil, nil, err
+		}
+		if !GroupOwnersMatch(group, fallbackGroup) {
+			return nil, nil, fmt.Errorf("fallback group ownership mismatch")
+		}
 		currentID = *group.FallbackGroupID
 	}
 }

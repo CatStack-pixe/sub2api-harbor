@@ -18,9 +18,9 @@ func TestPrivatePoolGroupOwnersMatch(t *testing.T) {
 	privateA := &service.Group{OwnerUserID: &ownerA}
 	privateAOther := &service.Group{OwnerUserID: &ownerB}
 
-	require.True(t, privatePoolGroupOwnersMatch(publicGroup, publicGroup))
-	require.True(t, privatePoolGroupOwnersMatch(privateA, privateA))
-	require.False(t, privatePoolGroupOwnersMatch(publicGroup, privateA))
-	require.False(t, privatePoolGroupOwnersMatch(privateA, publicGroup))
-	require.False(t, privatePoolGroupOwnersMatch(privateA, privateAOther))
+	require.True(t, service.GroupOwnersMatch(publicGroup, publicGroup))
+	require.True(t, service.GroupOwnersMatch(privateA, privateA))
+	require.False(t, service.GroupOwnersMatch(publicGroup, privateA))
+	require.False(t, service.GroupOwnersMatch(privateA, publicGroup))
+	require.False(t, service.GroupOwnersMatch(privateA, privateAOther))
 }

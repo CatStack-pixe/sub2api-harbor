@@ -1250,7 +1250,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 							_ = h.antigravityGatewayService.WriteMappedClaudeError(c, account, promptTooLongErr.StatusCode, promptTooLongErr.RequestID, promptTooLongErr.Body)
 							return
 						}
-						if !privatePoolGroupOwnersMatch(apiKey.Group, fallbackGroup) {
+						if !service.GroupOwnersMatch(apiKey.Group, fallbackGroup) {
 							reqLog.Warn("gateway.fallback_group_owner_mismatch",
 								zap.Int64("fallback_group_id", fallbackGroup.ID),
 								zap.Any("source_group_id", apiKey.GroupID),
@@ -1961,16 +1961,6 @@ func cloneAPIKeyWithGroup(apiKey *service.APIKey, group *service.Group) *service
 	cloned.GroupID = &groupID
 	cloned.Group = group
 	return &cloned
-}
-
-func privatePoolGroupOwnersMatch(source, fallback *service.Group) bool {
-	if source == nil || fallback == nil {
-		return false
-	}
-	if source.OwnerUserID == nil || fallback.OwnerUserID == nil {
-		return source.OwnerUserID == nil && fallback.OwnerUserID == nil
-	}
-	return *source.OwnerUserID == *fallback.OwnerUserID
 }
 
 // Usage handles getting account balance and usage statistics for CC Switch integration
