@@ -97,7 +97,7 @@ func TestAPIKeyAuthSnapshotPreservesPrivatePoolOwnershipRoundtrip(t *testing.T) 
 	ownerID := int64(901)
 	apiKey := &APIKey{
 		ID: 902, UserID: ownerID, Key: "sk-private-pool-roundtrip", Status: StatusActive,
-		User: &User{ID: ownerID, Status: StatusActive, PrivatePoolEnabled: true},
+		User:  &User{ID: ownerID, Status: StatusActive, PrivatePoolEnabled: true},
 		Group: &Group{ID: 903, Name: "private-pool-roundtrip", Platform: PlatformAnthropic, Status: StatusActive, OwnerUserID: &ownerID},
 	}
 	svc := &APIKeyService{}
@@ -113,5 +113,5 @@ func TestAPIKeyAuthSnapshotPreservesPrivatePoolOwnershipRoundtrip(t *testing.T) 
 	require.True(t, used)
 	require.True(t, materialized.User.PrivatePoolEnabled)
 	require.NotNil(t, materialized.Group.OwnerUserID)
-	require.Equal(ownerID, *materialized.Group.OwnerUserID)
+	require.Equal(t, ownerID, *materialized.Group.OwnerUserID)
 }
