@@ -48,7 +48,10 @@ export const privatePoolAPI = {
   async importRows(kind: ImportResource, rows: PoolImport, dryRun: boolean) {
     const items = kind === 'accounts' ? rows.accounts : rows.proxies
     const report: ImportReport = { created: 0, reused: 0, failed: 0, errors: [] }
-    if (dryRun) return report
+    if (dryRun) {
+      report.created = items.length
+      return report
+    }
 
     for (const [index, item] of items.entries()) {
       try {

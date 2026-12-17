@@ -154,13 +154,12 @@ async function parseFiles(): Promise<PoolImport> {
             api_key: apiKey, ...(cookie ? { tokenrhythm_cookie: cookie } : {})
           }, group_ids: Array.isArray(item.group_ids) ? item.group_ids.filter(Number.isSafeInteger) as number[] : [],
           proxy_id: Number.isSafeInteger(item.proxy_id) && Number(item.proxy_id) > 0
-            ? Number(item.proxy_id) : proxyId.value || undefined,
-          proxy_key: text(item.proxy_key) || undefined
+            ? Number(item.proxy_id) : proxyId.value || undefined
         }
         if (groupId.value && props.groups.some(group => group.id === groupId.value && group.platform === platform)) account.group_ids = [groupId.value]
         if (!account.group_ids.length || account.group_ids.some(id => !props.groups.some(group => group.id === id && group.platform === platform))) throw new Error()
         if (account.proxy_id && !props.proxies.some(proxy => proxy.id === account.proxy_id)) throw new Error()
-        if (!account.proxy_id && !account.proxy_key) throw new Error()
+        if (!account.proxy_id) throw new Error()
         accounts.push(account)
         void index
       })

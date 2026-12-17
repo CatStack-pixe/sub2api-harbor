@@ -782,13 +782,32 @@ func (h *PrivatePoolHandler) UpdateProxy(c *gin.Context) {
 
 func privatePoolProxyHostAllowed(_ context.Context, host string) bool {
 	host = strings.TrimSpace(host)
-	if urlvalidator.IsBlockedHost(host) {
+	ip := net.ParseIP(host)
+	if ip == nil || !ip.IsGlobalUnicast() || urlvalidator.IsBlockedHost(host) {
 		return false
 	}
-	if net.ParseIP(host) != nil {
-		return true
+	if ip4 := ip.To4(); ip4 != nil {
+		if urlvalidator.IsBlockedHost(ip4.String()) {
+			return false
+		}
+		for _, block := range []string{
+			"100.64.0.0/10", "192.0.0.0/24", "192.0.2.0/24",
+			"198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "240.0.0.0/4",
+		} {
+			_, network, _ := net.ParseCIDR(block)
+			if network.Contains(ip4) {
+				return false
+			}
+		}
+	} else if ip6 := ip.To16(); ip6 != nil {
+		_, documentation, _ := net.ParseCIDR("2001:db8::/32")
+		if documentation.Contains(ip6) {
+			return false
+		}
 	}
-	return urlvalidator.ValidateResolvedIP(host) == nil
+	// Only literal public IPs are accepted, so DNS rebinding cannot change the
+	// destination between input validation and the outbound proxy connection.
+	return true
 }
 
 func nullableString(value *string) any {
