@@ -92,3 +92,26 @@ func TestAPIKeyAuthSnapshotGroupForceOpenAIUltrafastRoundtrip(t *testing.T) {
 	require.True(t, materialized.Group.ForceOpenAIUltrafast)
 	require.False(t, materialized.Group.ForceOpenAIFast)
 }
+
+func TestAPIKeyAuthSnapshotPreservesPrivatePoolOwnershipRoundtrip(t *testing.T) {
+	ownerID := int64(901)
+	apiKey := &APIKey{
+		ID: 902, UserID: ownerID, Key: "sk-private-pool-roundtrip", Status: StatusActive,
+		User:  &User{ID: ownerID, Status: StatusActive, PrivatePoolEnabled: true},
+		Group: &Group{ID: 903, Name: "private-pool-roundtrip", Platform: PlatformAnthropic, Status: StatusActive, OwnerUserID: &ownerID},
+	}
+	svc := &APIKeyService{}
+	payload, err := json.Marshal(&APIKeyAuthCacheEntry{Snapshot: svc.snapshotFromAPIKey(context.Background(), apiKey)})
+	require.NoError(t, err)
+	require.Contains(t, string(payload), `"private_pool_enabled":true`)
+	require.Contains(t, string(payload), `"owner_user_id":901`)
+	var cached APIKeyAuthCacheEntry
+	require.NoError(t, json.Unmarshal(payload, &cached))
+
+	materialized, used, err := svc.applyAuthCacheEntry(apiKey.Key, &cached)
+	require.NoError(t, err)
+	require.True(t, used)
+	require.True(t, materialized.User.PrivatePoolEnabled)
+	require.NotNil(t, materialized.Group.OwnerUserID)
+	require.Equal(t, ownerID, *materialized.Group.OwnerUserID)
+}

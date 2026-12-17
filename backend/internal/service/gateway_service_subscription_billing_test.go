@@ -83,3 +83,31 @@ func TestBuildUsageBillingCommand_SubscriptionAppliesRateMultiplier(t *testing.T
 		})
 	}
 }
+
+func TestBuildUsageBillingCommand_PrivatePoolSkipsUserBalance(t *testing.T) {
+	t.Parallel()
+
+	groupID := int64(7)
+	p := &postUsageBillingParams{
+		Cost:            &CostBreakdown{TotalCost: 1, ActualCost: 2},
+		User:            &User{ID: 1},
+		APIKey:          &APIKey{ID: 2, GroupID: &groupID, Quota: 10, RateLimit5h: 10},
+		APIKeyService:   &apiKeyQuotaUpdaterStub{},
+		Account:         &Account{ID: 3},
+		PrivatePoolBill: true,
+	}
+
+	cmd := buildUsageBillingCommand("req-private-pool", nil, p)
+	if cmd == nil {
+		t.Fatal("buildUsageBillingCommand returned nil")
+	}
+	if cmd.BalanceCost != 0 {
+		t.Errorf("BalanceCost = %v, want 0 for private pool usage", cmd.BalanceCost)
+	}
+	if cmd.APIKeyQuotaCost != 2 {
+		t.Errorf("APIKeyQuotaCost = %v, want 2 to retain the API key usage limit", cmd.APIKeyQuotaCost)
+	}
+	if cmd.APIKeyRateLimitCost != 2 {
+		t.Errorf("APIKeyRateLimitCost = %v, want 2 to retain the API key rate limit", cmd.APIKeyRateLimitCost)
+	}
+}

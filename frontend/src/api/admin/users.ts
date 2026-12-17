@@ -244,6 +244,22 @@ export async function toggleStatus(id: number, status: 'active' | 'disabled'): P
   return update(id, { status })
 }
 
+export interface PrivatePoolEntitlement {
+  user_id: number
+  private_pool_enabled: boolean
+}
+
+export async function setPrivatePoolEntitlement(
+  id: number,
+  enabled: boolean
+): Promise<PrivatePoolEntitlement> {
+  const { data } = await apiClient.put<PrivatePoolEntitlement>(
+    `/admin/users/${id}/private-pool-entitlement`,
+    { enabled }
+  )
+  return data
+}
+
 /**
  * Get user's API keys
  * @param id - User ID
@@ -448,6 +464,7 @@ export const usersAPI = {
   findBlacklistedEmailUsers,
   batchDisable,
   toggleStatus,
+  setPrivatePoolEntitlement,
   getUserApiKeys,
   getUserUsageStats,
   getUserBalanceHistory,

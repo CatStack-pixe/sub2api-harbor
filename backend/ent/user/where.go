@@ -85,6 +85,11 @@ func Role(v string) predicate.User {
 	return predicate.User(sql.FieldEQ(FieldRole, v))
 }
 
+// PrivatePoolEnabled applies equality check predicate on the "private_pool_enabled" field. It's identical to PrivatePoolEnabledEQ.
+func PrivatePoolEnabled(v bool) predicate.User {
+	return predicate.User(sql.FieldEQ(FieldPrivatePoolEnabled, v))
+}
+
 // Balance applies equality check predicate on the "balance" field. It's identical to BalanceEQ.
 func Balance(v float64) predicate.User {
 	return predicate.User(sql.FieldEQ(FieldBalance, v))
@@ -503,6 +508,16 @@ func RoleEqualFold(v string) predicate.User {
 // RoleContainsFold applies the ContainsFold predicate on the "role" field.
 func RoleContainsFold(v string) predicate.User {
 	return predicate.User(sql.FieldContainsFold(FieldRole, v))
+}
+
+// PrivatePoolEnabledEQ applies the EQ predicate on the "private_pool_enabled" field.
+func PrivatePoolEnabledEQ(v bool) predicate.User {
+	return predicate.User(sql.FieldEQ(FieldPrivatePoolEnabled, v))
+}
+
+// PrivatePoolEnabledNEQ applies the NEQ predicate on the "private_pool_enabled" field.
+func PrivatePoolEnabledNEQ(v bool) predicate.User {
+	return predicate.User(sql.FieldNEQ(FieldPrivatePoolEnabled, v))
 }
 
 // BalanceEQ applies the EQ predicate on the "balance" field.

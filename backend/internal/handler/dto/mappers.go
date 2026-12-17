@@ -15,6 +15,7 @@ func UserFromServiceShallow(u *service.User) *User {
 	}
 	return &User{
 		ID:                         u.ID,
+		PrivatePoolEnabled:         u.PrivatePoolEnabled,
 		Email:                      u.Email,
 		Username:                   u.Username,
 		Role:                       u.Role,
@@ -183,6 +184,7 @@ func GroupFromServiceAdmin(g *service.Group) *AdminGroup {
 func groupFromServiceBase(g *service.Group) Group {
 	return Group{
 		ID:                              g.ID,
+		OwnerUserID:                     g.OwnerUserID,
 		Name:                            g.Name,
 		Description:                     g.Description,
 		I18n:                            g.I18n,
@@ -256,6 +258,7 @@ func AccountFromServiceShallow(a *service.Account) *Account {
 	}
 	out := &Account{
 		ID:                      a.ID,
+		OwnerUserID:             a.OwnerUserID,
 		Name:                    a.Name,
 		Notes:                   a.Notes,
 		Platform:                a.Platform,

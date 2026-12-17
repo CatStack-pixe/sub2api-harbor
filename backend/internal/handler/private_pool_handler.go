@@ -1,0 +1,1005 @@
+package handler
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"net"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
+	mw "github.com/Wei-Shaw/sub2api/internal/server/middleware"
+	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/Wei-Shaw/sub2api/internal/util/urlvalidator"
+	"github.com/gin-gonic/gin"
+)
+
+// PrivatePoolHandler exposes the user's management view. Every SQL statement
+// scopes resource access by the JWT subject; credential columns are never selected.
+type PrivatePoolHandler struct{ db *sql.DB }
+
+func NewPrivatePoolHandler(db *sql.DB) *PrivatePoolHandler { return &PrivatePoolHandler{db: db} }
+
+func (h *PrivatePoolHandler) owner(c *gin.Context) (int64, bool) {
+	subject, ok := mw.GetAuthSubjectFromContext(c)
+	if !ok {
+		response.Unauthorized(c, "User not authenticated")
+		return 0, false
+	}
+	var enabled bool
+	if err := h.db.QueryRowContext(c.Request.Context(),
+		`SELECT private_pool_enabled FROM users WHERE id=$1 AND deleted_at IS NULL`, subject.UserID).Scan(&enabled); err != nil {
+		response.Error(c, http.StatusInternalServerError, "Unable to check private pool access")
+		return 0, false
+	}
+	if !enabled {
+		response.Error(c, http.StatusForbidden, "Private pool is not enabled")
+		return 0, false
+	}
+	return subject.UserID, true
+}
+
+type privateGroupInput struct {
+	Name        string  `json:"name"`
+	Platform    string  `json:"platform"`
+	Description *string `json:"description"`
+	Status      string  `json:"status"`
+}
+
+// Groups returns only the caller's private groups.
+func (h *PrivatePoolHandler) Groups(c *gin.Context) {
+	owner, ok := h.owner(c)
+	if !ok {
+		return
+	}
+	rows, err := h.db.QueryContext(c.Request.Context(),
+		`SELECT id,name,platform,COALESCE(description,''),status,created_at,updated_at,
+			(SELECT count(*) FROM account_groups ag JOIN accounts a ON a.id=ag.account_id
+			 WHERE ag.group_id=groups.id AND a.owner_user_id=groups.owner_user_id)
+		 FROM groups WHERE owner_user_id=$1 AND deleted_at IS NULL ORDER BY id DESC`, owner)
+	if err != nil {
+		response.Error(c, 500, "Unable to list private groups")
+		return
+	}
+	defer func() { _ = rows.Close() }()
+	items := make([]map[string]any, 0)
+	for rows.Next() {
+		var id int64
+		var name, platform, description, status string
+		var created, updated any
+		var accountCount int64
+		if err := rows.Scan(&id, &name, &platform, &description, &status, &created, &updated, &accountCount); err != nil {
+			response.Error(c, 500, "Unable to list private groups")
+			return
+		}
+		items = append(items, map[string]any{"id": id, "name": name, "platform": platform, "description": description, "status": status, "created_at": created, "updated_at": updated, "account_count": accountCount})
+	}
+	if rows.Err() != nil {
+		response.Error(c, 500, "Unable to list private groups")
+		return
+	}
+	respondPrivateList(c, items)
+}
+
+// AdminSetEntitlement is mounted below the authenticated admin user routes.
+// The user ID and enable flag are supplied by the admin endpoint, never by the
+// private-pool user API.
+func (h *PrivatePoolHandler) AdminSetEntitlement(c *gin.Context) {
+	id, valid := pathID(c)
+	if !valid {
+		return
+	}
+	var in struct {
+		Enabled bool `json:"enabled"`
+	}
+	if err := c.ShouldBindJSON(&in); err != nil {
+		response.BadRequest(c, "Invalid entitlement")
+		return
+	}
+	result, err := h.db.ExecContext(c.Request.Context(),
+		`UPDATE users SET private_pool_enabled=$1,updated_at=NOW() WHERE id=$2 AND deleted_at IS NULL`,
+		in.Enabled, id)
+	if err != nil {
+		response.Error(c, http.StatusInternalServerError, "Unable to update private pool entitlement")
+		return
+	}
+	n, _ := result.RowsAffected()
+	if n == 0 {
+		response.Error(c, http.StatusNotFound, "User not found")
+		return
+	}
+	response.Success(c, map[string]any{"user_id": id, "private_pool_enabled": in.Enabled})
+}
+
+func (h *PrivatePoolHandler) CreateGroup(c *gin.Context) {
+	owner, ok := h.owner(c)
+	if !ok {
+		return
+	}
+	var in privateGroupInput
+	if err := c.ShouldBindJSON(&in); err != nil {
+		response.BadRequest(c, "Invalid group")
+		return
+	}
+	in.Name = strings.TrimSpace(in.Name)
+	in.Platform = strings.ToLower(strings.TrimSpace(in.Platform))
+	if len(in.Name) < 1 || len(in.Name) > 100 || service.ValidateGroupPlatform(in.Platform) != nil {
+		response.BadRequest(c, "Name and platform are required")
+		return
+	}
+	status := in.Status
+	if status == "" {
+		status = "active"
+	}
+	if status != "active" && status != "disabled" {
+		response.BadRequest(c, "Invalid status")
+		return
+	}
+	var id int64
+	err := h.db.QueryRowContext(c.Request.Context(), `INSERT INTO groups(owner_user_id,name,platform,description,status,is_exclusive)
+		VALUES($1,$2,$3,$4,$5,TRUE) RETURNING id`, owner, in.Name, in.Platform, in.Description, status).Scan(&id)
+	if err != nil {
+		response.Error(c, 409, "Group conflicts with an existing group")
+		return
+	}
+	if err := enqueuePrivatePoolRebuildDB(c.Request.Context(), h.db); err != nil {
+		response.Error(c, http.StatusInternalServerError, "Unable to schedule private group")
+		return
+	}
+	response.Created(c, map[string]any{"id": id, "name": in.Name, "platform": in.Platform, "description": in.Description, "status": status})
+}
+
+func (h *PrivatePoolHandler) UpdateGroup(c *gin.Context) {
+	owner, ok := h.owner(c)
+	if !ok {
+		return
+	}
+	id, valid := pathID(c)
+	if !valid {
+		return
+	}
+	var in privateGroupInput
+	if err := c.ShouldBindJSON(&in); err != nil {
+		response.BadRequest(c, "Invalid group")
+		return
+	}
+	in.Name = strings.TrimSpace(in.Name)
+	in.Platform = strings.ToLower(strings.TrimSpace(in.Platform))
+	if len(in.Name) < 1 || len(in.Name) > 100 || service.ValidateGroupPlatform(in.Platform) != nil || (in.Status != "active" && in.Status != "disabled") {
+		response.BadRequest(c, "Invalid group fields")
+		return
+	}
+	result, err := h.db.ExecContext(c.Request.Context(), `UPDATE groups SET name=$1,platform=$2,description=$3,status=$4,updated_at=NOW()
+		WHERE id=$5 AND owner_user_id=$6 AND deleted_at IS NULL`, in.Name, in.Platform, in.Description, in.Status, id, owner)
+	if err != nil {
+		response.Error(c, 409, "Group conflicts with an existing group")
+		return
+	}
+	n, _ := result.RowsAffected()
+	if n == 0 {
+		response.Error(c, 404, "Group not found")
+		return
+	}
+	if err := enqueuePrivatePoolRebuildDB(c.Request.Context(), h.db); err != nil {
+		response.Error(c, http.StatusInternalServerError, "Unable to schedule private group update")
+		return
+	}
+	response.Success(c, map[string]any{"id": id, "name": in.Name, "platform": in.Platform, "description": in.Description, "status": in.Status})
+}
+
+func (h *PrivatePoolHandler) DeleteGroup(c *gin.Context) {
+	owner, ok := h.owner(c)
+	if !ok {
+		return
+	}
+	id, valid := pathID(c)
+	if !valid {
+		return
+	}
+	tx, err := h.db.BeginTx(c.Request.Context(), nil)
+	if err != nil {
+		response.Error(c, 500, "Unable to delete group")
+		return
+	}
+	defer func() { _ = tx.Rollback() }()
+	var exists bool
+	if err = tx.QueryRowContext(c.Request.Context(), `SELECT EXISTS(SELECT 1 FROM groups WHERE id=$1 AND owner_user_id=$2 AND deleted_at IS NULL)`, id, owner).Scan(&exists); err != nil {
+		response.Error(c, 500, "Unable to delete group")
+		return
+	}
+	if !exists {
+		response.Error(c, 404, "Group not found")
+		return
+	}
+	var used bool
+	err = tx.QueryRowContext(c.Request.Context(), `SELECT EXISTS(SELECT 1 FROM account_groups WHERE group_id=$1)
+		OR EXISTS(SELECT 1 FROM api_keys WHERE group_id=$1 AND deleted_at IS NULL)`, id).Scan(&used)
+	if err != nil {
+		response.Error(c, 500, "Unable to delete group")
+		return
+	}
+	if used {
+		response.Error(c, 409, "Remove account and key bindings before deleting this group")
+		return
+	}
+	_, err = tx.ExecContext(c.Request.Context(), `UPDATE groups SET deleted_at=NOW(),updated_at=NOW() WHERE id=$1 AND owner_user_id=$2`, id, owner)
+	if err != nil {
+		response.Error(c, 500, "Unable to delete group")
+		return
+	}
+	if err = enqueuePrivatePoolRebuild(c.Request.Context(), tx); err != nil {
+		response.Error(c, 500, "Unable to schedule private group deletion")
+		return
+	}
+	if tx.Commit() != nil {
+		response.Error(c, 500, "Unable to delete group")
+		return
+	}
+	response.Success(c, map[string]any{"deleted": true})
+}
+
+// Accounts exposes non-secret inventory metadata only.
+func (h *PrivatePoolHandler) Accounts(c *gin.Context) {
+	owner, ok := h.owner(c)
+	if !ok {
+		return
+	}
+	rows, err := h.db.QueryContext(c.Request.Context(), `SELECT id,name,platform,type,status,proxy_id,concurrency,priority,last_used_at,created_at
+		FROM accounts WHERE owner_user_id=$1 AND deleted_at IS NULL ORDER BY id DESC`, owner)
+	if err != nil {
+		response.Error(c, 500, "Unable to list private accounts")
+		return
+	}
+	defer func() { _ = rows.Close() }()
+	items := make([]map[string]any, 0)
+	for rows.Next() {
+		var id int64
+		var name, platform, typ, status string
+		var proxyID sql.NullInt64
+		var concurrency, priority int
+		var last, created any
+		if err := rows.Scan(&id, &name, &platform, &typ, &status, &proxyID, &concurrency, &priority, &last, &created); err != nil {
+			response.Error(c, 500, "Unable to list private accounts")
+			return
+		}
+		var p any
+		if proxyID.Valid {
+			p = proxyID.Int64
+		}
+		items = append(items, map[string]any{"id": id, "name": name, "platform": platform, "type": typ, "status": status, "proxy_id": p, "concurrency": concurrency, "priority": priority, "last_used_at": last, "created_at": created})
+	}
+	if rows.Err() != nil {
+		response.Error(c, 500, "Unable to list private accounts")
+		return
+	}
+	respondPrivateList(c, items)
+}
+
+type privateAccountInput struct {
+	Name        string         `json:"name"`
+	Platform    string         `json:"platform"`
+	Type        string         `json:"type"`
+	Credentials map[string]any `json:"credentials"`
+	GroupIDs    []int64        `json:"group_ids"`
+	ProxyID     *int64         `json:"proxy_id"`
+}
+
+func (h *PrivatePoolHandler) GetAccount(c *gin.Context) {
+	owner, ok := h.owner(c)
+	if !ok {
+		return
+	}
+	id, valid := pathID(c)
+	if !valid {
+		return
+	}
+	var name, platform, typ, status string
+	var proxyID sql.NullInt64
+	var groupIDs []int64
+	err := h.db.QueryRowContext(c.Request.Context(), `SELECT name,platform,type,status,proxy_id
+		FROM accounts WHERE id=$1 AND owner_user_id=$2 AND deleted_at IS NULL`, id, owner).
+		Scan(&name, &platform, &typ, &status, &proxyID)
+	if err != nil {
+		response.Error(c, http.StatusNotFound, "Account not found")
+		return
+	}
+	rows, err := h.db.QueryContext(c.Request.Context(),
+		`SELECT ag.group_id FROM account_groups ag
+		 JOIN groups g ON g.id=ag.group_id
+		 WHERE ag.account_id=$1 AND g.owner_user_id=$2 AND g.deleted_at IS NULL ORDER BY ag.group_id`, id, owner)
+	if err != nil {
+		response.Error(c, http.StatusInternalServerError, "Unable to load account groups")
+		return
+	}
+	defer func() { _ = rows.Close() }()
+	groupIDs = make([]int64, 0)
+	for rows.Next() {
+		var groupID int64
+		if err := rows.Scan(&groupID); err != nil {
+			response.Error(c, http.StatusInternalServerError, "Unable to load account groups")
+			return
+		}
+		groupIDs = append(groupIDs, groupID)
+	}
+	if rows.Err() != nil {
+		response.Error(c, http.StatusInternalServerError, "Unable to load account groups")
+		return
+	}
+	var p any
+	if proxyID.Valid {
+		p = proxyID.Int64
+	}
+	response.Success(c, map[string]any{"id": id, "name": name, "platform": platform, "type": typ, "status": status, "proxy_id": p, "group_ids": groupIDs})
+}
+
+func (h *PrivatePoolHandler) CreateAccount(c *gin.Context) {
+	owner, ok := h.owner(c)
+	if !ok {
+		return
+	}
+	var in privateAccountInput
+	if err := c.ShouldBindJSON(&in); err != nil {
+		response.BadRequest(c, "Invalid account")
+		return
+	}
+	in.Name = strings.TrimSpace(in.Name)
+	in.Platform = strings.ToLower(strings.TrimSpace(in.Platform))
+	in.Type = strings.ToLower(strings.TrimSpace(in.Type))
+	if in.Name == "" || len(in.Name) > 100 || service.ValidateAccountPlatform(in.Platform) != nil || in.Type != "apikey" ||
+		len(in.Credentials) == 0 || len(in.GroupIDs) == 0 || in.ProxyID == nil || *in.ProxyID < 1 {
+		response.BadRequest(c, "Invalid account fields")
+		return
+	}
+	if containsPrivatePoolEndpointOverride(in.Credentials) {
+		response.BadRequest(c, "Custom upstream endpoints are not allowed for private pool accounts")
+		return
+	}
+	ctx := c.Request.Context()
+	credentialsJSON, err := json.Marshal(in.Credentials)
+	if err != nil {
+		response.BadRequest(c, "Invalid account credentials")
+		return
+	}
+	tx, err := h.db.BeginTx(ctx, nil)
+	if err != nil {
+		response.Error(c, http.StatusInternalServerError, "Unable to create account")
+		return
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, groupID := range in.GroupIDs {
+		var valid bool
+		if groupID < 1 || tx.QueryRowContext(ctx,
+			`SELECT EXISTS(SELECT 1 FROM groups WHERE id=$1 AND owner_user_id=$2 AND platform=$3 AND deleted_at IS NULL)`,
+			groupID, owner, in.Platform).Scan(&valid) != nil || !valid {
+			response.BadRequest(c, "Account group is invalid")
+			return
+		}
+	}
+	if in.ProxyID != nil {
+		var valid bool
+		if tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM proxies WHERE id=$1 AND owner_user_id=$2 AND deleted_at IS NULL)`,
+			*in.ProxyID, owner).Scan(&valid) != nil || !valid {
+			response.BadRequest(c, "Account proxy is invalid")
+			return
+		}
+	}
+	var id int64
+	err = tx.QueryRowContext(ctx, `INSERT INTO accounts(owner_user_id,name,platform,type,credentials,status,proxy_id)
+		VALUES($1,$2,$3,$4,$5,'active',$6) RETURNING id`,
+		owner, in.Name, in.Platform, in.Type, credentialsJSON, in.ProxyID).Scan(&id)
+	if err != nil {
+		response.BadRequest(c, "Invalid account")
+		return
+	}
+	for _, groupID := range in.GroupIDs {
+		if _, err = tx.ExecContext(ctx, `INSERT INTO account_groups(account_id,group_id) VALUES($1,$2)`, id, groupID); err != nil {
+			response.BadRequest(c, "Invalid account group")
+			return
+		}
+	}
+	if err = enqueuePrivatePoolRebuild(ctx, tx); err != nil {
+		response.Error(c, http.StatusInternalServerError, "Unable to schedule private account")
+		return
+	}
+	if err = tx.Commit(); err != nil {
+		response.Error(c, http.StatusInternalServerError, "Unable to create account")
+		return
+	}
+	response.Created(c, map[string]any{"id": id, "name": in.Name, "platform": in.Platform, "type": in.Type, "status": "active", "proxy_id": in.ProxyID, "group_ids": in.GroupIDs})
+}
+
+func containsPrivatePoolEndpointOverride(value any) bool {
+	switch current := value.(type) {
+	case map[string]any:
+		for key, nested := range current {
+			switch strings.ToLower(strings.TrimSpace(key)) {
+			case "base_url", "api_base_urls", "custom_base_url", "api_endpoint", "endpoint", "server_url":
+				return true
+			}
+			if containsPrivatePoolEndpointOverride(nested) {
+				return true
+			}
+		}
+	case []any:
+		for _, nested := range current {
+			if containsPrivatePoolEndpointOverride(nested) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (h *PrivatePoolHandler) UpdateAccount(c *gin.Context) {
+	owner, ok := h.owner(c)
+	if !ok {
+		return
+	}
+	id, valid := pathID(c)
+	if !valid {
+		return
+	}
+	var in struct {
+		Name     *string  `json:"name"`
+		Status   *string  `json:"status"`
+		GroupIDs *[]int64 `json:"group_ids"`
+		ProxyID  *int64   `json:"proxy_id"`
+	}
+	if err := c.ShouldBindJSON(&in); err != nil {
+		response.BadRequest(c, "Invalid account")
+		return
+	}
+	if in.Name == nil && in.Status == nil && in.GroupIDs == nil && in.ProxyID == nil {
+		response.BadRequest(c, "No account fields supplied")
+		return
+	}
+	if in.Name != nil {
+		*in.Name = strings.TrimSpace(*in.Name)
+		if *in.Name == "" || len(*in.Name) > 100 {
+			response.BadRequest(c, "Invalid account name")
+			return
+		}
+	}
+	if in.Status != nil && *in.Status != "active" && *in.Status != "disabled" {
+		response.BadRequest(c, "Invalid account status")
+		return
+	}
+	ctx := c.Request.Context()
+	tx, err := h.db.BeginTx(ctx, nil)
+	if err != nil {
+		response.Error(c, http.StatusInternalServerError, "Unable to update account")
+		return
+	}
+	defer func() { _ = tx.Rollback() }()
+	var platform string
+	if err = tx.QueryRowContext(ctx, `SELECT platform FROM accounts WHERE id=$1 AND owner_user_id=$2 AND deleted_at IS NULL FOR UPDATE`, id, owner).Scan(&platform); err != nil {
+		response.Error(c, http.StatusNotFound, "Account not found")
+		return
+	}
+	if in.ProxyID != nil && *in.ProxyID == 0 {
+		response.BadRequest(c, "Private accounts must use an owned proxy")
+		return
+	}
+	if in.ProxyID != nil {
+		var valid bool
+		if tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM proxies WHERE id=$1 AND owner_user_id=$2 AND deleted_at IS NULL)`, *in.ProxyID, owner).Scan(&valid) != nil || !valid {
+			response.BadRequest(c, "Account proxy is invalid")
+			return
+		}
+	}
+	if in.GroupIDs != nil {
+		for _, groupID := range *in.GroupIDs {
+			var valid bool
+			if groupID < 1 || tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM groups WHERE id=$1 AND owner_user_id=$2 AND platform=$3 AND deleted_at IS NULL)`, groupID, owner, platform).Scan(&valid) != nil || !valid {
+				response.BadRequest(c, "Account group is invalid")
+				return
+			}
+		}
+		if _, err = tx.ExecContext(ctx, `DELETE FROM account_groups WHERE account_id=$1`, id); err != nil {
+			response.Error(c, http.StatusInternalServerError, "Unable to update account groups")
+			return
+		}
+		for _, groupID := range *in.GroupIDs {
+			if _, err = tx.ExecContext(ctx, `INSERT INTO account_groups(account_id,group_id) VALUES($1,$2)`, id, groupID); err != nil {
+				response.Error(c, http.StatusInternalServerError, "Unable to update account groups")
+				return
+			}
+		}
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE accounts SET
+		name=COALESCE($1,name), status=COALESCE($2,status),
+		proxy_id=CASE WHEN $3 THEN $4 ELSE proxy_id END, updated_at=NOW()
+		WHERE id=$5 AND owner_user_id=$6 AND deleted_at IS NULL`,
+		in.Name, in.Status, in.ProxyID != nil, nullableID(in.ProxyID), id, owner)
+	if err != nil {
+		response.Error(c, http.StatusInternalServerError, "Unable to update account")
+		return
+	}
+	if err = enqueuePrivatePoolRebuild(ctx, tx); err != nil {
+		response.Error(c, http.StatusInternalServerError, "Unable to schedule private account update")
+		return
+	}
+	if err = tx.Commit(); err != nil {
+		response.Error(c, http.StatusInternalServerError, "Unable to update account")
+		return
+	}
+	response.Success(c, map[string]any{"id": id, "updated": true})
+}
+
+func nullableID(id *int64) any {
+	if id == nil || *id == 0 {
+		return nil
+	}
+	return *id
+}
+
+func (h *PrivatePoolHandler) DeleteAccount(c *gin.Context) {
+	owner, ok := h.owner(c)
+	if !ok {
+		return
+	}
+	id, valid := pathID(c)
+	if !valid {
+		return
+	}
+	tx, err := h.db.BeginTx(c.Request.Context(), nil)
+	if err != nil {
+		response.Error(c, http.StatusInternalServerError, "Unable to delete account")
+		return
+	}
+	defer func() { _ = tx.Rollback() }()
+	res, err := tx.ExecContext(c.Request.Context(), `UPDATE accounts SET deleted_at=NOW(),updated_at=NOW()
+		WHERE id=$1 AND owner_user_id=$2 AND deleted_at IS NULL`, id, owner)
+	if err != nil {
+		response.Error(c, http.StatusInternalServerError, "Unable to delete account")
+		return
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		response.Error(c, http.StatusNotFound, "Account not found")
+		return
+	}
+	if _, err = tx.ExecContext(c.Request.Context(), `DELETE FROM account_groups WHERE account_id=$1`, id); err != nil {
+		response.Error(c, http.StatusInternalServerError, "Unable to delete account")
+		return
+	}
+	if err = enqueuePrivatePoolRebuild(c.Request.Context(), tx); err != nil {
+		response.Error(c, http.StatusInternalServerError, "Unable to schedule private account deletion")
+		return
+	}
+	if err = tx.Commit(); err != nil {
+		response.Error(c, http.StatusInternalServerError, "Unable to delete account")
+		return
+	}
+	response.Success(c, map[string]any{"deleted": true})
+}
+
+type privateProxyInput struct {
+	Name         string  `json:"name"`
+	Protocol     string  `json:"protocol"`
+	Host         string  `json:"host"`
+	Port         int     `json:"port"`
+	Username     *string `json:"username"`
+	Password     *string `json:"password"`
+	Status       string  `json:"status"`
+	ProxyGroupID *int64  `json:"proxy_group_id"`
+	ExpiresAt    *string `json:"expires_at"`
+}
+
+func (h *PrivatePoolHandler) Proxies(c *gin.Context) {
+	owner, ok := h.owner(c)
+	if !ok {
+		return
+	}
+	rows, err := h.db.QueryContext(c.Request.Context(), `SELECT id,name,protocol,host,port,status,proxy_group_id,expires_at,created_at,
+		(SELECT count(*) FROM accounts a WHERE a.proxy_id=proxies.id AND a.owner_user_id=proxies.owner_user_id AND a.deleted_at IS NULL)
+		FROM proxies WHERE owner_user_id=$1 AND deleted_at IS NULL ORDER BY id DESC`, owner)
+	if err != nil {
+		response.Error(c, 500, "Unable to list private proxies")
+		return
+	}
+	defer func() { _ = rows.Close() }()
+	items := make([]map[string]any, 0)
+	for rows.Next() {
+		var id int64
+		var name, protocol, host, status string
+		var port int
+		var groupID sql.NullInt64
+		var expires, created any
+		var accountCount int64
+		if err := rows.Scan(&id, &name, &protocol, &host, &port, &status, &groupID, &expires, &created, &accountCount); err != nil {
+			response.Error(c, 500, "Unable to list private proxies")
+			return
+		}
+		var gid any
+		if groupID.Valid {
+			gid = groupID.Int64
+		}
+		items = append(items, map[string]any{"id": id, "name": name, "protocol": protocol, "host": host, "port": port, "status": status, "proxy_group_id": gid, "expires_at": expires, "created_at": created, "account_count": accountCount})
+	}
+	if rows.Err() != nil {
+		response.Error(c, 500, "Unable to list private proxies")
+		return
+	}
+	respondPrivateList(c, items)
+}
+
+func (h *PrivatePoolHandler) CreateProxy(c *gin.Context) {
+	owner, ok := h.owner(c)
+	if !ok {
+		return
+	}
+	var in privateProxyInput
+	if err := c.ShouldBindJSON(&in); err != nil {
+		response.BadRequest(c, "Invalid proxy")
+		return
+	}
+	in.Name = strings.TrimSpace(in.Name)
+	in.Host = strings.TrimSpace(in.Host)
+	in.Protocol = strings.ToLower(strings.TrimSpace(in.Protocol))
+	if in.Name == "" || len(in.Name) > 100 || in.Host == "" || len(in.Host) > 255 || in.Port < 1 || in.Port > 65535 || !map[string]bool{"http": true, "https": true, "socks5": true}[in.Protocol] {
+		response.BadRequest(c, "Invalid proxy fields")
+		return
+	}
+	if !privatePoolProxyHostAllowed(c.Request.Context(), in.Host) {
+		response.BadRequest(c, "Proxy host must resolve only to public IP addresses")
+		return
+	}
+	status := in.Status
+	if status == "" {
+		status = "active"
+	}
+	if status != "active" && status != "disabled" {
+		response.BadRequest(c, "Invalid status")
+		return
+	}
+	if in.ProxyGroupID != nil {
+		var valid bool
+		if err := h.db.QueryRowContext(c.Request.Context(), `SELECT EXISTS(SELECT 1 FROM proxy_groups WHERE id=$1 AND owner_user_id=$2)`, *in.ProxyGroupID, owner).Scan(&valid); err != nil || !valid {
+			response.Error(c, 404, "Proxy group not found")
+			return
+		}
+	}
+	var id int64
+	err := h.db.QueryRowContext(c.Request.Context(), `INSERT INTO proxies(owner_user_id,name,protocol,host,port,username,password,status,proxy_group_id,expires_at)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`, owner, in.Name, in.Protocol, in.Host, in.Port, in.Username, in.Password, status, in.ProxyGroupID, in.ExpiresAt).Scan(&id)
+	if err != nil {
+		response.BadRequest(c, "Invalid proxy")
+		return
+	}
+	if err = enqueuePrivatePoolRebuildDB(c.Request.Context(), h.db); err != nil {
+		response.Error(c, http.StatusInternalServerError, "Unable to schedule private proxy")
+		return
+	}
+	response.Created(c, map[string]any{"id": id, "name": in.Name, "protocol": in.Protocol, "host": in.Host, "port": in.Port, "status": status})
+}
+
+func (h *PrivatePoolHandler) UpdateProxy(c *gin.Context) {
+	owner, ok := h.owner(c)
+	if !ok {
+		return
+	}
+	id, valid := pathID(c)
+	if !valid {
+		return
+	}
+	var in struct {
+		Name         *string `json:"name"`
+		Protocol     *string `json:"protocol"`
+		Host         *string `json:"host"`
+		Port         *int    `json:"port"`
+		Username     *string `json:"username"`
+		Password     *string `json:"password"`
+		Status       *string `json:"status"`
+		ProxyGroupID *int64  `json:"proxy_group_id"`
+	}
+	if err := c.ShouldBindJSON(&in); err != nil {
+		response.BadRequest(c, "Invalid proxy")
+		return
+	}
+	if in.Name == nil && in.Protocol == nil && in.Host == nil && in.Port == nil &&
+		in.Username == nil && in.Password == nil && in.Status == nil && in.ProxyGroupID == nil {
+		response.BadRequest(c, "No proxy fields supplied")
+		return
+	}
+	if in.Name != nil {
+		*in.Name = strings.TrimSpace(*in.Name)
+		if *in.Name == "" || len(*in.Name) > 100 {
+			response.BadRequest(c, "Invalid proxy name")
+			return
+		}
+	}
+	if in.Protocol != nil {
+		*in.Protocol = strings.ToLower(strings.TrimSpace(*in.Protocol))
+		if !map[string]bool{"http": true, "https": true, "socks5": true}[*in.Protocol] {
+			response.BadRequest(c, "Invalid proxy protocol")
+			return
+		}
+	}
+	if in.Host != nil {
+		*in.Host = strings.TrimSpace(*in.Host)
+		if *in.Host == "" || len(*in.Host) > 255 {
+			response.BadRequest(c, "Invalid proxy host")
+			return
+		}
+		if !privatePoolProxyHostAllowed(c.Request.Context(), *in.Host) {
+			response.BadRequest(c, "Proxy host must resolve only to public IP addresses")
+			return
+		}
+	}
+	if in.Port != nil && (*in.Port < 1 || *in.Port > 65535) {
+		response.BadRequest(c, "Invalid proxy port")
+		return
+	}
+	if in.Status != nil && *in.Status != "active" && *in.Status != "disabled" {
+		response.BadRequest(c, "Invalid proxy status")
+		return
+	}
+	ctx := c.Request.Context()
+	tx, err := h.db.BeginTx(ctx, nil)
+	if err != nil {
+		response.Error(c, http.StatusInternalServerError, "Unable to update proxy")
+		return
+	}
+	defer func() { _ = tx.Rollback() }()
+	var exists bool
+	if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM proxies WHERE id=$1 AND owner_user_id=$2 AND deleted_at IS NULL)`, id, owner).Scan(&exists); err != nil || !exists {
+		response.Error(c, http.StatusNotFound, "Proxy not found")
+		return
+	}
+	if in.ProxyGroupID != nil && *in.ProxyGroupID != 0 {
+		var groupExists bool
+		if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM proxy_groups WHERE id=$1 AND owner_user_id=$2)`, *in.ProxyGroupID, owner).Scan(&groupExists); err != nil || !groupExists {
+			response.BadRequest(c, "Proxy group is invalid")
+			return
+		}
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE proxies SET
+		name=COALESCE($1,name), protocol=COALESCE($2,protocol), host=COALESCE($3,host),
+		port=COALESCE($4,port), username=CASE WHEN $5 THEN $6 ELSE username END,
+		password=CASE WHEN $7 THEN $8 ELSE password END, status=COALESCE($9,status),
+		proxy_group_id=CASE WHEN $10 THEN $11 ELSE proxy_group_id END, updated_at=NOW()
+		WHERE id=$12 AND owner_user_id=$13 AND deleted_at IS NULL`,
+		in.Name, in.Protocol, in.Host, in.Port,
+		in.Username != nil, nullableString(in.Username), in.Password != nil, nullableString(in.Password),
+		in.Status, in.ProxyGroupID != nil, nullableID(in.ProxyGroupID), id, owner)
+	if err != nil {
+		response.Error(c, http.StatusInternalServerError, "Unable to update proxy")
+		return
+	}
+	if err = enqueuePrivatePoolRebuild(c.Request.Context(), tx); err != nil {
+		response.Error(c, http.StatusInternalServerError, "Unable to schedule private proxy update")
+		return
+	}
+	if err = tx.Commit(); err != nil {
+		response.Error(c, http.StatusInternalServerError, "Unable to update proxy")
+		return
+	}
+	response.Success(c, map[string]any{"id": id, "updated": true})
+}
+
+func privatePoolProxyHostAllowed(_ context.Context, host string) bool {
+	host = strings.TrimSpace(host)
+	ip := net.ParseIP(host)
+	if ip == nil || !ip.IsGlobalUnicast() || urlvalidator.IsBlockedHost(host) {
+		return false
+	}
+	if ip4 := ip.To4(); ip4 != nil {
+		if urlvalidator.IsBlockedHost(ip4.String()) {
+			return false
+		}
+		for _, block := range []string{
+			"100.64.0.0/10", "192.0.0.0/24", "192.0.2.0/24",
+			"198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "240.0.0.0/4",
+		} {
+			_, network, _ := net.ParseCIDR(block)
+			if network.Contains(ip4) {
+				return false
+			}
+		}
+	} else if ip6 := ip.To16(); ip6 != nil {
+		_, documentation, _ := net.ParseCIDR("2001:db8::/32")
+		if documentation.Contains(ip6) {
+			return false
+		}
+	}
+	// Only literal public IPs are accepted, so DNS rebinding cannot change the
+	// destination between input validation and the outbound proxy connection.
+	return true
+}
+
+func nullableString(value *string) any {
+	if value == nil {
+		return nil
+	}
+	return *value
+}
+
+func (h *PrivatePoolHandler) ProxyGroups(c *gin.Context) {
+	owner, ok := h.owner(c)
+	if !ok {
+		return
+	}
+	rows, err := h.db.QueryContext(c.Request.Context(), `SELECT id,name,created_at,updated_at,
+		(SELECT count(*) FROM proxies p WHERE p.proxy_group_id=proxy_groups.id AND p.owner_user_id=proxy_groups.owner_user_id AND p.deleted_at IS NULL)
+		FROM proxy_groups WHERE owner_user_id=$1 ORDER BY id DESC`, owner)
+	if err != nil {
+		response.Error(c, 500, "Unable to list proxy groups")
+		return
+	}
+	defer func() { _ = rows.Close() }()
+	items := make([]map[string]any, 0)
+	for rows.Next() {
+		var id int64
+		var name string
+		var created, updated any
+		var totalCount int64
+		if err := rows.Scan(&id, &name, &created, &updated, &totalCount); err != nil {
+			response.Error(c, 500, "Unable to list proxy groups")
+			return
+		}
+		items = append(items, map[string]any{"id": id, "name": name, "created_at": created, "updated_at": updated, "total_count": totalCount})
+	}
+	if rows.Err() != nil {
+		response.Error(c, 500, "Unable to list proxy groups")
+		return
+	}
+	respondPrivateList(c, items)
+}
+
+func (h *PrivatePoolHandler) CreateProxyGroup(c *gin.Context) {
+	owner, ok := h.owner(c)
+	if !ok {
+		return
+	}
+	var in struct {
+		Name string `json:"name"`
+	}
+	if err := c.ShouldBindJSON(&in); err != nil {
+		response.BadRequest(c, "Invalid proxy group")
+		return
+	}
+	in.Name = strings.TrimSpace(in.Name)
+	if in.Name == "" || len(in.Name) > 100 {
+		response.BadRequest(c, "Name is required")
+		return
+	}
+	var id int64
+	err := h.db.QueryRowContext(c.Request.Context(), `INSERT INTO proxy_groups(owner_user_id,name) VALUES($1,$2) RETURNING id`, owner, in.Name).Scan(&id)
+	if err != nil {
+		response.Error(c, 409, "Proxy group conflicts with an existing group")
+		return
+	}
+	response.Created(c, map[string]any{"id": id, "name": in.Name})
+}
+
+func (h *PrivatePoolHandler) DeleteProxyGroup(c *gin.Context) {
+	owner, ok := h.owner(c)
+	if !ok {
+		return
+	}
+	id, valid := pathID(c)
+	if !valid {
+		return
+	}
+	res, err := h.db.ExecContext(c.Request.Context(), `DELETE FROM proxy_groups WHERE id=$1 AND owner_user_id=$2
+		AND NOT EXISTS(SELECT 1 FROM proxies WHERE proxy_group_id=$1 AND deleted_at IS NULL)`, id, owner)
+	if err != nil {
+		response.Error(c, 500, "Unable to delete proxy group")
+		return
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		response.Error(c, 404, "Proxy group not found or still in use")
+		return
+	}
+	response.Success(c, map[string]any{"deleted": true})
+}
+
+func (h *PrivatePoolHandler) DeleteProxy(c *gin.Context) {
+	owner, ok := h.owner(c)
+	if !ok {
+		return
+	}
+	id, valid := pathID(c)
+	if !valid {
+		return
+	}
+	res, err := h.db.ExecContext(c.Request.Context(), `UPDATE proxies SET deleted_at=NOW(),updated_at=NOW() WHERE id=$1 AND owner_user_id=$2 AND deleted_at IS NULL
+		AND NOT EXISTS(SELECT 1 FROM accounts WHERE proxy_id=$1 AND deleted_at IS NULL)
+		AND NOT EXISTS(SELECT 1 FROM proxies p WHERE p.backup_proxy_id=$1 AND p.deleted_at IS NULL)`, id, owner)
+	if err != nil {
+		response.Error(c, 500, "Unable to delete proxy")
+		return
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		response.Error(c, 404, "Proxy not found or still in use")
+		return
+	}
+	if err := enqueuePrivatePoolRebuildDB(c.Request.Context(), h.db); err != nil {
+		response.Error(c, http.StatusInternalServerError, "Unable to schedule private proxy deletion")
+		return
+	}
+	response.Success(c, map[string]any{"deleted": true})
+}
+
+func (h *PrivatePoolHandler) Summary(c *gin.Context) {
+	owner, ok := h.owner(c)
+	if !ok {
+		return
+	}
+	var groups, accounts, proxies, available, abnormal int64
+	err := h.db.QueryRowContext(c.Request.Context(), `SELECT
+		(SELECT count(*) FROM groups WHERE owner_user_id=$1 AND deleted_at IS NULL),
+		(SELECT count(*) FROM accounts WHERE owner_user_id=$1 AND deleted_at IS NULL),
+		(SELECT count(*) FROM proxies WHERE owner_user_id=$1 AND deleted_at IS NULL),
+		(SELECT count(*) FROM accounts WHERE owner_user_id=$1 AND deleted_at IS NULL AND status='active' AND schedulable=TRUE),
+		(SELECT count(*) FROM accounts WHERE owner_user_id=$1 AND deleted_at IS NULL AND (status <> 'active' OR schedulable=FALSE))`,
+		owner).Scan(&groups, &accounts, &proxies, &available, &abnormal)
+	if err != nil {
+		response.Error(c, 500, "Unable to load private pool summary")
+		return
+	}
+	response.Success(c, map[string]any{
+		"groups": groups, "accounts": accounts, "proxies": proxies,
+		"available_accounts": available, "abnormal_accounts": abnormal,
+		"limits":    map[string]any{"groups": nil, "accounts": nil, "proxies": nil},
+		"platforms": []string{"anthropic", "openai", "gemini", "antigravity", "grok", "agnes", "deepseek", "kimi", "nvidia", "tokenrhythm", "tierflow", "senseaudio", "zhipu", "chatanywhere", "glm", "modelscope", "dashscope", "minimax", "volcengine", "sensenova", "opencode_go", "typesafe", "command_code", "cline", "ollama_cloud"},
+	})
+}
+
+func pathID(c *gin.Context) (int64, bool) {
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || id < 1 {
+		response.BadRequest(c, "Invalid ID")
+		return 0, false
+	}
+	return id, true
+}
+
+func enqueuePrivatePoolRebuild(ctx context.Context, tx *sql.Tx) error {
+	_, err := tx.ExecContext(ctx,
+		`INSERT INTO scheduler_outbox(event_type) VALUES($1)`,
+		service.SchedulerOutboxEventFullRebuild,
+	)
+	return err
+}
+
+func enqueuePrivatePoolRebuildDB(ctx context.Context, db *sql.DB) error {
+	_, err := db.ExecContext(ctx,
+		`INSERT INTO scheduler_outbox(event_type) VALUES($1)`,
+		service.SchedulerOutboxEventFullRebuild,
+	)
+	return err
+}
+
+func respondPrivateList(c *gin.Context, items []map[string]any) {
+	page, err := strconv.Atoi(c.DefaultQuery("page", "1"))
+	if err != nil || page < 1 {
+		page = 1
+	}
+	pageSize, err := strconv.Atoi(c.DefaultQuery("page_size", "20"))
+	if err != nil || pageSize < 1 {
+		pageSize = 20
+	}
+	if pageSize > 100 {
+		pageSize = 100
+	}
+	total := len(items)
+	pages := (total + pageSize - 1) / pageSize
+	start := (page - 1) * pageSize
+	if start > total {
+		start = total
+	}
+	end := start + pageSize
+	if end > total {
+		end = total
+	}
+	response.Success(c, map[string]any{
+		"items": items[start:end], "total": total, "page": page,
+		"page_size": pageSize, "pages": pages,
+	})
+}

@@ -125,6 +125,31 @@ func (s *APIKeyRepoSuite) TestGetByKeyForAuth_PreservesMessagesDispatchModelConf
 	s.Require().Equal("gpt-5.4-nano", got.Group.MessagesDispatchModelConfig.ExactModelMappings["claude-sonnet-4.5"])
 }
 
+func (s *APIKeyRepoSuite) TestGetByKeyForAuthPreservesPrivatePoolOwnership() {
+	user := s.mustCreateUser("getbykey-auth-private-pool@test.com")
+	user.PrivatePoolEnabled = true
+	s.Require().NoError(s.client.User.UpdateOneID(user.ID).SetPrivatePoolEnabled(true).Exec(s.ctx))
+	group, err := s.client.Group.Create().
+		SetName("g-auth-private-pool").
+		SetPlatform(service.PlatformAnthropic).
+		SetStatus(service.StatusActive).
+		SetSubscriptionType(service.SubscriptionTypeStandard).
+		SetRateMultiplier(1).
+		SetOwnerUserID(user.ID).
+		Save(s.ctx)
+	s.Require().NoError(err)
+	key := &service.APIKey{UserID: user.ID, Key: "sk-getbykey-auth-private-pool", Name: "Private Pool Key", GroupID: &group.ID, Status: service.StatusActive}
+	s.Require().NoError(s.repo.Create(s.ctx, key))
+
+	got, err := s.repo.GetByKeyForAuth(s.ctx, key.Key)
+	s.Require().NoError(err)
+	s.Require().NotNil(got.User)
+	s.Require().True(got.User.PrivatePoolEnabled)
+	s.Require().NotNil(got.Group)
+	s.Require().NotNil(got.Group.OwnerUserID)
+	s.Require().Equal(user.ID, *got.Group.OwnerUserID)
+}
+
 // --- Update ---
 
 func (s *APIKeyRepoSuite) TestUpdate() {

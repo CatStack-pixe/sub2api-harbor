@@ -57,6 +57,20 @@ func (_c *ProxyGroupCreate) SetName(v string) *ProxyGroupCreate {
 	return _c
 }
 
+// SetOwnerUserID sets the "owner_user_id" field.
+func (_c *ProxyGroupCreate) SetOwnerUserID(v int64) *ProxyGroupCreate {
+	_c.mutation.SetOwnerUserID(v)
+	return _c
+}
+
+// SetNillableOwnerUserID sets the "owner_user_id" field if the given value is not nil.
+func (_c *ProxyGroupCreate) SetNillableOwnerUserID(v *int64) *ProxyGroupCreate {
+	if v != nil {
+		_c.SetOwnerUserID(*v)
+	}
+	return _c
+}
+
 // AddProxyIDs adds the "proxies" edge to the Proxy entity by IDs.
 func (_c *ProxyGroupCreate) AddProxyIDs(ids ...int64) *ProxyGroupCreate {
 	_c.mutation.AddProxyIDs(ids...)
@@ -172,6 +186,10 @@ func (_c *ProxyGroupCreate) createSpec() (*ProxyGroup, *sqlgraph.CreateSpec) {
 		_spec.SetField(proxygroup.FieldName, field.TypeString, value)
 		_node.Name = value
 	}
+	if value, ok := _c.mutation.OwnerUserID(); ok {
+		_spec.SetField(proxygroup.FieldOwnerUserID, field.TypeInt64, value)
+		_node.OwnerUserID = &value
+	}
 	if nodes := _c.mutation.ProxiesIDs(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{
 			Rel:     sqlgraph.O2M,
@@ -264,6 +282,30 @@ func (u *ProxyGroupUpsert) UpdateName() *ProxyGroupUpsert {
 	return u
 }
 
+// SetOwnerUserID sets the "owner_user_id" field.
+func (u *ProxyGroupUpsert) SetOwnerUserID(v int64) *ProxyGroupUpsert {
+	u.Set(proxygroup.FieldOwnerUserID, v)
+	return u
+}
+
+// UpdateOwnerUserID sets the "owner_user_id" field to the value that was provided on create.
+func (u *ProxyGroupUpsert) UpdateOwnerUserID() *ProxyGroupUpsert {
+	u.SetExcluded(proxygroup.FieldOwnerUserID)
+	return u
+}
+
+// AddOwnerUserID adds v to the "owner_user_id" field.
+func (u *ProxyGroupUpsert) AddOwnerUserID(v int64) *ProxyGroupUpsert {
+	u.Add(proxygroup.FieldOwnerUserID, v)
+	return u
+}
+
+// ClearOwnerUserID clears the value of the "owner_user_id" field.
+func (u *ProxyGroupUpsert) ClearOwnerUserID() *ProxyGroupUpsert {
+	u.SetNull(proxygroup.FieldOwnerUserID)
+	return u
+}
+
 // UpdateNewValues updates the mutable fields using the new values that were set on create.
 // Using this option is equivalent to using:
 //
@@ -334,6 +376,34 @@ func (u *ProxyGroupUpsertOne) SetName(v string) *ProxyGroupUpsertOne {
 func (u *ProxyGroupUpsertOne) UpdateName() *ProxyGroupUpsertOne {
 	return u.Update(func(s *ProxyGroupUpsert) {
 		s.UpdateName()
+	})
+}
+
+// SetOwnerUserID sets the "owner_user_id" field.
+func (u *ProxyGroupUpsertOne) SetOwnerUserID(v int64) *ProxyGroupUpsertOne {
+	return u.Update(func(s *ProxyGroupUpsert) {
+		s.SetOwnerUserID(v)
+	})
+}
+
+// AddOwnerUserID adds v to the "owner_user_id" field.
+func (u *ProxyGroupUpsertOne) AddOwnerUserID(v int64) *ProxyGroupUpsertOne {
+	return u.Update(func(s *ProxyGroupUpsert) {
+		s.AddOwnerUserID(v)
+	})
+}
+
+// UpdateOwnerUserID sets the "owner_user_id" field to the value that was provided on create.
+func (u *ProxyGroupUpsertOne) UpdateOwnerUserID() *ProxyGroupUpsertOne {
+	return u.Update(func(s *ProxyGroupUpsert) {
+		s.UpdateOwnerUserID()
+	})
+}
+
+// ClearOwnerUserID clears the value of the "owner_user_id" field.
+func (u *ProxyGroupUpsertOne) ClearOwnerUserID() *ProxyGroupUpsertOne {
+	return u.Update(func(s *ProxyGroupUpsert) {
+		s.ClearOwnerUserID()
 	})
 }
 
@@ -573,6 +643,34 @@ func (u *ProxyGroupUpsertBulk) SetName(v string) *ProxyGroupUpsertBulk {
 func (u *ProxyGroupUpsertBulk) UpdateName() *ProxyGroupUpsertBulk {
 	return u.Update(func(s *ProxyGroupUpsert) {
 		s.UpdateName()
+	})
+}
+
+// SetOwnerUserID sets the "owner_user_id" field.
+func (u *ProxyGroupUpsertBulk) SetOwnerUserID(v int64) *ProxyGroupUpsertBulk {
+	return u.Update(func(s *ProxyGroupUpsert) {
+		s.SetOwnerUserID(v)
+	})
+}
+
+// AddOwnerUserID adds v to the "owner_user_id" field.
+func (u *ProxyGroupUpsertBulk) AddOwnerUserID(v int64) *ProxyGroupUpsertBulk {
+	return u.Update(func(s *ProxyGroupUpsert) {
+		s.AddOwnerUserID(v)
+	})
+}
+
+// UpdateOwnerUserID sets the "owner_user_id" field to the value that was provided on create.
+func (u *ProxyGroupUpsertBulk) UpdateOwnerUserID() *ProxyGroupUpsertBulk {
+	return u.Update(func(s *ProxyGroupUpsert) {
+		s.UpdateOwnerUserID()
+	})
+}
+
+// ClearOwnerUserID clears the value of the "owner_user_id" field.
+func (u *ProxyGroupUpsertBulk) ClearOwnerUserID() *ProxyGroupUpsertBulk {
+	return u.Update(func(s *ProxyGroupUpsert) {
+		s.ClearOwnerUserID()
 	})
 }
 

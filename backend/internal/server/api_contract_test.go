@@ -80,6 +80,7 @@ func TestAPIContracts(t *testing.T) {
 					"email": "alice@example.com",
 					"email_bound": true,
 					"username": "alice",
+					"private_pool_enabled": false,
 						"role": "user",
 						"balance": 12.5,
 						"frozen_balance": 0,

@@ -1,0 +1,83 @@
+import { apiClient } from './client'
+import type { PaginatedResponse } from '@/types'
+import type {
+  ImportReport, ImportResource, PoolImport, PoolInputs, PoolResource, PoolRows,
+  PoolStatus, PoolSummary
+} from '@/types/privatePool'
+
+// apiClient adds /api/v1 and unwraps { code, message, data }. Scope comes from login.
+const root = '/user/private-pool'
+
+async function list<K extends PoolResource>(kind: K, page: number, pageSize: number, signal?: AbortSignal) {
+  const { data } = await apiClient.get<PaginatedResponse<PoolRows[K]>>(`${root}/${kind}`, {
+    params: { page, page_size: pageSize }, signal
+  })
+  return data
+}
+
+// Pickers must include bindings beyond the first table page.
+async function choices<K extends Exclude<PoolResource, 'accounts'>>(kind: K, signal: AbortSignal) {
+  const rows: PoolRows[K][] = []
+  for (let page = 1; ; page++) {
+    const data = await list(kind, page, 100, signal)
+    rows.push(...data.items)
+    if (!data.items.length || page >= data.pages) return rows
+  }
+}
+
+export const privatePoolAPI = {
+  list,
+  choices,
+  async summary(signal?: AbortSignal) {
+    return (await apiClient.get<PoolSummary>(`${root}/summary`, { signal })).data
+  },
+  async get<K extends PoolResource>(kind: K, id: number) {
+    return (await apiClient.get<PoolRows[K]>(`${root}/${idPath(kind, id)}`)).data
+  },
+  async create<K extends PoolResource>(kind: K, input: PoolInputs[K]) {
+    await apiClient.post(`${root}/${kind}`, input)
+  },
+  async update<K extends PoolResource>(kind: K, id: number, input: Partial<PoolInputs[K]> & { status?: PoolStatus }) {
+    await apiClient.patch(`${root}/${idPath(kind, id)}`, input)
+  },
+  async remove(kind: PoolResource, id: number) {
+    await apiClient.delete(`${root}/${idPath(kind, id)}`)
+  },
+  // Preview validates the parsed shape. Each committed row goes through the normal
+  // owner-scoped create endpoint so server-side ownership checks remain identical.
+  async importRows(kind: ImportResource, rows: PoolImport, dryRun: boolean) {
+    const items = kind === 'accounts' ? rows.accounts : rows.proxies
+    const report: ImportReport = { created: 0, reused: 0, failed: 0, errors: [] }
+    if (dryRun) {
+      report.created = items.length
+      return report
+    }
+
+    for (const [index, item] of items.entries()) {
+      try {
+        if (kind === 'accounts') {
+          const { proxy_key: _proxyKey, ...account } = item
+          await apiClient.post(`${root}/accounts`, account)
+        } else {
+          const { proxy_key: _proxyKey, ...proxy } = item
+          await apiClient.post(`${root}/proxies`, proxy)
+        }
+        report.created++
+      } catch (error) {
+        report.failed++
+        const status = (error as { response?: { status?: number } })?.response?.status
+        report.errors?.push({
+          row: index + 1,
+          kind: kind === 'accounts' ? 'account' : 'proxy',
+          code: status === 403 ? 'private_pool_disabled' : 'row_rejected'
+        })
+      }
+    }
+    return report
+  }
+}
+
+function idPath(kind: PoolResource, id: number) {
+  if (!Number.isSafeInteger(id) || id <= 0) throw new Error('Invalid resource ID')
+  return `${kind}/${id}`
+}
