@@ -91,7 +91,8 @@ func TestBuildUsageBillingCommand_PrivatePoolSkipsUserBalance(t *testing.T) {
 	p := &postUsageBillingParams{
 		Cost:            &CostBreakdown{TotalCost: 1, ActualCost: 2},
 		User:            &User{ID: 1},
-		APIKey:          &APIKey{ID: 2, GroupID: &groupID, Quota: 10},
+		APIKey:          &APIKey{ID: 2, GroupID: &groupID, Quota: 10, RateLimit5h: 10},
+		APIKeyService:   &apiKeyQuotaUpdaterStub{},
 		Account:         &Account{ID: 3},
 		PrivatePoolBill: true,
 	}
@@ -105,5 +106,8 @@ func TestBuildUsageBillingCommand_PrivatePoolSkipsUserBalance(t *testing.T) {
 	}
 	if cmd.APIKeyQuotaCost != 2 {
 		t.Errorf("APIKeyQuotaCost = %v, want 2 to retain the API key usage limit", cmd.APIKeyQuotaCost)
+	}
+	if cmd.APIKeyRateLimitCost != 2 {
+		t.Errorf("APIKeyRateLimitCost = %v, want 2 to retain the API key rate limit", cmd.APIKeyRateLimitCost)
 	}
 }
