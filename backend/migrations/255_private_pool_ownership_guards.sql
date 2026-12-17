@@ -7,7 +7,7 @@ DECLARE
     group_owner BIGINT;
 BEGIN
     SELECT owner_user_id INTO account_owner
-    FROM accounts WHERE id = NEW.account_id AND deleted_at IS NULL;
+    FROM accounts WHERE id = NEW.account_id;
     IF NOT FOUND THEN
         RAISE EXCEPTION 'account is unavailable';
     END IF;
