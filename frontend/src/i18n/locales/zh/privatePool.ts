@@ -41,6 +41,7 @@ export default {
     importHelp: '可导入 Sub2API JSON、代理 JSON、代理 URL 或代理表格。预览会检查文件字段；提交后由服务器逐条校验并导入。',
     preview: '预览 · {count} 条',
     previewMore: '另外还有 {count} 条',
+    skippedRows: '已跳过 {count} 条未成功或信息不完整的表格记录。',
     previewButton: '检查字段并预览',
     commitImport: '提交并导入',
     importResult: '{created} 条待导入 · {reused} 条匹配 · {failed} 条错误',
