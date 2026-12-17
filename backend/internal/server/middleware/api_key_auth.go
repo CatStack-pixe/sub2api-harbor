@@ -279,7 +279,12 @@ func apiKeyAuthWithSubscription(apiKeyService *service.APIKeyService, subscripti
 				}
 			} else {
 				// 非订阅模式 或 订阅模式但 subscriptionService 未注入：回退到余额检查
-				if apiKeyBalanceBelowAuthThreshold(apiKey.User.Balance, cfg) {
+				privatePoolKey := apiKey.Group != nil &&
+					apiKey.Group.OwnerUserID != nil &&
+					apiKey.User != nil &&
+					apiKey.User.PrivatePoolEnabled &&
+					*apiKey.Group.OwnerUserID == apiKey.User.ID
+				if !privatePoolKey && apiKeyBalanceBelowAuthThreshold(apiKey.User.Balance, cfg) {
 					AbortWithError(c, 403, "INSUFFICIENT_BALANCE", "Insufficient account balance")
 					return
 				}
@@ -602,6 +607,9 @@ func validateAPIKeyGroupAllowed(apiKey *service.APIKey) bool {
 		return true
 	}
 	group := apiKey.Group
+	if group.OwnerUserID != nil {
+		return apiKey.User.PrivatePoolEnabled && *group.OwnerUserID == apiKey.User.ID
+	}
 	if group.IsSubscriptionType() {
 		return true
 	}

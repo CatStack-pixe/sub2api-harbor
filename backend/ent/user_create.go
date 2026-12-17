@@ -102,6 +102,20 @@ func (_c *UserCreate) SetNillableRole(v *string) *UserCreate {
 	return _c
 }
 
+// SetPrivatePoolEnabled sets the "private_pool_enabled" field.
+func (_c *UserCreate) SetPrivatePoolEnabled(v bool) *UserCreate {
+	_c.mutation.SetPrivatePoolEnabled(v)
+	return _c
+}
+
+// SetNillablePrivatePoolEnabled sets the "private_pool_enabled" field if the given value is not nil.
+func (_c *UserCreate) SetNillablePrivatePoolEnabled(v *bool) *UserCreate {
+	if v != nil {
+		_c.SetPrivatePoolEnabled(*v)
+	}
+	return _c
+}
+
 // SetBalance sets the "balance" field.
 func (_c *UserCreate) SetBalance(v float64) *UserCreate {
 	_c.mutation.SetBalance(v)
@@ -618,6 +632,10 @@ func (_c *UserCreate) defaults() error {
 		v := user.DefaultRole
 		_c.mutation.SetRole(v)
 	}
+	if _, ok := _c.mutation.PrivatePoolEnabled(); !ok {
+		v := user.DefaultPrivatePoolEnabled
+		_c.mutation.SetPrivatePoolEnabled(v)
+	}
 	if _, ok := _c.mutation.Balance(); !ok {
 		v := user.DefaultBalance
 		_c.mutation.SetBalance(v)
@@ -708,6 +726,9 @@ func (_c *UserCreate) check() error {
 		if err := user.RoleValidator(v); err != nil {
 			return &ValidationError{Name: "role", err: fmt.Errorf(`ent: validator failed for field "User.role": %w`, err)}
 		}
+	}
+	if _, ok := _c.mutation.PrivatePoolEnabled(); !ok {
+		return &ValidationError{Name: "private_pool_enabled", err: errors.New(`ent: missing required field "User.private_pool_enabled"`)}
 	}
 	if _, ok := _c.mutation.Balance(); !ok {
 		return &ValidationError{Name: "balance", err: errors.New(`ent: missing required field "User.balance"`)}
@@ -816,6 +837,10 @@ func (_c *UserCreate) createSpec() (*User, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.Role(); ok {
 		_spec.SetField(user.FieldRole, field.TypeString, value)
 		_node.Role = value
+	}
+	if value, ok := _c.mutation.PrivatePoolEnabled(); ok {
+		_spec.SetField(user.FieldPrivatePoolEnabled, field.TypeBool, value)
+		_node.PrivatePoolEnabled = value
 	}
 	if value, ok := _c.mutation.Balance(); ok {
 		_spec.SetField(user.FieldBalance, field.TypeFloat64, value)
@@ -1220,6 +1245,18 @@ func (u *UserUpsert) SetRole(v string) *UserUpsert {
 // UpdateRole sets the "role" field to the value that was provided on create.
 func (u *UserUpsert) UpdateRole() *UserUpsert {
 	u.SetExcluded(user.FieldRole)
+	return u
+}
+
+// SetPrivatePoolEnabled sets the "private_pool_enabled" field.
+func (u *UserUpsert) SetPrivatePoolEnabled(v bool) *UserUpsert {
+	u.Set(user.FieldPrivatePoolEnabled, v)
+	return u
+}
+
+// UpdatePrivatePoolEnabled sets the "private_pool_enabled" field to the value that was provided on create.
+func (u *UserUpsert) UpdatePrivatePoolEnabled() *UserUpsert {
+	u.SetExcluded(user.FieldPrivatePoolEnabled)
 	return u
 }
 
@@ -1636,6 +1673,20 @@ func (u *UserUpsertOne) SetRole(v string) *UserUpsertOne {
 func (u *UserUpsertOne) UpdateRole() *UserUpsertOne {
 	return u.Update(func(s *UserUpsert) {
 		s.UpdateRole()
+	})
+}
+
+// SetPrivatePoolEnabled sets the "private_pool_enabled" field.
+func (u *UserUpsertOne) SetPrivatePoolEnabled(v bool) *UserUpsertOne {
+	return u.Update(func(s *UserUpsert) {
+		s.SetPrivatePoolEnabled(v)
+	})
+}
+
+// UpdatePrivatePoolEnabled sets the "private_pool_enabled" field to the value that was provided on create.
+func (u *UserUpsertOne) UpdatePrivatePoolEnabled() *UserUpsertOne {
+	return u.Update(func(s *UserUpsert) {
+		s.UpdatePrivatePoolEnabled()
 	})
 }
 
@@ -2267,6 +2318,20 @@ func (u *UserUpsertBulk) SetRole(v string) *UserUpsertBulk {
 func (u *UserUpsertBulk) UpdateRole() *UserUpsertBulk {
 	return u.Update(func(s *UserUpsert) {
 		s.UpdateRole()
+	})
+}
+
+// SetPrivatePoolEnabled sets the "private_pool_enabled" field.
+func (u *UserUpsertBulk) SetPrivatePoolEnabled(v bool) *UserUpsertBulk {
+	return u.Update(func(s *UserUpsert) {
+		s.SetPrivatePoolEnabled(v)
+	})
+}
+
+// UpdatePrivatePoolEnabled sets the "private_pool_enabled" field to the value that was provided on create.
+func (u *UserUpsertBulk) UpdatePrivatePoolEnabled() *UserUpsertBulk {
+	return u.Update(func(s *UserUpsert) {
+		s.UpdatePrivatePoolEnabled()
 	})
 }
 

@@ -141,6 +141,9 @@ func reserveInflightBalanceCtx(
 	if apiKey.Group != nil && apiKey.Group.IsSubscriptionType() && subscription != nil {
 		return ctx, inflightNoop, nil
 	}
+	if apiKey.Group != nil && apiKey.Group.OwnerUserID != nil {
+		return ctx, inflightNoop, nil
+	}
 	estimate, priced := estimator.EstimateInflightReservation(ctx, apiKey, req)
 	if !priced && billing.InflightReservationFailClosedOnUnpriced() {
 		return ctx, inflightNoop, service.ErrInsufficientBalance

@@ -23,6 +23,8 @@ type ProxyGroup struct {
 	UpdatedAt time.Time `json:"updated_at,omitempty"`
 	// Name holds the value of the "name" field.
 	Name string `json:"name,omitempty"`
+	// OwnerUserID holds the value of the "owner_user_id" field.
+	OwnerUserID *int64 `json:"owner_user_id,omitempty"`
 	// Edges holds the relations/edges for other nodes in the graph.
 	// The values are being populated by the ProxyGroupQuery when eager-loading is set.
 	Edges        ProxyGroupEdges `json:"edges"`
@@ -52,7 +54,7 @@ func (*ProxyGroup) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case proxygroup.FieldID:
+		case proxygroup.FieldID, proxygroup.FieldOwnerUserID:
 			values[i] = new(sql.NullInt64)
 		case proxygroup.FieldName:
 			values[i] = new(sql.NullString)
@@ -96,6 +98,13 @@ func (_m *ProxyGroup) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field name", values[i])
 			} else if value.Valid {
 				_m.Name = value.String
+			}
+		case proxygroup.FieldOwnerUserID:
+			if value, ok := values[i].(*sql.NullInt64); !ok {
+				return fmt.Errorf("unexpected type %T for field owner_user_id", values[i])
+			} else if value.Valid {
+				_m.OwnerUserID = new(int64)
+				*_m.OwnerUserID = value.Int64
 			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
@@ -146,6 +155,11 @@ func (_m *ProxyGroup) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("name=")
 	builder.WriteString(_m.Name)
+	builder.WriteString(", ")
+	if v := _m.OwnerUserID; v != nil {
+		builder.WriteString("owner_user_id=")
+		builder.WriteString(fmt.Sprintf("%v", *v))
+	}
 	builder.WriteByte(')')
 	return builder.String()
 }

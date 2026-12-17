@@ -54,6 +54,9 @@ func (Account) Fields() []ent.Field {
 		field.String("name").
 			MaxLen(100).
 			NotEmpty(),
+		field.Int64("owner_user_id").
+			Optional().
+			Nillable(),
 		// notes: 管理员备注（可为空）
 		field.String("notes").
 			Optional().

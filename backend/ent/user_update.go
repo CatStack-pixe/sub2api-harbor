@@ -108,6 +108,20 @@ func (_u *UserUpdate) SetNillableRole(v *string) *UserUpdate {
 	return _u
 }
 
+// SetPrivatePoolEnabled sets the "private_pool_enabled" field.
+func (_u *UserUpdate) SetPrivatePoolEnabled(v bool) *UserUpdate {
+	_u.mutation.SetPrivatePoolEnabled(v)
+	return _u
+}
+
+// SetNillablePrivatePoolEnabled sets the "private_pool_enabled" field if the given value is not nil.
+func (_u *UserUpdate) SetNillablePrivatePoolEnabled(v *bool) *UserUpdate {
+	if v != nil {
+		_u.SetPrivatePoolEnabled(*v)
+	}
+	return _u
+}
+
 // SetBalance sets the "balance" field.
 func (_u *UserUpdate) SetBalance(v float64) *UserUpdate {
 	_u.mutation.ResetBalance()
@@ -1026,6 +1040,9 @@ func (_u *UserUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if value, ok := _u.mutation.Role(); ok {
 		_spec.SetField(user.FieldRole, field.TypeString, value)
 	}
+	if value, ok := _u.mutation.PrivatePoolEnabled(); ok {
+		_spec.SetField(user.FieldPrivatePoolEnabled, field.TypeBool, value)
+	}
 	if value, ok := _u.mutation.Balance(); ok {
 		_spec.SetField(user.FieldBalance, field.TypeFloat64, value)
 	}
@@ -1797,6 +1814,20 @@ func (_u *UserUpdateOne) SetRole(v string) *UserUpdateOne {
 func (_u *UserUpdateOne) SetNillableRole(v *string) *UserUpdateOne {
 	if v != nil {
 		_u.SetRole(*v)
+	}
+	return _u
+}
+
+// SetPrivatePoolEnabled sets the "private_pool_enabled" field.
+func (_u *UserUpdateOne) SetPrivatePoolEnabled(v bool) *UserUpdateOne {
+	_u.mutation.SetPrivatePoolEnabled(v)
+	return _u
+}
+
+// SetNillablePrivatePoolEnabled sets the "private_pool_enabled" field if the given value is not nil.
+func (_u *UserUpdateOne) SetNillablePrivatePoolEnabled(v *bool) *UserUpdateOne {
+	if v != nil {
+		_u.SetPrivatePoolEnabled(*v)
 	}
 	return _u
 }
@@ -2748,6 +2779,9 @@ func (_u *UserUpdateOne) sqlSave(ctx context.Context) (_node *User, err error) {
 	}
 	if value, ok := _u.mutation.Role(); ok {
 		_spec.SetField(user.FieldRole, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.PrivatePoolEnabled(); ok {
+		_spec.SetField(user.FieldPrivatePoolEnabled, field.TypeBool, value)
 	}
 	if value, ok := _u.mutation.Balance(); ok {
 		_spec.SetField(user.FieldBalance, field.TypeFloat64, value)

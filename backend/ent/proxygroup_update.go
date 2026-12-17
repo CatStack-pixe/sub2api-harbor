@@ -49,6 +49,33 @@ func (_u *ProxyGroupUpdate) SetNillableName(v *string) *ProxyGroupUpdate {
 	return _u
 }
 
+// SetOwnerUserID sets the "owner_user_id" field.
+func (_u *ProxyGroupUpdate) SetOwnerUserID(v int64) *ProxyGroupUpdate {
+	_u.mutation.ResetOwnerUserID()
+	_u.mutation.SetOwnerUserID(v)
+	return _u
+}
+
+// SetNillableOwnerUserID sets the "owner_user_id" field if the given value is not nil.
+func (_u *ProxyGroupUpdate) SetNillableOwnerUserID(v *int64) *ProxyGroupUpdate {
+	if v != nil {
+		_u.SetOwnerUserID(*v)
+	}
+	return _u
+}
+
+// AddOwnerUserID adds value to the "owner_user_id" field.
+func (_u *ProxyGroupUpdate) AddOwnerUserID(v int64) *ProxyGroupUpdate {
+	_u.mutation.AddOwnerUserID(v)
+	return _u
+}
+
+// ClearOwnerUserID clears the value of the "owner_user_id" field.
+func (_u *ProxyGroupUpdate) ClearOwnerUserID() *ProxyGroupUpdate {
+	_u.mutation.ClearOwnerUserID()
+	return _u
+}
+
 // AddProxyIDs adds the "proxies" edge to the Proxy entity by IDs.
 func (_u *ProxyGroupUpdate) AddProxyIDs(ids ...int64) *ProxyGroupUpdate {
 	_u.mutation.AddProxyIDs(ids...)
@@ -154,6 +181,15 @@ func (_u *ProxyGroupUpdate) sqlSave(ctx context.Context) (_node int, err error) 
 	if value, ok := _u.mutation.Name(); ok {
 		_spec.SetField(proxygroup.FieldName, field.TypeString, value)
 	}
+	if value, ok := _u.mutation.OwnerUserID(); ok {
+		_spec.SetField(proxygroup.FieldOwnerUserID, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedOwnerUserID(); ok {
+		_spec.AddField(proxygroup.FieldOwnerUserID, field.TypeInt64, value)
+	}
+	if _u.mutation.OwnerUserIDCleared() {
+		_spec.ClearField(proxygroup.FieldOwnerUserID, field.TypeInt64)
+	}
 	if _u.mutation.ProxiesCleared() {
 		edge := &sqlgraph.EdgeSpec{
 			Rel:     sqlgraph.O2M,
@@ -236,6 +272,33 @@ func (_u *ProxyGroupUpdateOne) SetNillableName(v *string) *ProxyGroupUpdateOne {
 	if v != nil {
 		_u.SetName(*v)
 	}
+	return _u
+}
+
+// SetOwnerUserID sets the "owner_user_id" field.
+func (_u *ProxyGroupUpdateOne) SetOwnerUserID(v int64) *ProxyGroupUpdateOne {
+	_u.mutation.ResetOwnerUserID()
+	_u.mutation.SetOwnerUserID(v)
+	return _u
+}
+
+// SetNillableOwnerUserID sets the "owner_user_id" field if the given value is not nil.
+func (_u *ProxyGroupUpdateOne) SetNillableOwnerUserID(v *int64) *ProxyGroupUpdateOne {
+	if v != nil {
+		_u.SetOwnerUserID(*v)
+	}
+	return _u
+}
+
+// AddOwnerUserID adds value to the "owner_user_id" field.
+func (_u *ProxyGroupUpdateOne) AddOwnerUserID(v int64) *ProxyGroupUpdateOne {
+	_u.mutation.AddOwnerUserID(v)
+	return _u
+}
+
+// ClearOwnerUserID clears the value of the "owner_user_id" field.
+func (_u *ProxyGroupUpdateOne) ClearOwnerUserID() *ProxyGroupUpdateOne {
+	_u.mutation.ClearOwnerUserID()
 	return _u
 }
 
@@ -373,6 +436,15 @@ func (_u *ProxyGroupUpdateOne) sqlSave(ctx context.Context) (_node *ProxyGroup, 
 	}
 	if value, ok := _u.mutation.Name(); ok {
 		_spec.SetField(proxygroup.FieldName, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.OwnerUserID(); ok {
+		_spec.SetField(proxygroup.FieldOwnerUserID, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedOwnerUserID(); ok {
+		_spec.AddField(proxygroup.FieldOwnerUserID, field.TypeInt64, value)
+	}
+	if _u.mutation.OwnerUserIDCleared() {
+		_spec.ClearField(proxygroup.FieldOwnerUserID, field.TypeInt64)
 	}
 	if _u.mutation.ProxiesCleared() {
 		edge := &sqlgraph.EdgeSpec{

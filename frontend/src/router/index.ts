@@ -216,6 +216,18 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/private-pool',
+    name: 'PrivatePool',
+    component: () => import('@/views/user/PrivatePoolView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: false,
+      title: 'Private pool',
+      titleKey: 'privatePool.title',
+      descriptionKey: 'privatePool.description'
+    }
+  },
+  {
     path: '/batch-image',
     name: 'BatchImageGuide',
     alias: '/docs/batch-image',
@@ -915,6 +927,11 @@ router.beforeEach(async (to, _from, next) => {
       path: '/login',
       query: { redirect: to.fullPath } // Save intended destination
     })
+    return
+  }
+
+  if (to.name === 'PrivatePool' && authStore.user?.private_pool_enabled !== true) {
+    next('/dashboard')
     return
   }
 

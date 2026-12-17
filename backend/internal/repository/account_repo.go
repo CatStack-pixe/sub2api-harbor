@@ -3519,12 +3519,23 @@ type accountGroupQueryOptions struct {
 }
 
 func (r *accountRepository) queryAccountsByGroup(ctx context.Context, groupID int64, opts accountGroupQueryOptions) ([]service.Account, error) {
+	group, err := r.client.Group.Query().
+		Where(dbgroup.IDEQ(groupID)).
+		Only(ctx)
+	if err != nil {
+		return nil, err
+	}
 	q := r.client.AccountGroup.Query().
 		Where(dbaccountgroup.GroupIDEQ(groupID))
 
 	// 通过 account_groups 中间表查询账号，并按需叠加状态/平台/调度能力过滤。
 	preds := make([]dbpredicate.Account, 0, 6)
 	preds = append(preds, dbaccount.DeletedAtIsNil())
+	if group.OwnerUserID == nil {
+		preds = append(preds, dbaccount.OwnerUserIDIsNil())
+	} else {
+		preds = append(preds, dbaccount.OwnerUserIDEQ(*group.OwnerUserID))
+	}
 	if opts.status != "" {
 		preds = append(preds, dbaccount.StatusEQ(opts.status))
 	}
@@ -3836,6 +3847,7 @@ func accountEntityToService(m *dbent.Account) *service.Account {
 
 	return &service.Account{
 		ID:                      m.ID,
+		OwnerUserID:             m.OwnerUserID,
 		Name:                    m.Name,
 		Notes:                   m.Notes,
 		Platform:                m.Platform,

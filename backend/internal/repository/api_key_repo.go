@@ -959,6 +959,7 @@ func userEntityToService(u *dbent.User) *service.User {
 	}
 	out := &service.User{
 		ID:                         u.ID,
+		PrivatePoolEnabled:         u.PrivatePoolEnabled,
 		Email:                      u.Email,
 		Username:                   u.Username,
 		Notes:                      u.Notes,
@@ -1005,6 +1006,7 @@ func groupEntityToService(g *dbent.Group) *service.Group {
 	}
 	return &service.Group{
 		ID:                              g.ID,
+		OwnerUserID:                     g.OwnerUserID,
 		Name:                            g.Name,
 		Description:                     derefString(g.Description),
 		I18n:                            g.I18n,

@@ -158,6 +158,11 @@ var auditActionOverrides = map[string]string{
 var auditBodyOmittedRoutes = map[string]struct{}{
 	"POST /api/v1/auth/passkey/login/finish":                      {},
 	"POST /api/v1/user/passkeys/register/finish":                  {},
+	"POST /api/v1/user/private-pool/accounts/import":              {},
+	"POST /api/v1/user/private-pool/accounts":                     {},
+	"PATCH /api/v1/user/private-pool/proxies/:id":                 {},
+	"POST /api/v1/user/private-pool/proxies/import":               {},
+	"POST /api/v1/user/private-pool/proxies":                      {},
 	"POST /api/v1/admin/accounts/import/codex-session":            {},
 	"PUT /api/v1/admin/accounts/:id/ollama-cloud-usage/session":   {},
 	"POST /api/v1/admin/tokenrhythm/session/resolve":              {},

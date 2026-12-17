@@ -15,6 +15,7 @@ func UserFromServiceShallow(u *service.User) *User {
 	}
 	return &User{
 		ID:                         u.ID,
+		PrivatePoolEnabled:         u.PrivatePoolEnabled,
 		Email:                      u.Email,
 		Username:                   u.Username,
 		Role:                       u.Role,

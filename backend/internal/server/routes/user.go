@@ -29,6 +29,26 @@ func RegisterUserRoutes(
 		user := authenticated.Group("/user")
 		{
 			user.GET("/profile", h.User.GetProfile)
+			privatePool := user.Group("/private-pool")
+			{
+				privatePool.GET("/summary", h.PrivatePool.Summary)
+				privatePool.GET("/groups", h.PrivatePool.Groups)
+				privatePool.POST("/groups", h.PrivatePool.CreateGroup)
+				privatePool.PATCH("/groups/:id", h.PrivatePool.UpdateGroup)
+				privatePool.DELETE("/groups/:id", h.PrivatePool.DeleteGroup)
+				privatePool.GET("/accounts", h.PrivatePool.Accounts)
+				privatePool.GET("/accounts/:id", h.PrivatePool.GetAccount)
+				privatePool.POST("/accounts", h.PrivatePool.CreateAccount)
+				privatePool.PATCH("/accounts/:id", h.PrivatePool.UpdateAccount)
+				privatePool.DELETE("/accounts/:id", h.PrivatePool.DeleteAccount)
+				privatePool.GET("/proxies", h.PrivatePool.Proxies)
+				privatePool.PATCH("/proxies/:id", h.PrivatePool.UpdateProxy)
+				privatePool.POST("/proxies", h.PrivatePool.CreateProxy)
+				privatePool.DELETE("/proxies/:id", h.PrivatePool.DeleteProxy)
+				privatePool.GET("/proxy-groups", h.PrivatePool.ProxyGroups)
+				privatePool.POST("/proxy-groups", h.PrivatePool.CreateProxyGroup)
+				privatePool.DELETE("/proxy-groups/:id", h.PrivatePool.DeleteProxyGroup)
+			}
 			if h.MCPOAuth != nil {
 				user.GET("/mcp/config", h.MCPOAuth.ConnectionConfig)
 				user.GET("/mcp/grants", h.MCPOAuth.ListGrants)
