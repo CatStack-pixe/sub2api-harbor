@@ -952,15 +952,19 @@ func (s *GatewayService) resolveGatewayGroup(ctx context.Context, groupID *int64
 
 	currentID := *groupID
 	visited := map[int64]struct{}{}
+	var group *Group
 	for {
 		if _, seen := visited[currentID]; seen {
 			return nil, nil, fmt.Errorf("fallback group cycle detected")
 		}
 		visited[currentID] = struct{}{}
 
-		group, err := s.resolveGroupByID(ctx, currentID)
-		if err != nil {
-			return nil, nil, err
+		if group == nil {
+			var err error
+			group, err = s.resolveGroupByID(ctx, currentID)
+			if err != nil {
+				return nil, nil, err
+			}
 		}
 
 		if !group.ClaudeCodeOnly || IsClaudeCodeClient(ctx) {
@@ -978,6 +982,7 @@ func (s *GatewayService) resolveGatewayGroup(ctx context.Context, groupID *int64
 			return nil, nil, fmt.Errorf("fallback group ownership mismatch")
 		}
 		currentID = *group.FallbackGroupID
+		group = fallbackGroup
 	}
 }
 

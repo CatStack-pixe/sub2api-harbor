@@ -26,74 +26,119 @@
         {{ t('privatePool.billing') }}
         <RouterLink to="/keys" class="ml-1 underline">{{ t('nav.apiKeys') }}</RouterLink>
       </div>
-      <section class="card">
-        <div class="card-header flex flex-wrap items-center justify-between gap-3">
-          <h2 class="font-semibold">{{ t(`privatePool.${kind}`) }}</h2>
-          <div class="flex flex-wrap gap-2">
-            <button v-if="activeTab === 'proxies'" class="btn btn-secondary btn-sm"
-              @click="select(kind === 'proxies' ? 'proxy-groups' : 'proxies')">
-              {{ t(kind === 'proxies' ? 'privatePool.proxy-groups' : 'privatePool.proxies') }}
-            </button>
-            <button class="btn btn-ghost btn-sm" :disabled="loading" @click="reload++">{{ t('common.refresh') }}</button>
-            <button v-if="kind === 'accounts' || kind === 'proxies'" class="btn btn-secondary btn-sm"
-              :disabled="!ready" @click="dialog = 'import'">{{ t('common.import') }}</button>
-            <button class="btn btn-primary btn-sm" :disabled="!ready" @click="openEditor()">
-              {{ t(`privatePool.create.${kind}`) }}
-            </button>
+
+      <TablePageLayout>
+        <template #filters>
+          <div class="flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
+            <div class="flex flex-1 flex-wrap items-center gap-3">
+              <div class="relative w-full sm:w-64">
+                <Icon name="search" size="md"
+                  class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-gray-500" />
+                <input v-model="searchQuery" type="text" :placeholder="t('common.search')"
+                  class="input pl-10" />
+              </div>
+              <Select v-if="kind === 'groups' || kind === 'accounts'" v-model="filters.platform"
+                :options="platformOptions" :placeholder="t('admin.groups.allPlatforms')" class="w-44" />
+              <Select v-if="kind !== 'proxy-groups'" v-model="filters.status"
+                :options="statusOptions" :placeholder="t('admin.groups.allStatus')" class="w-40" />
+              <Select v-if="kind === 'proxies'" v-model="filters.protocol"
+                :options="protocolOptions" :placeholder="t('admin.proxies.allProtocols')" class="w-40" />
+              <Select v-if="kind === 'proxies'" v-model="filters.proxyGroup"
+                :options="proxyGroupOptions" :placeholder="t('admin.proxies.allProxyGroups')" class="w-52" />
+            </div>
+            <div class="flex w-full flex-shrink-0 flex-wrap items-center justify-end gap-2 lg:w-auto">
+              <button class="btn btn-secondary" :disabled="loading" :title="t('common.refresh')" @click="reload++">
+                <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
+              </button>
+              <button v-if="kind === 'accounts' || kind === 'proxies'" class="btn btn-secondary"
+                :disabled="!ready" @click="dialog = 'import'">{{ t('common.import') }}</button>
+              <button v-if="activeTab === 'proxies'" class="btn btn-secondary"
+                @click="select(kind === 'proxies' ? 'proxy-groups' : 'proxies')">
+                {{ t(kind === 'proxies' ? 'privatePool.proxy-groups' : 'privatePool.proxies') }}
+              </button>
+              <button class="btn btn-primary" :disabled="!ready" @click="openEditor()">
+                <Icon name="plus" size="md" class="mr-2" />
+                {{ t(`privatePool.create.${kind}`) }}
+              </button>
+            </div>
           </div>
-        </div>
-        <p v-if="loading" class="card-body text-center" role="status">{{ t('common.loading') }}</p>
-        <p v-else-if="failed" class="card-body text-center" role="alert">{{ t('privatePool.loadError') }}</p>
-        <p v-else-if="!rows.length" class="card-body text-center text-gray-500">{{ t('common.noData') }}</p>
-        <div v-else class="overflow-x-auto">
-          <table class="table">
-            <thead>
-              <tr>
-                <th>{{ t('common.name') }}</th>
-                <th>{{ t('privatePool.bindings') }}</th>
-                <th v-if="kind !== 'proxy-groups'">{{ t('common.status') }}</th>
-                <th class="text-right">{{ t('common.actions') }}</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="row in rows" :key="row.id">
-                <td>
-                  <div class="font-medium">{{ row.name }}</div>
-                  <small v-if="'platform' in row">{{ row.platform }}</small>
-                  <small v-if="'host' in row">{{ row.protocol }}://{{ row.host }}:{{ row.port }}</small>
-                </td>
-                <td>
-                  <template v-if="'group_ids' in row">
-                    <div>{{ row.group_ids.map(id => lookup(groups, id)).join(', ') }}</div>
-                    <small>{{ t('privatePool.proxy') }} · {{ lookup(proxies, row.proxy_id) }}</small>
-                  </template>
-                  <template v-else-if="'account_count' in row">
-                    <div v-if="'proxy_group_id' in row && row.proxy_group_id">{{ lookup(proxyGroups, row.proxy_group_id) }}</div>
-                    {{ t('privatePool.accountCount', { count: row.account_count }) }}
-                  </template>
-                  <template v-else>{{ t('privatePool.proxyCount', { count: row.total_count }) }}</template>
-                </td>
-                <td v-if="'status' in row">
-                  <span class="badge" :class="row.status === 'active' ? 'badge-success' : 'badge-gray'">
-                    {{ t(`privatePool.status.${row.status}`) }}
-                  </span>
-                </td>
-                <td>
-                  <div class="flex justify-end gap-1 whitespace-nowrap">
-                    <button v-if="'status' in row" class="btn btn-ghost btn-sm" :disabled="saving" @click="toggle(row)">
-                      {{ t(row.status === 'active' ? 'privatePool.disable' : 'privatePool.enable') }}
-                    </button>
-                    <button class="btn btn-ghost btn-sm" :disabled="saving" @click="openEditor(row)">{{ t('common.edit') }}</button>
-                    <button class="btn btn-ghost btn-sm text-red-600" :disabled="saving" @click="removeTarget = row">{{ t('common.delete') }}</button>
-                  </div>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <Pagination v-if="ready && total > pageSize" v-model:page="page" :total="total"
-          :page-size="pageSize" :show-page-size-selector="false" />
-      </section>
+        </template>
+
+        <template #table>
+          <DataTable :columns="columns" :data="pageRows" :loading="loading">
+            <template #cell-name="{ value }">
+              <span class="font-medium text-gray-900 dark:text-white">{{ value }}</span>
+            </template>
+            <template #cell-platform="{ value }">
+              <span class="badge badge-primary">{{ value }}</span>
+            </template>
+            <template #cell-groups="{ row }">
+              <div class="max-w-xs truncate" :title="row.group_ids.map((id: number) => lookup(groups, id)).join(', ')">
+                {{ row.group_ids.length ? row.group_ids.map((id: number) => lookup(groups, id)).join(', ') : '—' }}
+              </div>
+            </template>
+            <template #cell-proxy="{ row }">
+              <span>{{ lookup(proxies, row.proxy_id) }}</span>
+            </template>
+            <template #cell-proxy_group="{ row }">
+              <span>{{ row.proxy_group_id ? lookup(proxyGroups, row.proxy_group_id) : '—' }}</span>
+            </template>
+            <template #cell-protocol_address="{ row }">
+              <div class="font-mono text-xs">{{ row.protocol.toUpperCase() }}</div>
+              <div class="font-mono text-xs text-gray-500 dark:text-gray-400">{{ row.host }}:{{ row.port }}</div>
+            </template>
+            <template #cell-auth="{ row }">
+              <span class="font-mono text-xs">{{ row.username || '—' }}</span>
+            </template>
+            <template #cell-expires_at="{ row }">
+              {{ formatTimestamp(row.expires_at) }}
+            </template>
+            <template #cell-created_at="{ row }">
+              {{ formatTimestamp(row.created_at) }}
+            </template>
+            <template #cell-priority="{ value }">
+              {{ value ?? 0 }}
+            </template>
+            <template #cell-last_used_at="{ row }">
+              {{ formatTimestamp(row.last_used_at) }}
+            </template>
+            <template #cell-count="{ row }">
+              {{ kind === 'proxy-groups'
+                ? t('privatePool.proxyCount', { count: row.total_count })
+                : t('privatePool.accountCount', { count: row.account_count }) }}
+            </template>
+            <template #cell-status="{ value }">
+              <span class="badge" :class="value === 'active' ? 'badge-success' : 'badge-gray'">
+                {{ t(`privatePool.status.${value}`) }}
+              </span>
+            </template>
+            <template #cell-actions="{ row }">
+              <div class="flex justify-end gap-1 whitespace-nowrap">
+                <button v-if="'status' in row" class="btn btn-ghost btn-sm" :disabled="saving" @click="toggle(row)">
+                  {{ t(row.status === 'active' ? 'privatePool.disable' : 'privatePool.enable') }}
+                </button>
+                <button class="btn btn-ghost btn-sm" :disabled="saving" @click="openEditor(row)">
+                  {{ t('common.edit') }}
+                </button>
+                <button class="btn btn-ghost btn-sm text-red-600" :disabled="saving" @click="removeTarget = row">
+                  {{ t('common.delete') }}
+                </button>
+              </div>
+            </template>
+            <template #empty>
+              <p class="py-10 text-center text-gray-500">
+                {{ loading ? t('common.loading') : failed ? t('privatePool.loadError') : t('common.noData') }}
+              </p>
+            </template>
+          </DataTable>
+        </template>
+
+        <template #pagination>
+          <Pagination v-if="filteredRows.length > 0" v-model:page="page" :total="filteredRows.length"
+            :page-size="pageSize" :show-page-size-selector="false" />
+        </template>
+      </TablePageLayout>
+
       <PoolEditor v-if="dialog === 'edit' && summary" :kind="kind" :row="editing" :platforms="summary.platforms"
         :groups="groups" :proxies="proxies" :proxy-groups="proxyGroups"
         @close="dialog = null" @saved="saved" @denied="deny" />
@@ -112,8 +157,13 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { privatePoolAPI as api } from '@/api/privatePool'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
+import DataTable from '@/components/common/DataTable.vue'
+import Icon from '@/components/icons/Icon.vue'
 import Pagination from '@/components/common/Pagination.vue'
+import Select from '@/components/common/Select.vue'
+import type { Column } from '@/components/common/types'
 import AppLayout from '@/components/layout/AppLayout.vue'
+import TablePageLayout from '@/components/layout/TablePageLayout.vue'
 import PoolEditor from '@/components/user/private-pool/PoolEditor.vue'
 import PoolImportDialog from '@/components/user/private-pool/PoolImportDialog.vue'
 import { useAppStore } from '@/stores/app'
@@ -132,7 +182,6 @@ const groups = ref<PoolGroup[]>([])
 const proxies = ref<PoolProxy[]>([])
 const proxyGroups = ref<PoolProxyGroup[]>([])
 const rows = ref<PoolRow[]>([])
-const total = ref(0)
 const page = ref(1)
 const pageSize = 20
 const reload = ref(0)
@@ -144,14 +193,105 @@ const ready = computed(() => !!summary.value && !loading.value && !failed.value 
 const dialog = ref<'edit' | 'import' | null>(null)
 const editing = ref<PoolRow>()
 const removeTarget = ref<PoolRow>()
+const searchQuery = ref('')
+const filters = ref({ platform: '', status: '', protocol: '', proxyGroup: '' })
+
+const platformOptions = computed(() => [
+  { value: '', label: t('admin.groups.allPlatforms') },
+  ...(summary.value?.platforms ?? []).map(platform => ({
+    value: platform, label: t(`admin.groups.platforms.${platform}`, platform)
+  }))
+])
+const statusOptions = computed(() => [
+  { value: '', label: t('admin.groups.allStatus') },
+  ...['active', 'disabled', 'expired', 'error'].map(status => ({
+    value: status,
+      label: t(`privatePool.status.${status}`)
+  }))
+])
+const protocolOptions = computed(() => [
+  { value: '', label: t('admin.proxies.allProtocols') },
+  { value: 'http', label: 'HTTP' },
+  { value: 'https', label: 'HTTPS' },
+  { value: 'socks5', label: 'SOCKS5' },
+  { value: 'socks5h', label: 'SOCKS5H' }
+])
+const proxyGroupOptions = computed(() => [
+  { value: '', label: t('admin.proxies.allProxyGroups') },
+  { value: 'ungrouped', label: t('admin.proxies.ungrouped') },
+  ...proxyGroups.value.map(group => ({ value: String(group.id), label: group.name }))
+])
+const columns = computed<Column[]>(() => {
+  const name = { key: 'name', label: t('common.name'), sortable: false }
+  const status = { key: 'status', label: t('common.status'), sortable: false }
+  const actions = { key: 'actions', label: t('common.actions'), sortable: false }
+  if (kind.value === 'groups') return [
+    name, { key: 'platform', label: t('admin.groups.columns.platform'), sortable: false },
+    status, { key: 'count', label: t('privatePool.accounts'), sortable: false }, actions
+  ]
+  if (kind.value === 'accounts') return [
+    name, { key: 'platform', label: t('admin.groups.columns.platform'), sortable: false },
+    { key: 'groups', label: t('privatePool.groups'), sortable: false },
+    { key: 'proxy', label: t('privatePool.proxy'), sortable: false },
+    { key: 'priority', label: t('admin.accounts.columns.priority'), sortable: false },
+    { key: 'last_used_at', label: t('admin.accounts.columns.lastUsed'), sortable: false },
+    status, actions
+  ]
+  if (kind.value === 'proxies') return [
+    name, { key: 'proxy_group', label: t('admin.proxies.columns.group'), sortable: false },
+    { key: 'protocol_address', label: t('admin.proxies.columns.address'), sortable: false },
+    { key: 'auth', label: t('admin.proxies.columns.auth'), sortable: false },
+    { key: 'count', label: t('privatePool.accounts'), sortable: false },
+    { key: 'expires_at', label: t('admin.proxies.columns.expiry'), sortable: false },
+    { key: 'created_at', label: t('admin.proxies.columns.createdAt'), sortable: false },
+    status, actions
+  ]
+  return [name, { key: 'count', label: t('privatePool.proxies'), sortable: false }, actions]
+})
+const filteredRows = computed(() => {
+  const query = searchQuery.value.trim().toLocaleLowerCase()
+  return rows.value.filter(row => {
+    const searchFields = [row.name]
+    if ('platform' in row) searchFields.push(row.platform)
+    if ('host' in row) {
+      searchFields.push(`${row.protocol} ${row.host} ${row.port} ${row.username ?? ''}`)
+    }
+    if (query && !searchFields.some(value => value.toLocaleLowerCase().includes(query))) return false
+    if ('platform' in row && filters.value.platform && row.platform !== filters.value.platform) return false
+    if ('status' in row && filters.value.status && row.status !== filters.value.status) return false
+    if (kind.value === 'proxies') {
+      const proxy = row as PoolProxy
+      if (filters.value.protocol && proxy.protocol !== filters.value.protocol) return false
+      if (filters.value.proxyGroup === 'ungrouped' && proxy.proxy_group_id != null) return false
+      if (filters.value.proxyGroup && filters.value.proxyGroup !== 'ungrouped'
+        && proxy.proxy_group_id !== Number(filters.value.proxyGroup)) return false
+    }
+    return true
+  })
+})
+const pageRows = computed(() => filteredRows.value.slice((page.value - 1) * pageSize, page.value * pageSize))
+
+watch([searchQuery, filters], () => { page.value = 1 }, { deep: true })
+watch(filteredRows, filtered => {
+  const lastPage = Math.max(1, Math.ceil(filtered.length / pageSize))
+  if (page.value > lastPage) page.value = lastPage
+})
 
 function lookup(items: PoolRow[], id: number) {
   return items.find(item => item.id === id)?.name ?? `#${id}`
 }
 
+function formatTimestamp(value?: string | null) {
+  if (!value) return '—'
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString()
+}
+
 function select(resource: PoolResource) {
   kind.value = resource
   page.value = 1
+  searchQuery.value = ''
+  filters.value = { platform: '', status: '', protocol: '', proxyGroup: '' }
 }
 
 function clear() {
@@ -171,7 +311,7 @@ watch(owner, () => {
   select('groups')
 })
 
-watch([owner, kind, page, reload, denied], async ([user, resource, currentPage], _, onCleanup) => {
+watch([owner, kind, reload, denied], async ([user, resource], _, onCleanup) => {
   if (!user || denied.value) return
   const controller = new AbortController()
   const { signal } = controller
@@ -179,21 +319,27 @@ watch([owner, kind, page, reload, denied], async ([user, resource, currentPage],
   loading.value = true
   failed.value = false
   try {
+    const fetchAll = async (target: PoolResource) => {
+      const items: PoolRow[] = []
+      for (let currentPage = 1; ; currentPage++) {
+        const result = await api.list(target, currentPage, 100, signal)
+        items.push(...result.items)
+        if (!result.items.length || currentPage >= result.pages) return items
+      }
+    }
     const [stats, result, groupList, proxyList, proxyGroupList] = await Promise.all([
       api.summary(signal),
-      api.list(resource, currentPage, pageSize, signal),
-      resource === 'accounts' ? api.choices('groups', signal) : [],
-      resource === 'accounts' ? api.choices('proxies', signal) : [],
-      resource === 'proxies' ? api.choices('proxy-groups', signal) : []
+      fetchAll(resource),
+      resource === 'accounts' ? api.choices('groups', signal) : Promise.resolve([]),
+      resource === 'accounts' ? api.choices('proxies', signal) : Promise.resolve([]),
+      resource === 'proxies' ? api.choices('proxy-groups', signal) : Promise.resolve([])
     ])
     if (signal.aborted) return
     summary.value = stats
+    rows.value = result as PoolRow[]
     groups.value = groupList
     proxies.value = proxyList
     proxyGroups.value = proxyGroupList
-    rows.value = result.items
-    total.value = result.total
-    if (!result.items.length && currentPage > 1) page.value--
   } catch (error) {
     if (signal.aborted) return
     if ((error as { status?: number }).status === 403) deny()

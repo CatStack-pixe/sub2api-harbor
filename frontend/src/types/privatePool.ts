@@ -33,6 +33,10 @@ export interface PoolAccount extends Named {
   group_ids: number[]
   proxy_id: number
   status: PoolStatus | 'error' | 'expired'
+  concurrency?: number
+  priority?: number
+  last_used_at?: string | null
+  created_at?: string | null
 }
 
 export interface PoolProxy extends Named {
@@ -43,6 +47,8 @@ export interface PoolProxy extends Named {
   proxy_group_id: number | null
   account_count: number
   status: PoolStatus | 'expired'
+  expires_at?: string | null
+  created_at?: string | null
 }
 
 export interface PoolProxyGroup extends Named {
