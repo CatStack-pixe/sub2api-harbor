@@ -43,6 +43,7 @@ type APIKeyAuthUserSnapshot struct {
 	Username                   string             `json:"username"`
 	BalanceNotifyEnabled       bool               `json:"balance_notify_enabled"`
 	RestrictPublicGroups       bool               `json:"restrict_public_groups"`
+	PrivatePoolEnabled         bool               `json:"private_pool_enabled"`
 	BalanceNotifyThresholdType string             `json:"balance_notify_threshold_type"`
 	BalanceNotifyThreshold     *float64           `json:"balance_notify_threshold,omitempty"`
 	BalanceNotifyExtraEmails   []NotifyEmailEntry `json:"balance_notify_extra_emails,omitempty"`
@@ -62,6 +63,7 @@ type APIKeyAuthUserSnapshot struct {
 // APIKeyAuthGroupSnapshot 分组快照
 type APIKeyAuthGroupSnapshot struct {
 	ID                              int64                         `json:"id"`
+	OwnerUserID                     *int64                        `json:"owner_user_id,omitempty"`
 	Name                            string                        `json:"name"`
 	Platform                        string                        `json:"platform"`
 	IsExclusive                     bool                          `json:"is_exclusive"`

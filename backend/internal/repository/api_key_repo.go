@@ -164,6 +164,7 @@ func (r *apiKeyRepository) GetByKeyForAuth(ctx context.Context, key string) (*se
 		WithUser(func(q *dbent.UserQuery) {
 			q.Select(
 				user.FieldID,
+				user.FieldPrivatePoolEnabled,
 				user.FieldEmail,
 				user.FieldUsername,
 				user.FieldStatus,
@@ -188,6 +189,7 @@ func (r *apiKeyRepository) GetByKeyForAuth(ctx context.Context, key string) (*se
 		WithGroup(func(q *dbent.GroupQuery) {
 			q.Select(
 				group.FieldID,
+				group.FieldOwnerUserID,
 				group.FieldName,
 				group.FieldPlatform,
 				group.FieldIsExclusive,

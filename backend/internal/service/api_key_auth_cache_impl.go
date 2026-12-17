@@ -14,7 +14,7 @@ import (
 	"github.com/dgraph-io/ristretto"
 )
 
-const apiKeyAuthSnapshotVersion = 29 // v29: retain Harbor model access and add OpenAI fast group options
+const apiKeyAuthSnapshotVersion = 30 // v30: preserve user private pool access and group ownership
 
 type apiKeyAuthCacheConfig struct {
 	l1Size        int
@@ -362,6 +362,7 @@ func (s *APIKeyService) snapshotFromAPIKey(ctx context.Context, apiKey *APIKey) 
 			Username:                   apiKey.User.Username,
 			BalanceNotifyEnabled:       apiKey.User.BalanceNotifyEnabled,
 			RestrictPublicGroups:       apiKey.User.RestrictPublicGroups,
+			PrivatePoolEnabled:         apiKey.User.PrivatePoolEnabled,
 			BalanceNotifyThresholdType: apiKey.User.BalanceNotifyThresholdType,
 			BalanceNotifyThreshold:     apiKey.User.BalanceNotifyThreshold,
 			BalanceNotifyExtraEmails:   apiKey.User.BalanceNotifyExtraEmails,
@@ -382,6 +383,7 @@ func (s *APIKeyService) snapshotFromAPIKey(ctx context.Context, apiKey *APIKey) 
 	if apiKey.Group != nil {
 		snapshot.Group = &APIKeyAuthGroupSnapshot{
 			ID:                              apiKey.Group.ID,
+			OwnerUserID:                     cloneInt64Ptr(apiKey.Group.OwnerUserID),
 			Name:                            apiKey.Group.Name,
 			Platform:                        apiKey.Group.Platform,
 			IsExclusive:                     apiKey.Group.IsExclusive,
@@ -479,6 +481,7 @@ func (s *APIKeyService) snapshotToAPIKey(key string, snapshot *APIKeyAuthSnapsho
 			Username:                    snapshot.User.Username,
 			BalanceNotifyEnabled:        snapshot.User.BalanceNotifyEnabled,
 			RestrictPublicGroups:        snapshot.User.RestrictPublicGroups,
+			PrivatePoolEnabled:          snapshot.User.PrivatePoolEnabled,
 			BalanceNotifyThresholdType:  snapshot.User.BalanceNotifyThresholdType,
 			BalanceNotifyThreshold:      snapshot.User.BalanceNotifyThreshold,
 			BalanceNotifyExtraEmails:    snapshot.User.BalanceNotifyExtraEmails,
@@ -491,6 +494,7 @@ func (s *APIKeyService) snapshotToAPIKey(key string, snapshot *APIKeyAuthSnapsho
 	if snapshot.Group != nil {
 		apiKey.Group = &Group{
 			ID:                              snapshot.Group.ID,
+			OwnerUserID:                     cloneInt64Ptr(snapshot.Group.OwnerUserID),
 			Name:                            snapshot.Group.Name,
 			Platform:                        snapshot.Group.Platform,
 			IsExclusive:                     snapshot.Group.IsExclusive,

@@ -48,6 +48,7 @@ func TestAPIKeyAuthPermissionMatrix(t *testing.T) {
 				grants       []int64
 				exclusive    bool
 				subscription bool
+				privatePool  bool
 				subStatus    string
 				subExpired   bool
 				wantStatus   int
@@ -63,13 +64,21 @@ func TestAPIKeyAuthPermissionMatrix(t *testing.T) {
 				{name: "subscription suspended", subscription: true, subStatus: service.SubscriptionStatusSuspended, wantStatus: http.StatusForbidden},
 				{name: "active public subscription", subscription: true, subStatus: service.SubscriptionStatusActive, wantStatus: http.StatusOK},
 				{name: "active exclusive subscription is its own entitlement", restrict: true, exclusive: true, subscription: true, subStatus: service.SubscriptionStatusActive, wantStatus: http.StatusOK},
+				{name: "private pool bypasses recharge balance", privatePool: true, wantStatus: http.StatusOK},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
 					user := &service.User{
 						ID: 42, Role: service.RoleUser, Status: service.StatusActive, Balance: 12,
 						AllowedGroups: tc.grants, RestrictPublicGroups: tc.restrict,
 					}
+					if tc.privatePool {
+						user.Balance = 0
+						user.PrivatePoolEnabled = true
+					}
 					group := &service.Group{ID: 7, Status: service.StatusActive, IsExclusive: tc.exclusive, Hydrated: true}
+					if tc.privatePool {
+						group.OwnerUserID = &user.ID
+					}
 					if tc.subscription {
 						group.SubscriptionType = service.SubscriptionTypeSubscription
 					}

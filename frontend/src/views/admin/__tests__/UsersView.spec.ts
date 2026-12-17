@@ -7,6 +7,7 @@ import UsersView from '../UsersView.vue'
 const {
   listUsers,
   toggleStatus,
+  setPrivatePoolEntitlement,
   deleteUser,
   showError,
   showSuccess,
@@ -17,6 +18,7 @@ const {
 } = vi.hoisted(() => ({
   listUsers: vi.fn(),
   toggleStatus: vi.fn(),
+  setPrivatePoolEntitlement: vi.fn(),
   deleteUser: vi.fn(),
   showError: vi.fn(),
   showSuccess: vi.fn(),
@@ -31,6 +33,7 @@ vi.mock('@/api/admin', () => ({
     users: {
       list: listUsers,
       toggleStatus,
+      setPrivatePoolEntitlement,
       delete: deleteUser
     },
     groups: {
@@ -107,6 +110,9 @@ const DataTableStub = {
         <slot :name="'header-' + col.key" :column="col" />
       </template>
       <div v-for="row in data" :key="row.id">
+        <div :data-test="'private-pool-' + row.id">
+          <slot name="cell-private_pool_enabled" :row="row" :value="row.private_pool_enabled" />
+        </div>
         <slot name="cell-last_used_at" :value="row.last_used_at" :row="row" />
         <div :data-test="'actions-' + row.id"><slot name="cell-actions" :row="row" /></div>
       </div>
@@ -184,6 +190,7 @@ describe('admin UsersView', () => {
 
     listUsers.mockReset()
     toggleStatus.mockReset()
+    setPrivatePoolEntitlement.mockReset()
     deleteUser.mockReset()
     showError.mockReset()
     showSuccess.mockReset()
@@ -283,6 +290,73 @@ describe('admin UsersView', () => {
 
     expect(deleteUser.mock.calls).toEqual([[42]])
     expect(wrapper.get('[data-test="selected-keys"]').text()).toBe('43')
+    wrapper.unmount()
+  })
+
+  it('shows private pool access and grants or revokes it without replacing the user row', async () => {
+    listUsers.mockResolvedValue({
+      items: [
+        createAdminUser({ private_pool_enabled: false, current_concurrency: 3 }),
+        createAdminUser({ id: 43, private_pool_enabled: true })
+      ],
+      total: 2, page: 1, page_size: 20, pages: 1
+    })
+    let finishGrant!: () => void
+    setPrivatePoolEntitlement.mockImplementationOnce(() => new Promise(resolve => {
+      finishGrant = () => resolve({ user_id: 42, private_pool_enabled: true })
+    }))
+    const wrapper = mountBulkDeleteView()
+    await flushPromises()
+
+    expect(wrapper.get('[data-test="columns"]').text().split(',')).toContain('private_pool_enabled')
+    const cell = wrapper.get('[data-test="private-pool-42"]')
+    const toggle = cell.get('[role="switch"]')
+    const other = wrapper.get('[data-test="private-pool-43"] [role="switch"]')
+    expect(toggle.attributes('aria-checked')).toBe('false')
+    expect(cell.text()).toBe('admin.users.privatePool.disabled')
+    expect(other.attributes('aria-checked')).toBe('true')
+
+    await toggle.trigger('click')
+    expect(toggle.attributes('disabled')).toBeDefined()
+    expect(toggle.attributes('aria-checked')).toBe('false')
+    expect(other.attributes('disabled')).toBeUndefined()
+    await toggle.trigger('click')
+    expect(setPrivatePoolEntitlement.mock.calls).toEqual([[42, true]])
+    finishGrant()
+    await flushPromises()
+    expect(toggle.attributes('aria-checked')).toBe('true')
+    expect(cell.text()).toBe('admin.users.privatePool.enabled')
+    expect(showSuccess).toHaveBeenCalledWith('admin.users.privatePool.granted')
+
+    setPrivatePoolEntitlement.mockResolvedValueOnce({ user_id: 42, private_pool_enabled: false })
+    await toggle.trigger('click')
+    await flushPromises()
+    expect(setPrivatePoolEntitlement).toHaveBeenLastCalledWith(42, false)
+    expect(toggle.attributes('aria-checked')).toBe('false')
+    expect(other.attributes('aria-checked')).toBe('true')
+    expect(showSuccess).toHaveBeenCalledWith('admin.users.privatePool.revoked')
+    expect(wrapper.get('[data-test="row-state"]').text()).toBe('42:active:3,43:active:0')
+    expect(listUsers).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
+  it('preserves private pool access and unlocks the switch when revocation fails', async () => {
+    listUsers.mockResolvedValue({
+      items: [createAdminUser({ private_pool_enabled: true })],
+      total: 1, page: 1, page_size: 20, pages: 1
+    })
+    setPrivatePoolEntitlement.mockRejectedValueOnce(new Error('boom'))
+    const wrapper = mountBulkDeleteView()
+    await flushPromises()
+    const toggle = wrapper.get('[data-test="private-pool-42"] [role="switch"]')
+    await toggle.trigger('click')
+    await flushPromises()
+
+    expect(setPrivatePoolEntitlement).toHaveBeenCalledWith(42, false)
+    expect(toggle.attributes('aria-checked')).toBe('true')
+    expect(toggle.attributes('disabled')).toBeUndefined()
+    expect(showError).toHaveBeenCalledWith('admin.users.privatePool.failed')
+    expect(showSuccess).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 

@@ -279,12 +279,7 @@ func apiKeyAuthWithSubscription(apiKeyService *service.APIKeyService, subscripti
 				}
 			} else {
 				// 非订阅模式 或 订阅模式但 subscriptionService 未注入：回退到余额检查
-				privatePoolKey := apiKey.Group != nil &&
-					apiKey.Group.OwnerUserID != nil &&
-					apiKey.User != nil &&
-					apiKey.User.PrivatePoolEnabled &&
-					*apiKey.Group.OwnerUserID == apiKey.User.ID
-				if !privatePoolKey && apiKeyBalanceBelowAuthThreshold(apiKey.User.Balance, cfg) {
+				if !isPrivatePoolAPIKey(apiKey) && apiKeyBalanceBelowAuthThreshold(apiKey.User.Balance, cfg) {
 					AbortWithError(c, 403, "INSUFFICIENT_BALANCE", "Insufficient account balance")
 					return
 				}
@@ -600,6 +595,15 @@ func abortIfAPIKeyGroupNotAllowed(c *gin.Context, apiKey *service.APIKey) bool {
 	MarkIngressRejected(c, IngressRejectGroupNotAllowed)
 	AbortWithError(c, 403, "GROUP_NOT_ALLOWED", "API Key 所属专属分组不再允许当前用户使用")
 	return true
+}
+
+func isPrivatePoolAPIKey(apiKey *service.APIKey) bool {
+	return apiKey != nil &&
+		apiKey.Group != nil &&
+		apiKey.Group.OwnerUserID != nil &&
+		apiKey.User != nil &&
+		apiKey.User.PrivatePoolEnabled &&
+		*apiKey.Group.OwnerUserID == apiKey.User.ID
 }
 
 func validateAPIKeyGroupAllowed(apiKey *service.APIKey) bool {

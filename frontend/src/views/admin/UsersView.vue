@@ -594,6 +594,25 @@
             </div>
           </template>
 
+          <template #cell-private_pool_enabled="{ row }">
+            <div class="flex items-center gap-1.5 whitespace-nowrap">
+              <Toggle
+                :model-value="row.private_pool_enabled === true"
+                :disabled="pendingPrivatePoolIds.has(row.id)"
+                :aria-label="t('admin.users.privatePool.label', { email: row.email })"
+                :title="row.private_pool_enabled ? t('admin.users.privatePool.revoke') : t('admin.users.privatePool.grant')"
+                class="disabled:cursor-wait disabled:opacity-50"
+                @update:model-value="handlePrivatePoolChange(row, $event)"
+              />
+              <span class="text-sm text-gray-700 dark:text-gray-300">
+                <template v-if="pendingPrivatePoolIds.has(row.id)">{{ t('admin.users.updating') }}</template>
+                <template v-else>
+                  {{ row.private_pool_enabled ? t('admin.users.privatePool.enabled') : t('admin.users.privatePool.disabled') }}
+                </template>
+              </span>
+            </div>
+          </template>
+
           <template #cell-created_at="{ value }">
             <span class="text-sm text-gray-500 dark:text-dark-400">{{ formatDateTime(value) }}</span>
           </template>
@@ -815,6 +834,7 @@ import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import GroupBadge from '@/components/common/GroupBadge.vue'
 import Select from '@/components/common/Select.vue'
+import Toggle from '@/components/common/Toggle.vue'
 import { buildApiKeyGroupFilterOptions } from './apiKeyGroupFilterOptions'
 import UserAttributesConfigModal from '@/components/user/UserAttributesConfigModal.vue'
 import UserConcurrencyCell from '@/components/user/UserConcurrencyCell.vue'
@@ -899,6 +919,7 @@ const allColumns = computed<Column[]>(() => [
   { key: 'usage_antigravity', label: t('admin.users.columns.usageAntigravity'), sortable: false },
   { key: 'concurrency', label: t('admin.users.columns.concurrency'), sortable: true },
   { key: 'status', label: t('admin.users.columns.status'), sortable: true },
+  { key: 'private_pool_enabled', label: t('admin.users.columns.privatePool'), sortable: false },
   { key: 'last_active_at', label: t('admin.users.columns.lastActive'), sortable: true },
   { key: 'last_used_at', label: t('admin.users.columns.lastUsed'), sortable: true },
   { key: 'created_at', label: t('admin.users.columns.created'), sortable: true },
@@ -1727,6 +1748,28 @@ const handleToggleStatus = async (user: AdminUser) => {
   } catch (error: any) {
     appStore.showError(error.response?.data?.detail || t('admin.users.failedToToggle'))
     console.error('Error toggling user status:', error)
+  }
+}
+
+const pendingPrivatePoolIds = reactive(new Set<number>())
+
+const handlePrivatePoolChange = async (user: AdminUser, enabled: boolean) => {
+  if (pendingPrivatePoolIds.has(user.id)) return
+  pendingPrivatePoolIds.add(user.id)
+  try {
+    const updated = await adminAPI.users.setPrivatePoolEntitlement(user.id, enabled)
+    const row = users.value.find((u) => u.id === updated.user_id)
+    if (row) row.private_pool_enabled = updated.private_pool_enabled
+    if (loading.value) void loadUsers()
+    appStore.showSuccess(
+      updated.private_pool_enabled
+        ? t('admin.users.privatePool.granted', { email: user.email })
+        : t('admin.users.privatePool.revoked', { email: user.email })
+    )
+  } catch {
+    appStore.showError(t('admin.users.privatePool.failed', { email: user.email }))
+  } finally {
+    pendingPrivatePoolIds.delete(user.id)
   }
 }
 

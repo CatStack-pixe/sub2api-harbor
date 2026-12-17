@@ -1,18 +1,21 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { post } = vi.hoisted(() => ({
+const { post, put } = vi.hoisted(() => ({
   post: vi.fn(),
+  put: vi.fn(),
 }))
 
 vi.mock('@/api/client', () => ({
   apiClient: {
     post,
+    put,
   },
 }))
 
 import {
   batchUpdateLimits,
   bindUserAuthIdentity,
+  setPrivatePoolEntitlement,
   type AdminBindAuthIdentityRequest,
   type AdminBoundAuthIdentity,
   type BatchUpdateUserLimitsRequest,
@@ -81,9 +84,22 @@ const batchResponseContractExact: Assert<
   IsExact<BatchUpdateUserLimitsResponse, { affected: number }>
 > = true
 
+describe('admin users api private pool entitlement', () => {
+  it.each([true, false])('sets enabled to %s and returns the entitlement', async (enabled) => {
+    const response = { user_id: 42, private_pool_enabled: enabled }
+    put.mockResolvedValueOnce({ data: response })
+
+    const result = await setPrivatePoolEntitlement(42, enabled)
+
+    expect(put).toHaveBeenLastCalledWith('/admin/users/42/private-pool-entitlement', { enabled })
+    expect(result).toEqual(response)
+  })
+})
+
 describe('admin users api auth identity binding', () => {
   beforeEach(() => {
     post.mockReset()
+    put.mockReset()
   })
 
   it('posts the backend-compatible auth identity bind payload and returns the backend response shape', async () => {

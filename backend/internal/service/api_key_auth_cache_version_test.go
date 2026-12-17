@@ -89,3 +89,18 @@ func TestAPIKeyService_RejectsV22AuthSnapshotWithoutGroupGlobalPrompt(t *testing
 		t.Fatal("expected v22 auth snapshot to be rejected after group global prompt was added")
 	}
 }
+
+func TestAPIKeyService_RejectsV29AuthSnapshotWithoutPrivatePoolOwnership(t *testing.T) {
+	svc := &APIKeyService{}
+
+	apiKey, ok, err := svc.applyAuthCacheEntry("k-legacy-private-pool", &APIKeyAuthCacheEntry{
+		Snapshot: &APIKeyAuthSnapshot{Version: 29},
+	})
+
+	if err != nil {
+		t.Fatalf("expected stale snapshot to be ignored without error, got %v", err)
+	}
+	if ok || apiKey != nil {
+		t.Fatal("expected v29 auth snapshot to be rejected after private pool ownership fields were added")
+	}
+}
