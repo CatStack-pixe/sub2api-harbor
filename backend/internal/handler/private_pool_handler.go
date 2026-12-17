@@ -63,7 +63,7 @@ func (h *PrivatePoolHandler) Groups(c *gin.Context) {
 		response.Error(c, 500, "Unable to list private groups")
 		return
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	items := make([]map[string]any, 0)
 	for rows.Next() {
 		var id int64
@@ -203,7 +203,7 @@ func (h *PrivatePoolHandler) DeleteGroup(c *gin.Context) {
 		response.Error(c, 500, "Unable to delete group")
 		return
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	var exists bool
 	if err = tx.QueryRowContext(c.Request.Context(), `SELECT EXISTS(SELECT 1 FROM groups WHERE id=$1 AND owner_user_id=$2 AND deleted_at IS NULL)`, id, owner).Scan(&exists); err != nil {
 		response.Error(c, 500, "Unable to delete group")
@@ -252,7 +252,7 @@ func (h *PrivatePoolHandler) Accounts(c *gin.Context) {
 		response.Error(c, 500, "Unable to list private accounts")
 		return
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	items := make([]map[string]any, 0)
 	for rows.Next() {
 		var id int64
@@ -313,7 +313,7 @@ func (h *PrivatePoolHandler) GetAccount(c *gin.Context) {
 		response.Error(c, http.StatusInternalServerError, "Unable to load account groups")
 		return
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	groupIDs = make([]int64, 0)
 	for rows.Next() {
 		var groupID int64
@@ -367,7 +367,7 @@ func (h *PrivatePoolHandler) CreateAccount(c *gin.Context) {
 		response.Error(c, http.StatusInternalServerError, "Unable to create account")
 		return
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	for _, groupID := range in.GroupIDs {
 		var valid bool
 		if groupID < 1 || tx.QueryRowContext(ctx,
@@ -472,7 +472,7 @@ func (h *PrivatePoolHandler) UpdateAccount(c *gin.Context) {
 		response.Error(c, http.StatusInternalServerError, "Unable to update account")
 		return
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	var platform string
 	if err = tx.QueryRowContext(ctx, `SELECT platform FROM accounts WHERE id=$1 AND owner_user_id=$2 AND deleted_at IS NULL FOR UPDATE`, id, owner).Scan(&platform); err != nil {
 		response.Error(c, http.StatusNotFound, "Account not found")
@@ -549,7 +549,7 @@ func (h *PrivatePoolHandler) DeleteAccount(c *gin.Context) {
 		response.Error(c, http.StatusInternalServerError, "Unable to delete account")
 		return
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	res, err := tx.ExecContext(c.Request.Context(), `UPDATE accounts SET deleted_at=NOW(),updated_at=NOW()
 		WHERE id=$1 AND owner_user_id=$2 AND deleted_at IS NULL`, id, owner)
 	if err != nil {
@@ -600,7 +600,7 @@ func (h *PrivatePoolHandler) Proxies(c *gin.Context) {
 		response.Error(c, 500, "Unable to list private proxies")
 		return
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	items := make([]map[string]any, 0)
 	for rows.Next() {
 		var id int64
@@ -743,7 +743,7 @@ func (h *PrivatePoolHandler) UpdateProxy(c *gin.Context) {
 		response.Error(c, http.StatusInternalServerError, "Unable to update proxy")
 		return
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	var exists bool
 	if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM proxies WHERE id=$1 AND owner_user_id=$2 AND deleted_at IS NULL)`, id, owner).Scan(&exists); err != nil || !exists {
 		response.Error(c, http.StatusNotFound, "Proxy not found")
@@ -829,7 +829,7 @@ func (h *PrivatePoolHandler) ProxyGroups(c *gin.Context) {
 		response.Error(c, 500, "Unable to list proxy groups")
 		return
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	items := make([]map[string]any, 0)
 	for rows.Next() {
 		var id int64
