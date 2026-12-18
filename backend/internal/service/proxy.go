@@ -43,6 +43,12 @@ func (p *Proxy) IsExpired(now time.Time) bool {
 }
 
 func (p *Proxy) URL() string {
+	if p.Protocol == "vless" || p.Protocol == "hysteria2" {
+		return (&url.URL{
+			Scheme: "socks5h",
+			Host:   net.JoinHostPort("127.0.0.1", strconv.Itoa(PrivateProxyRuntimePort(p.ID))),
+		}).String()
+	}
 	u := &url.URL{
 		Scheme: p.Protocol,
 		Host:   net.JoinHostPort(p.Host, strconv.Itoa(p.Port)),
@@ -51,6 +57,21 @@ func (p *Proxy) URL() string {
 		u.User = url.UserPassword(p.Username, p.Password)
 	}
 	return u.String()
+}
+
+const (
+	privateProxyRuntimePortBase  = 20000
+	privateProxyRuntimePortCount = 40000
+)
+
+// privateProxyRuntimePort deterministically maps managed private protocol proxies
+// to loopback-only Mihomo listeners. The database migration enforces uniqueness
+// within this port range for managed nodes.
+func PrivateProxyRuntimePort(proxyID int64) int {
+	if proxyID < 1 {
+		return 0
+	}
+	return privateProxyRuntimePortBase + int(proxyID%privateProxyRuntimePortCount)
 }
 
 type ProxyWithAccountCount struct {

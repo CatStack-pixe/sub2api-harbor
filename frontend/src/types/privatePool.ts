@@ -40,9 +40,10 @@ export interface PoolAccount extends Named {
 }
 
 export interface PoolProxy extends Named {
-  protocol: ProxyProtocol
+  protocol: ProxyProtocol | 'vless' | 'hysteria2'
   host: string
   port: number
+  managed?: boolean
   username?: string | null
   proxy_group_id: number | null
   account_count: number
@@ -83,7 +84,7 @@ export interface AccountInput {
 
 export interface ProxyInput {
   name: string
-  protocol: ProxyProtocol
+  protocol: ProxyProtocol | 'vless' | 'hysteria2'
   host: string
   port: number
   username?: string
@@ -100,7 +101,11 @@ export interface PoolInputs {
 
 export interface PoolImport {
   accounts: (Omit<AccountInput, 'proxy_id'> & { proxy_id?: number; proxy_key?: string })[]
-  proxies: (ProxyInput & { proxy_key?: string })[]
+  proxies: (ProxyInput & {
+    proxy_key?: string
+    mihomo_config?: Record<string, unknown>
+    insecure_tls?: boolean
+  })[]
 }
 
 export interface ImportReport {

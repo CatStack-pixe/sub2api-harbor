@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"strconv"
@@ -21,9 +22,25 @@ import (
 
 // PrivatePoolHandler exposes the user's management view. Every SQL statement
 // scopes resource access by the JWT subject; credential columns are never selected.
-type PrivatePoolHandler struct{ db *sql.DB }
+type PrivatePoolHandler struct {
+	db     *sql.DB
+	mihomo *privatePoolMihomoRuntime
+}
 
-func NewPrivatePoolHandler(db *sql.DB) *PrivatePoolHandler { return &PrivatePoolHandler{db: db} }
+func NewPrivatePoolHandler(db *sql.DB) *PrivatePoolHandler {
+	h := &PrivatePoolHandler{db: db, mihomo: newPrivatePoolMihomoRuntime(db)}
+	if err := h.mihomo.Sync(context.Background()); err != nil {
+		log.Printf("private proxy runtime startup failed: %v", err)
+	}
+	return h
+}
+
+func (h *PrivatePoolHandler) Close() error {
+	if h.mihomo == nil {
+		return nil
+	}
+	return h.mihomo.Close()
+}
 
 func (h *PrivatePoolHandler) owner(c *gin.Context) (int64, bool) {
 	subject, ok := mw.GetAuthSubjectFromContext(c)
@@ -696,6 +713,7 @@ func (h *PrivatePoolHandler) Proxies(c *gin.Context) {
 		return
 	}
 	rows, err := h.db.QueryContext(c.Request.Context(), `SELECT id,name,protocol,host,port,status,proxy_group_id,expires_at,created_at,
+		(mihomo_config IS NOT NULL),
 		(SELECT count(*) FROM accounts a WHERE a.proxy_id=proxies.id AND a.owner_user_id=proxies.owner_user_id AND a.deleted_at IS NULL)
 		FROM proxies WHERE owner_user_id=$1 AND deleted_at IS NULL ORDER BY id DESC`, owner)
 	if err != nil {
@@ -711,7 +729,8 @@ func (h *PrivatePoolHandler) Proxies(c *gin.Context) {
 		var groupID sql.NullInt64
 		var expires, created any
 		var accountCount int64
-		if err := rows.Scan(&id, &name, &protocol, &host, &port, &status, &groupID, &expires, &created, &accountCount); err != nil {
+		var managed bool
+		if err := rows.Scan(&id, &name, &protocol, &host, &port, &status, &groupID, &expires, &created, &managed, &accountCount); err != nil {
 			response.Error(c, 500, "Unable to list private proxies")
 			return
 		}
@@ -719,7 +738,7 @@ func (h *PrivatePoolHandler) Proxies(c *gin.Context) {
 		if groupID.Valid {
 			gid = groupID.Int64
 		}
-		items = append(items, map[string]any{"id": id, "name": name, "protocol": protocol, "host": host, "port": port, "status": status, "proxy_group_id": gid, "expires_at": expires, "created_at": created, "account_count": accountCount})
+		items = append(items, map[string]any{"id": id, "name": name, "protocol": protocol, "host": host, "port": port, "managed": managed, "proxy_group_id": gid, "expires_at": expires, "created_at": created, "account_count": accountCount})
 	}
 	if rows.Err() != nil {
 		response.Error(c, 500, "Unable to list private proxies")
@@ -846,9 +865,15 @@ func (h *PrivatePoolHandler) UpdateProxy(c *gin.Context) {
 		return
 	}
 	defer func() { _ = tx.Rollback() }()
-	var exists bool
-	if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM proxies WHERE id=$1 AND owner_user_id=$2 AND deleted_at IS NULL)`, id, owner).Scan(&exists); err != nil || !exists {
+	var exists, managed bool
+	if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM proxies WHERE id=$1 AND owner_user_id=$2 AND deleted_at IS NULL),
+		COALESCE((SELECT mihomo_config IS NOT NULL FROM proxies WHERE id=$1 AND owner_user_id=$2 AND deleted_at IS NULL),FALSE)`,
+		id, owner).Scan(&exists, &managed); err != nil || !exists {
 		response.Error(c, http.StatusNotFound, "Proxy not found")
+		return
+	}
+	if managed && (in.Protocol != nil || in.Host != nil || in.Port != nil || in.Username != nil || in.Password != nil) {
+		response.BadRequest(c, "Managed subscription proxy settings can only be changed by importing an updated node")
 		return
 	}
 	if in.ProxyGroupID != nil && *in.ProxyGroupID != 0 {
@@ -878,6 +903,15 @@ func (h *PrivatePoolHandler) UpdateProxy(c *gin.Context) {
 	if err = tx.Commit(); err != nil {
 		response.Error(c, http.StatusInternalServerError, "Unable to update proxy")
 		return
+	}
+	if managed {
+		syncCtx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		err = h.mihomo.Sync(syncCtx)
+		cancel()
+		if err != nil {
+			response.ErrorWithDetails(c, http.StatusServiceUnavailable, "The built-in proxy core could not reload this node", "SUBSCRIPTION_RUNTIME_UNAVAILABLE", nil)
+			return
+		}
 	}
 	response.Success(c, map[string]any{"id": id, "updated": true})
 }
@@ -1024,6 +1058,16 @@ func (h *PrivatePoolHandler) DeleteProxy(c *gin.Context) {
 	if err := enqueuePrivatePoolRebuildDB(c.Request.Context(), h.db); err != nil {
 		response.Error(c, http.StatusInternalServerError, "Unable to schedule private proxy deletion")
 		return
+	}
+	var managed bool
+	if err := h.db.QueryRowContext(c.Request.Context(), `SELECT mihomo_config IS NOT NULL FROM proxies WHERE id=$1`, id).Scan(&managed); err == nil && managed {
+		syncCtx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		err = h.mihomo.Sync(syncCtx)
+		cancel()
+		if err != nil {
+			response.ErrorWithDetails(c, http.StatusServiceUnavailable, "The built-in proxy core could not reload after deleting this node", "SUBSCRIPTION_RUNTIME_UNAVAILABLE", nil)
+			return
+		}
 	}
 	response.Success(c, map[string]any{"deleted": true})
 }

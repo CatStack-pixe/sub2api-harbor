@@ -82,6 +82,7 @@ func RegisterUserRoutes(
 				privatePool.PATCH("/proxies/:id", h.PrivatePool.UpdateProxy)
 				privatePool.POST("/proxies", h.PrivatePool.CreateProxy)
 				privatePool.POST("/proxies/subscription-preview", h.PrivatePool.PreviewProxySubscription)
+				privatePool.POST("/proxies/subscription-import", h.PrivatePool.ImportSubscriptionProxies)
 				privatePool.DELETE("/proxies/:id", h.PrivatePool.DeleteProxy)
 				privatePool.GET("/proxy-groups", h.PrivatePool.ProxyGroups)
 				privatePool.POST("/proxy-groups", h.PrivatePool.CreateProxyGroup)

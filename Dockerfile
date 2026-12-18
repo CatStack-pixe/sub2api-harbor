@@ -15,6 +15,27 @@ ARG GOPROXY=https://goproxy.cn,direct
 ARG GOSUMDB=sum.golang.google.cn
 ARG NPM_CONFIG_REGISTRY=
 
+# ---------------------------------------------------------------------------
+# Mihomo runtime for managed subscription nodes (VLESS / Hysteria2)
+# ---------------------------------------------------------------------------
+FROM --platform=${BUILDPLATFORM} ${ALPINE_IMAGE} AS mihomo-core
+ARG TARGETARCH
+ARG MIHOMO_VERSION=1.19.35
+RUN apk add --no-cache curl gzip \
+    && case "${TARGETARCH}" in \
+        amd64) asset="mihomo-linux-amd64-compatible-v${MIHOMO_VERSION}.gz"; sha="798912cbd19709af3851cfa774870c60750f6475d78dbf3379b56c68cd81ed6f" ;; \
+        arm64) asset="mihomo-linux-arm64-v${MIHOMO_VERSION}.gz"; sha="c905e5b269be631c0b0335ea23e26693d168f01ffc6bedcd818f6e7fa86fcf94" ;; \
+        *) echo "Unsupported Mihomo target architecture: ${TARGETARCH}" >&2; exit 1 ;; \
+    esac \
+    && curl -fL --retry 3 "https://github.com/MetaCubeX/mihomo/releases/download/v${MIHOMO_VERSION}/${asset}" -o /tmp/mihomo.gz \
+    && echo "${sha}  /tmp/mihomo.gz" | sha256sum -c - \
+    && gzip -dc /tmp/mihomo.gz > /usr/local/bin/mihomo \
+    && chmod 0755 /usr/local/bin/mihomo \
+    && rm /tmp/mihomo.gz \
+    && curl -fL --retry 3 "https://raw.githubusercontent.com/MetaCubeX/mihomo/v${MIHOMO_VERSION}/LICENSE" -o /tmp/mihomo.LICENSE \
+    && echo "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986  /tmp/mihomo.LICENSE" | sha256sum -c - \
+    && echo "Mihomo v${MIHOMO_VERSION}, unmodified executable. Source: https://github.com/MetaCubeX/mihomo/tree/v${MIHOMO_VERSION}" > /tmp/mihomo.NOTICE
+
 # -----------------------------------------------------------------------------
 # Stage 1: Frontend Builder
 # -----------------------------------------------------------------------------
@@ -155,6 +176,8 @@ WORKDIR /app
 COPY --from=backend-builder --chown=sub2api:sub2api /app/sub2api /app/sub2api
 COPY --from=backend-builder /app/sub2api-x509-check /usr/local/bin/sub2api-x509-check
 RUN /usr/local/bin/sub2api-x509-check
+COPY --from=mihomo-core /usr/local/bin/mihomo /usr/local/bin/mihomo
+COPY --from=mihomo-core /tmp/mihomo.LICENSE /tmp/mihomo.NOTICE /usr/share/doc/mihomo/
 COPY --from=backend-builder --chown=sub2api:sub2api /app/backend/resources /app/resources
 
 # Create data directory
