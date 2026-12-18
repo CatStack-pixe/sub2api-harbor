@@ -25,15 +25,36 @@ export interface PoolGroup extends Named {
   platform: string
   status: PoolStatus
   account_count: number
+  subscription_type?: string
+  rate_multiplier?: number
 }
 
 export interface PoolAccount extends Named {
   platform: string
-  type: 'apikey'
+  type: string
   group_ids: number[]
   proxy_id: number
-  status: PoolStatus | 'error' | 'expired'
+  status: PoolStatus | 'inactive' | 'error' | 'expired'
+  schedulable: boolean
+  error_message?: string | null
+  rate_limit_reset_at?: string | null
+  overload_until?: string | null
+  temp_unschedulable_until?: string | null
+  temp_unschedulable_reason?: string | null
+  quota_limit?: number
+  quota_used?: number
+  quota_daily_limit?: number
+  quota_daily_used?: number
+  quota_weekly_limit?: number
+  quota_weekly_used?: number
+  extra?: Record<string, unknown>
+  credentials?: Record<string, unknown>
+  parent_email?: string
   concurrency?: number
+  current_concurrency?: number
+  current_window_cost?: number
+  active_sessions?: number
+  current_rpm?: number
   priority?: number
   last_used_at?: string | null
   created_at?: string | null
@@ -49,6 +70,20 @@ export interface PoolProxy extends Named {
   proxy_group_name?: string | null
   account_count: number
   status: PoolStatus | 'expired'
+  latency_ms?: number | null
+  latency_status?: 'success' | 'failed'
+  latency_message?: string
+  ip_address?: string
+  country?: string
+  country_code?: string
+  region?: string
+  city?: string
+  quality_status?: 'healthy' | 'warn' | 'challenge' | 'failed'
+  quality_score?: number | null
+  quality_grade?: string
+  quality_summary?: string
+  quality_checked?: number | null
+  latency_checked_at?: string | null
   expires_at?: string | null
   created_at?: string | null
 }

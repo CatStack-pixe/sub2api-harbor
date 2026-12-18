@@ -47,6 +47,13 @@ func (s *adminServiceImpl) GetAllProxiesWithAccountCount(ctx context.Context) ([
 	return proxies, nil
 }
 
+func (s *adminServiceImpl) GetProxyLatencies(ctx context.Context, proxyIDs []int64) (map[int64]*ProxyLatencyInfo, error) {
+	if s.proxyLatencyCache == nil || len(proxyIDs) == 0 {
+		return map[int64]*ProxyLatencyInfo{}, nil
+	}
+	return s.proxyLatencyCache.GetProxyLatencies(ctx, proxyIDs)
+}
+
 func (s *adminServiceImpl) GetProxy(ctx context.Context, id int64) (*Proxy, error) {
 	return s.proxyRepo.GetByID(ctx, id)
 }
