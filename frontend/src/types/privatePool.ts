@@ -46,6 +46,7 @@ export interface PoolProxy extends Named {
   managed?: boolean
   username?: string | null
   proxy_group_id: number | null
+  proxy_group_name?: string | null
   account_count: number
   status: PoolStatus | 'expired'
   expires_at?: string | null

@@ -210,7 +210,12 @@ import { ref, reactive, computed, onMounted, onUnmounted, nextTick, watch } from
 import { useI18n } from 'vue-i18n'
 import { adminAPI } from '@/api/admin'
 import Icon from '@/components/icons/Icon.vue'
-import type { Proxy } from '@/types'
+import type { Proxy, ProxyProtocol } from '@/types'
+
+type ProxySelectorItem = Omit<Proxy, 'protocol'> & {
+  protocol: ProxyProtocol | 'vless' | 'hysteria2'
+  proxy_group_name?: string | null
+}
 
 const { t } = useI18n()
 
@@ -226,9 +231,10 @@ interface ProxyTestResult {
 
 interface Props {
   modelValue: number | null
-  proxies: Proxy[]
+  proxies: ProxySelectorItem[]
   disabled?: boolean
   testingEnabled?: boolean
+  testProxy?: (proxyId: number) => Promise<ProxyTestResult>
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -351,12 +357,12 @@ const selectOption = (value: number | null) => {
   groupFilter.value = 'all'
 }
 
-const handleTestProxy = async (proxy: Proxy) => {
+const handleTestProxy = async (proxy: ProxySelectorItem) => {
   if (!props.testingEnabled || testingProxyIds.has(proxy.id)) return
 
   testingProxyIds.add(proxy.id)
   try {
-    const result = await adminAPI.proxies.testProxy(proxy.id)
+    const result = await (props.testProxy ?? adminAPI.proxies.testProxy)(proxy.id)
     testResults[proxy.id] = result
   } catch (error: any) {
     testResults[proxy.id] = {
@@ -389,7 +395,7 @@ const handleBatchTest = async () => {
       if (testingProxyIds.has(proxy.id)) continue
       testingProxyIds.add(proxy.id)
       try {
-        const result = await adminAPI.proxies.testProxy(proxy.id)
+        const result = await (props.testProxy ?? adminAPI.proxies.testProxy)(proxy.id)
         testResults[proxy.id] = result
       } catch (error: any) {
         testResults[proxy.id] = {

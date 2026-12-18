@@ -41,6 +41,7 @@ func RegisterUserRoutes(
 				privatePool.POST("/accounts", h.PrivatePool.CreateAccount)
 				privatePool.PATCH("/accounts/:id", h.PrivatePool.UpdateAccount)
 				privatePool.DELETE("/accounts/:id", h.PrivatePool.DeleteAccount)
+				privatePool.POST("/proxies/:id/test", h.PrivatePool.TestProxy)
 				// OAuth exchange endpoints return credentials only. Account persistence
 				// always goes through the owner-scoped private-pool account handler.
 				anthropicOAuth := privatePool.Group("/oauth/anthropic")
