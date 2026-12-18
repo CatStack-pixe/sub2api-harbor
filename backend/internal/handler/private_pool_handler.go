@@ -23,16 +23,12 @@ import (
 // PrivatePoolHandler exposes the user's management view. Every SQL statement
 // scopes resource access by the JWT subject; credential columns are never selected.
 type PrivatePoolHandler struct {
-	db         *sql.DB
-	mihomo     *privatePoolMihomoRuntime
-	proxyTest  interface {
-		TestProxy(context.Context, int64) (*service.ProxyTestResult, error)
-	}
+	db        *sql.DB
+	mihomo    *privatePoolMihomoRuntime
+	proxyTest service.AdminService
 }
 
-func NewPrivatePoolHandler(db *sql.DB, proxyTest interface {
-	TestProxy(context.Context, int64) (*service.ProxyTestResult, error)
-}) *PrivatePoolHandler {
+func NewPrivatePoolHandler(db *sql.DB, proxyTest service.AdminService) *PrivatePoolHandler {
 	h := &PrivatePoolHandler{db: db, mihomo: newPrivatePoolMihomoRuntime(db), proxyTest: proxyTest}
 	if err := h.mihomo.Sync(context.Background()); err != nil {
 		log.Printf("private proxy runtime startup failed: %v", err)
