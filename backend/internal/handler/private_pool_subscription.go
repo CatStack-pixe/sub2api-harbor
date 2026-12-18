@@ -99,9 +99,14 @@ func fetchPrivatePoolSubscription(ctx context.Context, subscriptionURL *url.URL)
 				return nil, errors.New("subscription host lookup failed")
 			}
 			for _, ip := range ips {
-				// Limit IPv6 to native global addresses, excluding translation and tunneling ranges.
-				if ip.To4() == nil && (ip[0]&0xe0 != 0x20 || (ip[0] == 0x20 && ip[1] == 0x02)) {
-					return nil, errors.New("unsupported subscription address")
+				// Limit IPv6 to native global addresses. Exclude transition and special-purpose
+				// ranges that can tunnel traffic or are not ordinary public destinations.
+				if ip.To4() == nil {
+					if ip[0]&0xe0 != 0x20 ||
+						(ip[0] == 0x20 && ip[1] == 0x02) ||
+						(ip[0] == 0x20 && ip[1] == 0x01 && ip[2]&0xfe == 0) {
+						return nil, errors.New("unsupported subscription address")
+					}
 				}
 				if !privatePoolProxyHostAllowed(ctx, ip.String()) {
 					return nil, errors.New("subscription host resolved to a blocked address")
