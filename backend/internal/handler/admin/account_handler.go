@@ -201,7 +201,7 @@ type CheckMixedChannelRequest struct {
 // AccountWithConcurrency extends Account with real-time concurrency info
 type AccountWithConcurrency struct {
 	*dto.Account
-	OwnerUser *dto.ResourceOwner `json:"owner_user,omitempty"`
+	OwnerUser          *dto.ResourceOwner           `json:"owner_user,omitempty"`
 	simpleMode         bool                         `json:"-"`
 	CurrentConcurrency int                          `json:"current_concurrency"`
 	SchedulerScore     *AccountSchedulerScore       `json:"scheduler_score,omitempty"`
@@ -217,7 +217,7 @@ type AccountWithConcurrency struct {
 // so groups/account_groups never appear in the list payload.
 type AccountListItemWithConcurrency struct {
 	*dto.AccountListItem
-	OwnerUser *dto.ResourceOwner `json:"owner_user,omitempty"`
+	OwnerUser          *dto.ResourceOwner           `json:"owner_user,omitempty"`
 	CurrentConcurrency int                          `json:"current_concurrency"`
 	SchedulerScore     *AccountSchedulerScore       `json:"scheduler_score,omitempty"`
 	SchedulerScores    []AccountSchedulerGroupScore `json:"scheduler_scores,omitempty"`
@@ -815,7 +815,7 @@ func (h *AccountHandler) List(c *gin.Context) {
 		}
 		item := AccountWithConcurrency{
 			Account:            accountResponse,
-			OwnerUser:           dto.ResourceOwnerFromID(acc.OwnerUserID, owners.get(acc.OwnerUserID)),
+			OwnerUser:          dto.ResourceOwnerFromID(acc.OwnerUserID, owners.get(acc.OwnerUserID)),
 			simpleMode:         h.isSimpleMode(),
 			CurrentConcurrency: concurrencyCounts[acc.ID],
 			SchedulerScore:     schedulerScores[acc.ID],
@@ -854,7 +854,7 @@ func (h *AccountHandler) List(c *gin.Context) {
 			item := result[i]
 			compact[i] = AccountListItemWithConcurrency{
 				AccountListItem:    dto.AccountListItemFromAccount(item.Account),
-				OwnerUser:           item.OwnerUser,
+				OwnerUser:          item.OwnerUser,
 				CurrentConcurrency: item.CurrentConcurrency,
 				SchedulerScore:     item.SchedulerScore,
 				SchedulerScores:    item.SchedulerScores,

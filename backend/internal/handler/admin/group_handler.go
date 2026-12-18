@@ -136,13 +136,13 @@ func (h *GroupHandler) rejectUnsupportedSimpleModeOperation(c *gin.Context, oper
 }
 
 type simpleModeGroupResponse struct {
-	ID          int64  `json:"id"`
-	OwnerUserID *int64 `json:"owner_user_id,omitempty"`
+	ID          int64              `json:"id"`
+	OwnerUserID *int64             `json:"owner_user_id,omitempty"`
 	OwnerUser   *dto.ResourceOwner `json:"owner_user,omitempty"`
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	Platform    string `json:"platform"`
-	Status      string `json:"status"`
+	Name        string             `json:"name"`
+	Description string             `json:"description"`
+	Platform    string             `json:"platform"`
+	Status      string             `json:"status"`
 
 	I18n service.GroupI18n `json:"i18n,omitempty"`
 

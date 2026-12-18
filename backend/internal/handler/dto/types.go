@@ -347,12 +347,12 @@ type Account struct {
 // repeated account_groups and groups object graphs. Fetch /admin/accounts/:id
 // for the complete Account DTO when editing or inspecting an account.
 type AccountListItem struct {
-	ID       int64   `json:"id"`
-	OwnerUserID *int64 `json:"owner_user_id,omitempty"`
-	Name     string  `json:"name"`
-	Notes    *string `json:"notes"`
-	Platform string  `json:"platform"`
-	Type     string  `json:"type"`
+	ID          int64   `json:"id"`
+	OwnerUserID *int64  `json:"owner_user_id,omitempty"`
+	Name        string  `json:"name"`
+	Notes       *string `json:"notes"`
+	Platform    string  `json:"platform"`
+	Type        string  `json:"type"`
 
 	Credentials       map[string]any                 `json:"credentials,omitempty"`
 	CredentialsStatus map[string]bool                `json:"credentials_status,omitempty"`
@@ -502,9 +502,9 @@ type ProxyWithAccountCount struct {
 // 注意：普通接口不得使用此 DTO。
 type AdminProxy struct {
 	Proxy
-	OwnerUserID *int64 `json:"owner_user_id,omitempty"`
-	OwnerUser *ResourceOwner `json:"owner_user,omitempty"`
-	Password string `json:"password,omitempty"`
+	OwnerUserID *int64         `json:"owner_user_id,omitempty"`
+	OwnerUser   *ResourceOwner `json:"owner_user,omitempty"`
+	Password    string         `json:"password,omitempty"`
 }
 
 type ResourceOwner struct {

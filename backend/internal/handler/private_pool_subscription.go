@@ -86,9 +86,9 @@ func (h *PrivatePoolHandler) PreviewProxySubscription(c *gin.Context) {
 
 func fetchPrivatePoolSubscription(ctx context.Context, subscriptionURL *url.URL) ([]byte, error) {
 	transport := &http.Transport{
-		Proxy:                 nil,
+		Proxy:                  nil,
 		MaxResponseHeaderBytes: 64 << 10,
-		ResponseHeaderTimeout: 8 * time.Second,
+		ResponseHeaderTimeout:  8 * time.Second,
 		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
 			host, port, err := net.SplitHostPort(address)
 			if err != nil || port != "443" {
