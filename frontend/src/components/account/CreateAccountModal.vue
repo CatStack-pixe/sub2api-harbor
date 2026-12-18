@@ -4440,7 +4440,7 @@
         :show-session-token-option="false"
         :show-access-token-option="false"
         :show-codex-session-import-option="form.platform === 'openai' && !props.createAccount"
-        :show-agent-identity-option="form.platform === 'openai'"
+        :show-agent-identity-option="form.platform === 'openai' && !props.createAccount"
         :show-codex-pat-option="form.platform === 'openai' && !props.createAccount"
         :show-sso-option="form.platform === 'grok' && !props.createAccount"
         :show-email-password-option="false"
@@ -4788,6 +4788,7 @@ import {
   isValidWildcardPattern
 } from '@/composables/useModelWhitelist'
 import { adminAPI } from '@/api/admin'
+import { privatePoolOAuthAPI } from '@/api/privatePoolOAuth'
 import { SCHEDULING_THRESHOLD_PLATFORMS } from '@/api/admin/settings'
 import { useQuotaNotifyState } from '@/composables/useQuotaNotifyState'
 import {
@@ -6938,6 +6939,10 @@ const handleVertexServiceAccountDrop = async (event: DragEvent) => {
 const handleSubmit = async () => {
   // For OAuth-based type, handle OAuth flow (goes to step 2)
   if (isOAuthFlow.value) {
+    if (props.createAccount && !form.proxy_id) {
+      appStore.showError(t('privatePool.proxyRequired'))
+      return
+    }
     if (!isGrokSSOInputMethod.value && !form.name.trim()) {
       appStore.showError(t('admin.accounts.pleaseEnterAccountName'))
       return
