@@ -65,7 +65,33 @@
         </template>
 
         <template #table>
-          <DataTable :columns="columns" :data="pageRows" :loading="loading">
+          <div
+            v-if="kind === 'accounts' && selectedAccountIds.length"
+            class="mb-3 flex flex-wrap items-center gap-3 rounded-lg bg-primary-50 p-3 dark:bg-primary-900/20"
+          >
+            <span class="text-sm font-medium text-primary-900 dark:text-primary-100">
+              {{ t('common.selectedCount', { count: selectedAccountIds.length }) }}
+            </span>
+            <button class="text-xs font-medium text-primary-700 dark:text-primary-300" @click="selectCurrentPage">
+              {{ t('admin.accounts.bulkActions.selectCurrentPage') }}
+            </button>
+            <button class="text-xs font-medium text-primary-700 dark:text-primary-300" @click="selectAllFiltered">
+              {{ t('admin.accounts.bulkActions.selectAllResults', { count: filteredRows.length }) }}
+            </button>
+            <button class="text-xs font-medium text-primary-700 dark:text-primary-300" @click="clearAccountSelection">
+              {{ t('admin.accounts.bulkActions.clear') }}
+            </button>
+          </div>
+          <div ref="accountSelectionTable">
+          <DataTable
+            :columns="columns"
+            :data="pageRows"
+            :loading="loading"
+            row-key="id"
+            :selectable="kind === 'accounts'"
+            :selected-keys="kind === 'accounts' ? selectedAccountIds : []"
+            @update:selected-keys="handleAccountSelectionChange"
+          >
             <template #cell-name="{ value }">
               <span class="font-medium text-gray-900 dark:text-white">{{ value }}</span>
             </template>
@@ -131,6 +157,7 @@
               </p>
             </template>
           </DataTable>
+          </div>
         </template>
 
         <template #pagination>
@@ -171,6 +198,8 @@ import TablePageLayout from '@/components/layout/TablePageLayout.vue'
 import PoolEditor from '@/components/user/private-pool/PoolEditor.vue'
 import PoolImportDialog from '@/components/user/private-pool/PoolImportDialog.vue'
 import CreateAccountModal from '@/components/account/CreateAccountModal.vue'
+import { useSwipeSelect } from '@/composables/useSwipeSelect'
+import { useTableSelection } from '@/composables/useTableSelection'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
 import { poolTabs, type PoolResource, type PoolRow, type PoolSummary, type PoolGroup,
@@ -188,6 +217,23 @@ const groups = ref<PoolGroup[]>([])
 const proxies = ref<PoolProxy[]>([])
 const proxyGroups = ref<PoolProxyGroup[]>([])
 const rows = ref<PoolRow[]>([])
+const accountSelectionTable = ref<HTMLElement | null>(null)
+const accountRows = computed(() => pageRows.value.filter((row): row is Extract<PoolRow, { group_ids: number[] }> =>
+  'group_ids' in row
+))
+const {
+  selectedIds: selectedAccountIds,
+  isSelected,
+  select: selectAccountRow,
+  deselect,
+  clear: clearAccountSelection,
+  selectVisible: selectCurrentPage,
+  setSelectedIds: setSelectedAccountIds
+} = useTableSelection({
+  rows: accountRows,
+  getId: row => row.id
+})
+useSwipeSelect(accountSelectionTable, { isSelected, select: selectAccountRow, deselect })
 const page = ref(1)
 const pageSize = 20
 const reload = ref(0)
@@ -295,9 +341,20 @@ function formatTimestamp(value?: string | null) {
 
 function select(resource: PoolResource) {
   kind.value = resource
+  clearAccountSelection()
   page.value = 1
   searchQuery.value = ''
   filters.value = { platform: '', status: '', protocol: '', proxyGroup: '' }
+}
+
+function selectAllFiltered() {
+  setSelectedAccountIds(filteredRows.value
+    .filter((row): row is Extract<PoolRow, { group_ids: number[] }> => 'group_ids' in row)
+    .map(row => row.id))
+}
+
+function handleAccountSelectionChange(keys: Array<string | number>) {
+  setSelectedAccountIds(keys.map(Number).filter(Number.isSafeInteger))
 }
 
 function clear() {
