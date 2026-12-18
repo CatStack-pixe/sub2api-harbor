@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
 	"net"
@@ -73,6 +74,38 @@ func (h *PrivatePoolHandler) TestProxy(c *gin.Context) {
 		return
 	}
 	response.Success(c, sanitizePrivatePoolProxyTestResult(result))
+}
+
+func (h *PrivatePoolHandler) CheckProxyQuality(c *gin.Context) {
+	owner, ok := h.owner(c)
+	if !ok {
+		return
+	}
+	id, valid := pathID(c)
+	if !valid {
+		return
+	}
+	var exists bool
+	if err := h.db.QueryRowContext(c.Request.Context(),
+		`SELECT EXISTS(SELECT 1 FROM proxies WHERE id=$1 AND owner_user_id=$2 AND deleted_at IS NULL)`,
+		id, owner).Scan(&exists); err != nil {
+		response.Error(c, http.StatusInternalServerError, "Unable to check private proxy")
+		return
+	}
+	if !exists {
+		response.Error(c, http.StatusNotFound, "Proxy not found")
+		return
+	}
+	if h.proxyTest == nil {
+		response.Error(c, http.StatusInternalServerError, "Proxy quality service is unavailable")
+		return
+	}
+	result, err := h.proxyTest.CheckProxyQuality(c.Request.Context(), id)
+	if err != nil || result == nil {
+		response.Error(c, http.StatusInternalServerError, "Unable to check private proxy quality")
+		return
+	}
+	response.Success(c, result)
 }
 
 func sanitizePrivatePoolProxyTestResult(result *service.ProxyTestResult) *service.ProxyTestResult {
@@ -1134,6 +1167,210 @@ func (h *PrivatePoolHandler) DeleteProxy(c *gin.Context) {
 		}
 	}
 	response.Success(c, map[string]any{"deleted": true})
+}
+
+func (h *PrivatePoolHandler) BatchGroupProxies(c *gin.Context) {
+	owner, ok := h.owner(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		IDs          []int64 `json:"ids"`
+		ProxyGroupID *int64  `json:"proxy_group_id"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil {
+		response.BadRequest(c, "Invalid proxy selection")
+		return
+	}
+	ids, valid := normalizePrivateProxyIDs(input.IDs, 5000)
+	if !valid {
+		response.BadRequest(c, "Select between 1 and 5000 proxies")
+		return
+	}
+	ctx := c.Request.Context()
+	tx, err := h.db.BeginTx(ctx, nil)
+	if err != nil {
+		response.Error(c, http.StatusInternalServerError, "Unable to move private proxies")
+		return
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if input.ProxyGroupID != nil {
+		var groupExists bool
+		if err = tx.QueryRowContext(ctx,
+			`SELECT EXISTS(SELECT 1 FROM proxy_groups WHERE id=$1 AND owner_user_id=$2)`,
+			*input.ProxyGroupID, owner).Scan(&groupExists); err != nil {
+			response.Error(c, http.StatusInternalServerError, "Unable to check private proxy group")
+			return
+		}
+		if !groupExists {
+			response.Error(c, http.StatusNotFound, "Proxy group not found")
+			return
+		}
+	}
+
+	placeholders, idArgs := privateProxyIDPlaceholders(ids, 2)
+	countArgs := append([]any{owner}, idArgs...)
+	rows, err := tx.QueryContext(ctx,
+		`SELECT id FROM proxies WHERE owner_user_id=$1 AND deleted_at IS NULL AND id IN (`+placeholders+`) FOR UPDATE`,
+		countArgs...)
+	if err != nil {
+		response.Error(c, http.StatusInternalServerError, "Unable to check private proxies")
+		return
+	}
+	ownedCount := 0
+	for rows.Next() {
+		var id int64
+		if err = rows.Scan(&id); err != nil {
+			_ = rows.Close()
+			response.Error(c, http.StatusInternalServerError, "Unable to check private proxies")
+			return
+		}
+		ownedCount++
+	}
+	rowsErr := rows.Err()
+	_ = rows.Close()
+	if rowsErr != nil {
+		response.Error(c, http.StatusInternalServerError, "Unable to check private proxies")
+		return
+	}
+	if ownedCount != len(ids) {
+		response.Error(c, http.StatusNotFound, "One or more proxies were not found")
+		return
+	}
+
+	updatePlaceholders, updateIDArgs := privateProxyIDPlaceholders(ids, 3)
+	updateArgs := make([]any, 0, len(updateIDArgs)+2)
+	updateArgs = append(updateArgs, input.ProxyGroupID, owner)
+	updateArgs = append(updateArgs, updateIDArgs...)
+	if _, err = tx.ExecContext(ctx,
+		`UPDATE proxies SET proxy_group_id=$1,updated_at=NOW()
+		 WHERE owner_user_id=$2 AND deleted_at IS NULL AND id IN (`+updatePlaceholders+`)`,
+		updateArgs...); err != nil {
+		response.Error(c, http.StatusInternalServerError, "Unable to move private proxies")
+		return
+	}
+	if err = enqueuePrivatePoolRebuild(ctx, tx); err != nil {
+		response.Error(c, http.StatusInternalServerError, "Unable to schedule private proxy update")
+		return
+	}
+	if err = tx.Commit(); err != nil {
+		response.Error(c, http.StatusInternalServerError, "Unable to move private proxies")
+		return
+	}
+	response.Success(c, map[string]any{"updated": len(ids)})
+}
+
+func (h *PrivatePoolHandler) BatchDeleteProxies(c *gin.Context) {
+	owner, ok := h.owner(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		IDs []int64 `json:"ids"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil {
+		response.BadRequest(c, "Invalid proxy selection")
+		return
+	}
+	ids, valid := normalizePrivateProxyIDs(input.IDs, 5000)
+	if !valid {
+		response.BadRequest(c, "Select between 1 and 5000 proxies")
+		return
+	}
+	ctx := c.Request.Context()
+	tx, err := h.db.BeginTx(ctx, nil)
+	if err != nil {
+		response.Error(c, http.StatusInternalServerError, "Unable to delete private proxies")
+		return
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	deletedIDs := make([]int64, 0, len(ids))
+	skipped := make([]map[string]any, 0)
+	hasManagedProxy := false
+	for _, id := range ids {
+		var managed bool
+		if err = tx.QueryRowContext(ctx,
+			`SELECT mihomo_config IS NOT NULL FROM proxies WHERE id=$1 AND owner_user_id=$2 AND deleted_at IS NULL FOR UPDATE`,
+			id, owner).Scan(&managed); errors.Is(err, sql.ErrNoRows) {
+			skipped = append(skipped, map[string]any{"id": id, "reason": "not_found"})
+			continue
+		} else if err != nil {
+			response.Error(c, http.StatusInternalServerError, "Unable to check private proxies")
+			return
+		}
+		result, updateErr := tx.ExecContext(ctx,
+			`UPDATE proxies SET deleted_at=NOW(),updated_at=NOW()
+			 WHERE id=$1 AND owner_user_id=$2 AND deleted_at IS NULL
+			 AND NOT EXISTS(SELECT 1 FROM accounts WHERE proxy_id=$1 AND deleted_at IS NULL)
+			 AND NOT EXISTS(SELECT 1 FROM proxies p WHERE p.backup_proxy_id=$1 AND p.deleted_at IS NULL)`,
+			id, owner)
+		if updateErr != nil {
+			response.Error(c, http.StatusInternalServerError, "Unable to delete private proxies")
+			return
+		}
+		affected, rowsErr := result.RowsAffected()
+		if rowsErr != nil {
+			response.Error(c, http.StatusInternalServerError, "Unable to delete private proxies")
+			return
+		}
+		if affected == 0 {
+			skipped = append(skipped, map[string]any{"id": id, "reason": "in_use"})
+			continue
+		}
+		deletedIDs = append(deletedIDs, id)
+		hasManagedProxy = hasManagedProxy || managed
+	}
+	if len(deletedIDs) > 0 {
+		if err = enqueuePrivatePoolRebuild(ctx, tx); err != nil {
+			response.Error(c, http.StatusInternalServerError, "Unable to schedule private proxy deletion")
+			return
+		}
+	}
+	if err = tx.Commit(); err != nil {
+		response.Error(c, http.StatusInternalServerError, "Unable to delete private proxies")
+		return
+	}
+	if hasManagedProxy {
+		syncCtx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		err = h.mihomo.Sync(syncCtx)
+		cancel()
+		if err != nil {
+			response.ErrorWithDetails(c, http.StatusServiceUnavailable, "The built-in proxy core could not reload after deleting these nodes", "SUBSCRIPTION_RUNTIME_UNAVAILABLE", nil)
+			return
+		}
+	}
+	response.Success(c, map[string]any{"deleted_ids": deletedIDs, "skipped": skipped})
+}
+
+func normalizePrivateProxyIDs(ids []int64, max int) ([]int64, bool) {
+	unique := make([]int64, 0, len(ids))
+	seen := make(map[int64]struct{}, len(ids))
+	for _, id := range ids {
+		if id < 1 {
+			return nil, false
+		}
+		if _, exists := seen[id]; exists {
+			continue
+		}
+		seen[id] = struct{}{}
+		unique = append(unique, id)
+	}
+	if len(unique) == 0 || len(unique) > max {
+		return nil, false
+	}
+	return unique, true
+}
+
+func privateProxyIDPlaceholders(ids []int64, first int) (string, []any) {
+	parts := make([]string, len(ids))
+	args := make([]any, len(ids))
+	for i, id := range ids {
+		parts[i] = "$" + strconv.Itoa(first+i)
+		args[i] = id
+	}
+	return strings.Join(parts, ","), args
 }
 
 func (h *PrivatePoolHandler) Summary(c *gin.Context) {

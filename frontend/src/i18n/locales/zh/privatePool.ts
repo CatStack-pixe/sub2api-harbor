@@ -21,6 +21,7 @@ export default {
     proxyGroup: '代理组',
     proxyGroupHelp: '将自己的代理归入代理组，只能分配本人拥有的代理。',
     proxyRequired: '私有账户必须使用号池内的代理。',
+    accountGroupRequired: '请选择至少一个与账户平台匹配的分组。',
     needGroup: '请先创建平台匹配的分组，再添加此账户。',
     group: '将导入账户分配到分组',
     noDefaultGroup: '按账户指定',

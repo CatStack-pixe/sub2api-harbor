@@ -7,7 +7,7 @@
           v-for="tab in poolTabs" :key="tab" :aria-pressed="activeTab === tab"
           class="card p-3 text-left sm:p-5"
           :class="{ 'ring-2 ring-primary-500': activeTab === tab }"
-          @click="select(tab)"
+          @click="selectResource(tab)"
         >
           <span class="text-sm text-gray-600 dark:text-gray-300">{{ t(`privatePool.${tab}`) }}</span>
           <span class="mt-1 block text-2xl font-semibold tabular-nums">
@@ -50,10 +50,32 @@
               <button class="btn btn-secondary" :disabled="loading" :title="t('common.refresh')" @click="reload++">
                 <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
               </button>
+              <button v-if="kind === 'proxies'" class="btn btn-secondary"
+                :disabled="loading || batchTesting || (selectedIds.length === 0 && filteredRows.length === 0)"
+                @click="runBatchTests">
+                <Icon name="play" size="md" class="mr-2" />
+                {{ batchTesting ? t('common.processing') : t('admin.proxies.testConnection') }}
+              </button>
+              <button v-if="kind === 'proxies'" class="btn btn-secondary"
+                :disabled="loading || batchQualityChecking || (selectedIds.length === 0 && filteredRows.length === 0)"
+                @click="runBatchQualityChecks">
+                <Icon name="shield" size="md" class="mr-2" :class="batchQualityChecking ? 'animate-pulse' : ''" />
+                {{ batchQualityChecking ? t('common.processing') : t('admin.proxies.batchQualityCheck') }}
+              </button>
+              <button v-if="kind === 'proxies'" class="btn btn-secondary"
+                :disabled="selectedIds.length === 0 || saving" @click="showBatchGroupDialog = true">
+                <Icon name="swap" size="md" class="mr-2" />
+                {{ t('admin.proxies.batchMove') }}
+              </button>
+              <button v-if="kind === 'proxies'" class="btn btn-danger"
+                :disabled="selectedIds.length === 0 || saving" @click="showBatchDeleteDialog = true">
+                <Icon name="trash" size="md" class="mr-2" />
+                {{ t('admin.proxies.batchDeleteAction') }}
+              </button>
               <button v-if="kind === 'accounts' || kind === 'proxies'" class="btn btn-secondary"
                 :disabled="!ready" @click="dialog = 'import'">{{ t('common.import') }}</button>
               <button v-if="activeTab === 'proxies'" class="btn btn-secondary"
-                @click="select(kind === 'proxies' ? 'proxy-groups' : 'proxies')">
+                @click="selectResource(kind === 'proxies' ? 'proxy-groups' : 'proxies')">
                 {{ t(kind === 'proxies' ? 'privatePool.proxy-groups' : 'privatePool.proxies') }}
               </button>
               <button class="btn btn-primary" :disabled="!ready" @click="openEditor()">
@@ -66,11 +88,11 @@
 
         <template #table>
           <div
-            v-if="kind === 'accounts' && selectedAccountIds.length"
+            v-if="kind === 'accounts' || kind === 'proxies'"
             class="mb-3 flex flex-wrap items-center gap-3 rounded-lg bg-primary-50 p-3 dark:bg-primary-900/20"
           >
             <span class="text-sm font-medium text-primary-900 dark:text-primary-100">
-              {{ t('common.selectedCount', { count: selectedAccountIds.length }) }}
+              {{ t('common.selectedCount', { count: selectedIds.length }) }}
             </span>
             <button class="text-xs font-medium text-primary-700 dark:text-primary-300" @click="selectCurrentPage">
               {{ t('admin.accounts.bulkActions.selectCurrentPage') }}
@@ -78,19 +100,19 @@
             <button class="text-xs font-medium text-primary-700 dark:text-primary-300" @click="selectAllFiltered">
               {{ t('admin.accounts.bulkActions.selectAllResults', { count: filteredRows.length }) }}
             </button>
-            <button class="text-xs font-medium text-primary-700 dark:text-primary-300" @click="clearAccountSelection">
+            <button class="text-xs font-medium text-primary-700 dark:text-primary-300" @click="clearSelectedRows">
               {{ t('admin.accounts.bulkActions.clear') }}
             </button>
           </div>
-          <div ref="accountSelectionTable">
+          <div ref="selectionTable">
           <DataTable
             :columns="columns"
             :data="pageRows"
             :loading="loading"
             row-key="id"
-            :selectable="kind === 'accounts'"
-            :selected-keys="kind === 'accounts' ? selectedAccountIds : []"
-            @update:selected-keys="handleAccountSelectionChange"
+            :selectable="kind === 'accounts' || kind === 'proxies'"
+            :selected-keys="kind === 'accounts' || kind === 'proxies' ? selectedIds : []"
+            @update:selected-keys="handleSelectionChange"
           >
             <template #cell-name="{ value }">
               <span class="font-medium text-gray-900 dark:text-white">{{ value }}</span>
@@ -122,6 +144,28 @@
             <template #cell-created_at="{ row }">
               {{ formatTimestamp(row.created_at) }}
             </template>
+            <template #cell-latency="{ row }">
+              <div class="flex flex-col gap-1">
+                <span v-if="proxyTestResults[row.id]" class="badge"
+                  :class="proxyTestResults[row.id].success ? 'badge-success' : 'badge-danger'"
+                  :title="proxyTestResults[row.id].message">
+                  {{ proxyTestResults[row.id].success
+                    ? `${proxyTestResults[row.id].latency_ms ?? '-'}ms`
+                    : t('admin.proxies.latencyFailed') }}
+                </span>
+                <span v-else class="text-sm text-gray-400">-</span>
+                <span v-if="proxyQualityResults[row.id]" class="text-xs text-gray-500 dark:text-gray-400"
+                  :title="proxyQualityResults[row.id].summary">
+                  {{ t('admin.proxies.qualityInline', {
+                    grade: proxyQualityResults[row.id].grade,
+                    score: proxyQualityResults[row.id].score
+                  }) }}
+                  <span class="badge ml-1" :class="overallQualityClass(proxyQualityResults[row.id])">
+                    {{ overallQualityLabel(proxyQualityResults[row.id]) }}
+                  </span>
+                </span>
+              </div>
+            </template>
             <template #cell-priority="{ value }">
               {{ value ?? 0 }}
             </template>
@@ -139,16 +183,44 @@
               </span>
             </template>
             <template #cell-actions="{ row }">
-              <div class="flex justify-end gap-1 whitespace-nowrap">
-                <button v-if="'status' in row" class="btn btn-ghost btn-sm" :disabled="saving" @click="toggle(row)">
-                  {{ t(row.status === 'active' ? 'privatePool.disable' : 'privatePool.enable') }}
-                </button>
-                <button class="btn btn-ghost btn-sm" :disabled="saving" @click="openEditor(row)">
-                  {{ t('common.edit') }}
-                </button>
-                <button class="btn btn-ghost btn-sm text-red-600" :disabled="saving" @click="removeTarget = row">
-                  {{ t('common.delete') }}
-                </button>
+              <div class="flex items-center justify-end gap-1 whitespace-nowrap">
+                <template v-if="kind === 'proxies'">
+                  <button :disabled="testingProxyIds.has(row.id) || saving"
+                    class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-emerald-50 hover:text-emerald-600 disabled:cursor-not-allowed disabled:opacity-50 dark:hover:bg-emerald-900/20 dark:hover:text-emerald-400"
+                    @click="testProxy(row as PoolProxy)">
+                    <Icon :name="testingProxyIds.has(row.id) ? 'refresh' : 'checkCircle'" size="sm"
+                      :class="testingProxyIds.has(row.id) ? 'animate-spin' : ''" />
+                    <span class="text-xs">{{ t('admin.proxies.testConnection') }}</span>
+                  </button>
+                  <button :disabled="qualityCheckingProxyIds.has(row.id) || saving"
+                    class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-blue-50 hover:text-blue-600 disabled:cursor-not-allowed disabled:opacity-50 dark:hover:bg-blue-900/20 dark:hover:text-blue-400"
+                    @click="checkProxyQuality(row as PoolProxy)">
+                    <Icon v-if="!qualityCheckingProxyIds.has(row.id)" name="shield" size="sm" />
+                    <Icon v-else name="refresh" size="sm" class="animate-spin" />
+                    <span class="text-xs">{{ t('admin.proxies.qualityCheck') }}</span>
+                  </button>
+                  <button :disabled="saving" class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-primary-600 dark:hover:bg-dark-700 dark:hover:text-primary-400"
+                    @click="openEditor(row)">
+                    <Icon name="edit" size="sm" />
+                    <span class="text-xs">{{ t('common.edit') }}</span>
+                  </button>
+                  <button :disabled="saving" class="flex flex-col items-center gap-0.5 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20 dark:hover:text-red-400"
+                    @click="handleProxyDelete(row as PoolProxy)">
+                    <Icon name="trash" size="sm" />
+                    <span class="text-xs">{{ t('common.delete') }}</span>
+                  </button>
+                </template>
+                <template v-else>
+                  <button v-if="'status' in row" class="btn btn-ghost btn-sm" :disabled="saving" @click="toggle(row)">
+                    {{ t(row.status === 'active' ? 'privatePool.disable' : 'privatePool.enable') }}
+                  </button>
+                  <button class="btn btn-ghost btn-sm" :disabled="saving" @click="openEditor(row)">
+                    {{ t('common.edit') }}
+                  </button>
+                  <button class="btn btn-ghost btn-sm text-red-600" :disabled="saving" @click="removeTarget = row">
+                    {{ t('common.delete') }}
+                  </button>
+                </template>
               </div>
             </template>
             <template #empty>
@@ -179,6 +251,97 @@
       <ConfirmDialog v-if="removeTarget" show danger :title="t('common.delete')"
         :message="t('privatePool.remove', { name: removeTarget.name })" :confirm-text="t('common.delete')"
         @confirm="remove" @cancel="removeTarget = undefined" />
+      <ConfirmDialog v-if="showBatchDeleteDialog" show danger :title="t('admin.proxies.batchDelete')"
+        :message="t('admin.proxies.batchDeleteConfirm', { count: selectedIds.length })"
+        :confirm-text="t('common.delete')" @confirm="batchDeleteProxies" @cancel="showBatchDeleteDialog = false" />
+      <BaseDialog :show="showBatchGroupDialog" :title="t('admin.proxies.batchMoveTitle')" width="narrow"
+        @close="closeBatchGroupDialog">
+        <div class="space-y-4">
+          <p class="text-sm text-gray-600 dark:text-gray-300">
+            {{ t('admin.proxies.batchMoveDescription', { count: selectedIds.length }) }}
+          </p>
+          <div>
+            <label class="input-label">{{ t('admin.proxies.proxyGroup') }}</label>
+            <Select v-model="batchGroupTargetId" :options="proxyGroupAssignmentOptions" />
+          </div>
+        </div>
+        <template #footer>
+          <div class="flex justify-end gap-3">
+            <button type="button" class="btn btn-secondary" :disabled="batchGrouping" @click="closeBatchGroupDialog">
+              {{ t('common.cancel') }}
+            </button>
+            <button type="button" class="btn btn-primary" :disabled="batchGrouping" @click="batchMoveProxies">
+              {{ batchGrouping ? t('admin.proxies.moving') : t('admin.proxies.move') }}
+            </button>
+          </div>
+        </template>
+      </BaseDialog>
+      <BaseDialog :show="showQualityReportDialog" :title="t('admin.proxies.qualityReportTitle')" width="normal"
+        @close="closeQualityReportDialog">
+        <div v-if="qualityReport" class="space-y-4">
+          <div class="rounded-lg border border-gray-200 bg-gray-50 p-4 dark:border-dark-600 dark:bg-dark-700">
+            <div class="flex items-center justify-between gap-4">
+              <div>
+                <div class="text-sm text-gray-500 dark:text-gray-400">{{ qualityReportProxy?.name || '-' }}</div>
+                <div class="mt-1 text-sm text-gray-700 dark:text-gray-200">{{ qualityReport.summary }}</div>
+              </div>
+              <div class="text-right">
+                <div class="text-2xl font-semibold text-gray-900 dark:text-white">{{ qualityReport.score }}</div>
+                <div class="text-xs text-gray-500 dark:text-gray-400">
+                  {{ t('admin.proxies.qualityGrade', { grade: qualityReport.grade }) }}
+                </div>
+              </div>
+            </div>
+            <div class="mt-3 grid grid-cols-2 gap-2 text-xs text-gray-600 dark:text-gray-300">
+              <div>{{ t('admin.proxies.qualityExitIP') }}: {{ qualityReport.exit_ip || '-' }}</div>
+              <div>{{ t('admin.proxies.qualityCountry') }}: {{ qualityReport.country || '-' }}</div>
+              <div>{{ t('admin.proxies.qualityBaseLatency') }}:
+                {{ typeof qualityReport.base_latency_ms === 'number' ? `${qualityReport.base_latency_ms}ms` : '-' }}
+              </div>
+              <div>{{ t('admin.proxies.qualityCheckedAt') }}:
+                {{ new Date(qualityReport.checked_at * 1000).toLocaleString() }}
+              </div>
+            </div>
+          </div>
+          <div class="max-h-80 overflow-auto rounded-lg border border-gray-200 dark:border-dark-600">
+            <table class="min-w-full divide-y divide-gray-200 text-sm dark:divide-dark-700">
+              <thead class="bg-gray-50 text-xs uppercase text-gray-500 dark:bg-dark-800 dark:text-dark-400">
+                <tr>
+                  <th class="whitespace-nowrap px-3 py-2 text-left">{{ t('admin.proxies.qualityTableTarget') }}</th>
+                  <th class="whitespace-nowrap px-3 py-2 text-left">{{ t('admin.proxies.qualityTableStatus') }}</th>
+                  <th class="whitespace-nowrap px-3 py-2 text-left">HTTP</th>
+                  <th class="whitespace-nowrap px-3 py-2 text-left">{{ t('admin.proxies.qualityTableLatency') }}</th>
+                  <th class="px-3 py-2 text-left">{{ t('admin.proxies.qualityTableMessage') }}</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-gray-200 bg-white dark:divide-dark-700 dark:bg-dark-900">
+                <tr v-for="item in qualityReport.items" :key="item.target">
+                  <td class="whitespace-nowrap px-3 py-2 text-gray-900 dark:text-white">
+                    {{ qualityTargetLabel(item.target) }}
+                  </td>
+                  <td class="whitespace-nowrap px-3 py-2">
+                    <span class="badge whitespace-nowrap" :class="qualityStatusClass(item.status)">
+                      {{ qualityStatusLabel(item.status) }}
+                    </span>
+                  </td>
+                  <td class="whitespace-nowrap px-3 py-2 text-gray-600 dark:text-gray-300">
+                    {{ item.http_status ?? '-' }}
+                  </td>
+                  <td class="whitespace-nowrap px-3 py-2 text-gray-600 dark:text-gray-300">
+                    {{ typeof item.latency_ms === 'number' ? `${item.latency_ms}ms` : '-' }}
+                  </td>
+                  <td class="px-3 py-2 text-gray-600 dark:text-gray-300">{{ item.message || '-' }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <template #footer>
+          <div class="flex justify-end">
+            <button class="btn btn-secondary" @click="closeQualityReportDialog">{{ t('common.close') }}</button>
+          </div>
+        </template>
+      </BaseDialog>
     </div>
   </AppLayout>
 </template>
@@ -187,6 +350,7 @@
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { privatePoolAPI as api } from '@/api/privatePool'
+import BaseDialog from '@/components/common/BaseDialog.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import DataTable from '@/components/common/DataTable.vue'
 import Icon from '@/components/icons/Icon.vue'
@@ -204,7 +368,7 @@ import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
 import { poolTabs, type PoolResource, type PoolRow, type PoolSummary, type PoolGroup,
   type PoolProxy, type PoolProxyGroup } from '@/types/privatePool'
-import type { CreateAccountRequest, AdminGroup, Proxy } from '@/types'
+import type { CreateAccountRequest, AdminGroup, Proxy, ProxyQualityCheckResult } from '@/types'
 
 const { t } = useI18n()
 const auth = useAuthStore()
@@ -217,23 +381,7 @@ const groups = ref<PoolGroup[]>([])
 const proxies = ref<PoolProxy[]>([])
 const proxyGroups = ref<PoolProxyGroup[]>([])
 const rows = ref<PoolRow[]>([])
-const accountSelectionTable = ref<HTMLElement | null>(null)
-const accountRows = computed(() => pageRows.value.filter((row): row is Extract<PoolRow, { group_ids: number[] }> =>
-  'group_ids' in row
-))
-const {
-  selectedIds: selectedAccountIds,
-  isSelected,
-  select: selectAccountRow,
-  deselect,
-  clear: clearAccountSelection,
-  selectVisible: selectCurrentPage,
-  setSelectedIds: setSelectedAccountIds
-} = useTableSelection({
-  rows: accountRows,
-  getId: row => row.id
-})
-useSwipeSelect(accountSelectionTable, { isSelected, select: selectAccountRow, deselect })
+const selectionTable = ref<HTMLElement | null>(null)
 const page = ref(1)
 const pageSize = 20
 const reload = ref(0)
@@ -247,6 +395,21 @@ const editing = ref<PoolRow>()
 const removeTarget = ref<PoolRow>()
 const searchQuery = ref('')
 const filters = ref({ platform: '', status: '', protocol: '', proxyGroup: '' })
+type PrivateProxyTestResult = Awaited<ReturnType<typeof api.testProxy>>
+const proxyTestResults = ref<Record<number, PrivateProxyTestResult>>({})
+const proxyQualityResults = ref<Record<number, ProxyQualityCheckResult>>({})
+const testingProxyIds = ref<Set<number>>(new Set())
+const qualityCheckingProxyIds = ref<Set<number>>(new Set())
+const batchTesting = ref(false)
+const batchQualityChecking = ref(false)
+const batchGrouping = ref(false)
+const batchDeleting = ref(false)
+const batchGroupTargetId = ref<number | null>(null)
+const showBatchGroupDialog = ref(false)
+const showBatchDeleteDialog = ref(false)
+const showQualityReportDialog = ref(false)
+const qualityReportProxy = ref<PoolProxy>()
+const qualityReport = ref<ProxyQualityCheckResult>()
 
 const platformOptions = computed(() => [
   { value: '', label: t('admin.groups.allPlatforms') },
@@ -273,6 +436,10 @@ const proxyGroupOptions = computed(() => [
   { value: 'ungrouped', label: t('admin.proxies.ungrouped') },
   ...proxyGroups.value.map(group => ({ value: String(group.id), label: group.name }))
 ])
+const proxyGroupAssignmentOptions = computed(() => [
+  { value: null, label: t('admin.proxies.ungrouped') },
+  ...proxyGroups.value.map(group => ({ value: group.id, label: group.name }))
+])
 const columns = computed<Column[]>(() => {
   const name = { key: 'name', label: t('common.name'), sortable: false }
   const status = { key: 'status', label: t('common.status'), sortable: false }
@@ -293,6 +460,7 @@ const columns = computed<Column[]>(() => {
     name, { key: 'proxy_group', label: t('admin.proxies.columns.group'), sortable: false },
     { key: 'protocol_address', label: t('admin.proxies.columns.address'), sortable: false },
     { key: 'auth', label: t('admin.proxies.columns.auth'), sortable: false },
+    { key: 'latency', label: t('admin.proxies.columns.latency'), sortable: false },
     { key: 'count', label: t('privatePool.accounts'), sortable: false },
     { key: 'expires_at', label: t('admin.proxies.columns.expiry'), sortable: false },
     { key: 'created_at', label: t('admin.proxies.columns.createdAt'), sortable: false },
@@ -322,6 +490,22 @@ const filteredRows = computed(() => {
   })
 })
 const pageRows = computed(() => filteredRows.value.slice((page.value - 1) * pageSize, page.value * pageSize))
+const selectableRows = computed(() =>
+  kind.value === 'accounts' || kind.value === 'proxies' ? pageRows.value : []
+)
+const {
+  selectedIds,
+  isSelected,
+  select: selectRow,
+  deselect,
+  clear: clearSelectedRows,
+  selectVisible: selectCurrentPage,
+  setSelectedIds
+} = useTableSelection<PoolRow>({
+  rows: selectableRows,
+  getId: row => row.id
+})
+useSwipeSelect(selectionTable, { isSelected, select: selectRow, deselect })
 
 watch([searchQuery, filters], () => { page.value = 1 }, { deep: true })
 watch(filteredRows, filtered => {
@@ -339,28 +523,293 @@ function formatTimestamp(value?: string | null) {
   return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString()
 }
 
-function select(resource: PoolResource) {
+function selectResource(resource: PoolResource) {
   kind.value = resource
-  clearAccountSelection()
+  clearSelectedRows()
   page.value = 1
   searchQuery.value = ''
   filters.value = { platform: '', status: '', protocol: '', proxyGroup: '' }
 }
 
 function selectAllFiltered() {
-  setSelectedAccountIds(filteredRows.value
-    .filter((row): row is Extract<PoolRow, { group_ids: number[] }> => 'group_ids' in row)
-    .map(row => row.id))
+  setSelectedIds(filteredRows.value.map(row => row.id))
 }
 
-function handleAccountSelectionChange(keys: Array<string | number>) {
-  setSelectedAccountIds(keys.map(Number).filter(Number.isSafeInteger))
+function handleSelectionChange(keys: Array<string | number>) {
+  setSelectedIds(keys.map(Number).filter(Number.isSafeInteger))
+}
+
+function selectedProxyTargets() {
+  const ids = selectedIds.value.length
+    ? selectedIds.value
+    : filteredRows.value
+      .filter((row): row is PoolProxy => 'host' in row)
+      .map(proxy => proxy.id)
+  return Array.from(new Set(ids)).filter(id => proxies.value.some(proxy => proxy.id === id))
+}
+
+async function forEachConcurrent<T>(items: T[], concurrency: number, action: (item: T) => Promise<void>) {
+  let index = 0
+  await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+    while (index < items.length) {
+      const current = items[index++]
+      await action(current)
+    }
+  }))
+}
+
+function updateBusyIDs(source: typeof testingProxyIds, id: number, busy: boolean) {
+  const next = new Set(source.value)
+  if (busy) next.add(id)
+  else next.delete(id)
+  source.value = next
+}
+
+async function runProxyTest(id: number, notify: boolean) {
+  updateBusyIDs(testingProxyIds, id, true)
+  try {
+    const result = await api.testProxy(id)
+    proxyTestResults.value = { ...proxyTestResults.value, [id]: result }
+    if (notify) {
+      if (result.success) {
+        app.showSuccess(result.latency_ms
+          ? t('admin.proxies.proxyWorkingWithLatency', { latency: result.latency_ms })
+          : t('admin.proxies.proxyWorking'))
+      } else {
+        app.showError(result.message || t('admin.proxies.proxyTestFailed'))
+      }
+    }
+    return result
+  } catch (error) {
+    const message = (error as { response?: { data?: { detail?: string } } }).response?.data?.detail
+      || t('admin.proxies.failedToTest')
+    proxyTestResults.value = { ...proxyTestResults.value, [id]: { success: false, message } }
+    if (notify) app.showError(message)
+    return null
+  } finally {
+    updateBusyIDs(testingProxyIds, id, false)
+  }
+}
+
+function testProxy(proxy: PoolProxy) {
+  void runProxyTest(proxy.id, true)
+}
+
+function handleProxyDelete(proxy: PoolProxy) {
+  if (proxy.account_count > 0) {
+    app.showError(t('admin.proxies.deleteBlockedInUse'))
+    return
+  }
+  removeTarget.value = proxy
+}
+
+async function runBatchTests() {
+  if (batchTesting.value) return
+  const ids = selectedProxyTargets()
+  if (ids.length > 100) {
+    app.showError(t('admin.proxies.batchTestLimitExceeded', { count: 100 }))
+    return
+  }
+  if (!ids.length) {
+    app.showInfo(t('admin.proxies.batchTestEmpty'))
+    return
+  }
+  batchTesting.value = true
+  try {
+    await forEachConcurrent(ids, 5, async id => { await runProxyTest(id, false) })
+    app.showSuccess(t('admin.proxies.batchTestDone', { count: ids.length }))
+  } catch {
+    app.showError(t('admin.proxies.batchTestFailed'))
+  } finally {
+    batchTesting.value = false
+  }
+}
+
+function qualityStatusClass(status: string) {
+  if (status === 'pass') return 'badge-success'
+  if (status === 'warn') return 'badge-warning'
+  return 'badge-danger'
+}
+
+function qualityStatusLabel(status: string) {
+  if (status === 'pass') return t('admin.proxies.qualityStatusPass')
+  if (status === 'warn') return t('admin.proxies.qualityStatusWarn')
+  if (status === 'challenge') return t('admin.proxies.qualityStatusChallenge')
+  return t('admin.proxies.qualityStatusFail')
+}
+
+function overallQualityStatus(result: ProxyQualityCheckResult) {
+  if (result.challenge_count > 0) return 'challenge'
+  if (result.failed_count > 0) return 'failed'
+  if (result.warn_count > 0) return 'warn'
+  return 'healthy'
+}
+
+function overallQualityClass(result: ProxyQualityCheckResult) {
+  const status = overallQualityStatus(result)
+  if (status === 'healthy') return 'badge-success'
+  if (status === 'warn') return 'badge-warning'
+  return 'badge-danger'
+}
+
+function overallQualityLabel(result: ProxyQualityCheckResult) {
+  const status = overallQualityStatus(result)
+  if (status === 'healthy') return t('admin.proxies.qualityStatusHealthy')
+  if (status === 'warn') return t('admin.proxies.qualityStatusWarn')
+  if (status === 'challenge') return t('admin.proxies.qualityStatusChallenge')
+  return t('admin.proxies.qualityStatusFail')
+}
+
+function qualityTargetLabel(target: string) {
+  switch (target) {
+    case 'base_connectivity': return t('admin.proxies.qualityTargetBase')
+    case 'openai': return 'OpenAI'
+    case 'anthropic': return 'Anthropic'
+    case 'gemini': return 'Gemini'
+    case 'grok': return 'Grok'
+    case 'kimi': return 'Kimi'
+    case 'zhipu': return 'Zhipu GLM'
+    case 'deepseek': return 'DeepSeek'
+    case 'minimax': return 'MiniMax'
+    default: return target
+  }
+}
+
+async function runOneQualityCheck(proxy: PoolProxy, showReport: boolean) {
+  updateBusyIDs(qualityCheckingProxyIds, proxy.id, true)
+  try {
+    const result = await api.checkProxyQuality(proxy.id)
+    proxyQualityResults.value = { ...proxyQualityResults.value, [proxy.id]: result }
+    if (showReport) {
+      qualityReportProxy.value = proxy
+      qualityReport.value = result
+      showQualityReportDialog.value = true
+      app.showSuccess(t('admin.proxies.qualityCheckDone', { score: result.score, grade: result.grade }))
+    }
+    return result
+  } finally {
+    updateBusyIDs(qualityCheckingProxyIds, proxy.id, false)
+  }
+}
+
+function checkProxyQuality(proxy: PoolProxy) {
+  void runOneQualityCheck(proxy, true).catch(error => {
+    const message = (error as { response?: { data?: { detail?: string } } }).response?.data?.detail
+      || t('admin.proxies.qualityCheckFailed')
+    app.showError(message)
+  })
+}
+
+async function runBatchQualityChecks() {
+  if (batchQualityChecking.value) return
+  const ids = selectedProxyTargets()
+  if (!ids.length) {
+    app.showInfo(t('admin.proxies.batchQualityEmpty'))
+    return
+  }
+  const counts = { healthy: 0, warn: 0, challenge: 0, failed: 0 }
+  batchQualityChecking.value = true
+  try {
+    await forEachConcurrent(ids, 3, async id => {
+      const proxy = proxies.value.find(item => item.id === id)
+      if (!proxy) return
+      try {
+        const result = await runOneQualityCheck(proxy, false)
+        if (result.challenge_count > 0) counts.challenge++
+        else if (result.failed_count > 0) counts.failed++
+        else if (result.warn_count > 0) counts.warn++
+        else counts.healthy++
+      } catch {
+        counts.failed++
+      }
+    })
+    app.showSuccess(t('admin.proxies.batchQualityDone', {
+      count: ids.length, ...counts
+    }))
+  } catch {
+    app.showError(t('admin.proxies.batchQualityFailed'))
+  } finally {
+    batchQualityChecking.value = false
+  }
+}
+
+function closeQualityReportDialog() {
+  showQualityReportDialog.value = false
+  qualityReportProxy.value = undefined
+  qualityReport.value = undefined
+}
+
+function closeBatchGroupDialog() {
+  if (batchGrouping.value) return
+  showBatchGroupDialog.value = false
+  batchGroupTargetId.value = null
+}
+
+async function batchMoveProxies() {
+  const ids = selectedProxyTargets()
+  if (!ids.length || batchGrouping.value) return
+  if (ids.length > 5000) {
+    app.showError(t('admin.proxies.batchMoveLimit'))
+    return
+  }
+  batchGrouping.value = true
+  try {
+    const result = await api.batchGroupProxies(ids, batchGroupTargetId.value)
+    app.showSuccess(t('admin.proxies.batchMoveDone', { count: result.updated }))
+    clearSelectedRows()
+    showBatchGroupDialog.value = false
+    batchGroupTargetId.value = null
+    reload.value++
+  } catch (error) {
+    const status = (error as { status?: number }).status
+    if (status === 403) deny()
+    else app.showError(t('admin.proxies.batchMoveFailed'))
+  } finally {
+    batchGrouping.value = false
+  }
+}
+
+async function batchDeleteProxies() {
+  const ids = selectedProxyTargets()
+  if (!ids.length || batchDeleting.value) {
+    showBatchDeleteDialog.value = false
+    return
+  }
+  if (ids.length > 5000) {
+    app.showError(t('admin.proxies.batchMoveLimit'))
+    showBatchDeleteDialog.value = false
+    return
+  }
+  batchDeleting.value = true
+  try {
+    const result = await api.batchDeleteProxies(ids)
+    const deleted = result.deleted_ids.length
+    const skipped = result.skipped.length
+    if (deleted) app.showSuccess(t('admin.proxies.batchDeleteDone', { deleted, skipped }))
+    else if (skipped) app.showInfo(t('admin.proxies.batchDeleteSkipped', { skipped }))
+    clearSelectedRows()
+    showBatchDeleteDialog.value = false
+    reload.value++
+  } catch (error) {
+    const status = (error as { status?: number }).status
+    if (status === 403) deny()
+    else app.showError(t('admin.proxies.batchDeleteFailed'))
+  } finally {
+    batchDeleting.value = false
+  }
 }
 
 function clear() {
   dialog.value = null
   editing.value = removeTarget.value = summary.value = undefined
   rows.value = groups.value = proxies.value = proxyGroups.value = []
+  clearSelectedRows()
+  proxyTestResults.value = {}
+  proxyQualityResults.value = {}
+  showBatchGroupDialog.value = false
+  showBatchDeleteDialog.value = false
+  batchGroupTargetId.value = null
+  closeQualityReportDialog()
 }
 
 function deny() {
@@ -371,7 +820,7 @@ function deny() {
 watch(owner, () => {
   clear()
   denied.value = false
-  select('groups')
+  selectResource('groups')
 })
 
 watch([owner, kind, reload, denied], async ([user, resource], _, onCleanup) => {

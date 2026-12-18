@@ -21,6 +21,7 @@ export default {
     proxyGroup: 'Proxy group',
     proxyGroupHelp: 'Organize your own proxies into a group. Only your proxies can be assigned.',
     proxyRequired: 'Private accounts must use a proxy from your pool.',
+    accountGroupRequired: 'Select at least one group that matches the account platform.',
     needGroup: 'Create a matching platform group before assigning this account.',
     group: 'Assign imported accounts to group',
     noDefaultGroup: 'Choose per account',

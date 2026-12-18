@@ -5096,6 +5096,26 @@ const persistAccount = (payload: CreateAccountRequest) => props.createAccount
   ? props.createAccount(payload)
   : adminAPI.accounts.create(withAntigravityConfirmFlag(payload))
 
+const getOAuthCompletionErrorMessage = (error: unknown, fallback: string): string => {
+  if (!error || typeof error !== 'object') return fallback
+
+  const value = error as {
+    message?: unknown
+    error?: unknown
+    response?: { data?: { detail?: unknown; message?: unknown; error?: unknown } }
+  }
+  const candidates = [
+    value.response?.data?.detail,
+    value.response?.data?.message,
+    value.response?.data?.error,
+    value.message,
+    value.error
+  ]
+  return candidates.find(
+    (candidate): candidate is string => typeof candidate === 'string' && candidate.trim().length > 0
+  )?.trim() || fallback
+}
+
 const hideAccountLongContextBilling = computed(() => {
   return allSelectedGroupsEnableLongContextPricing(form.group_ids, props.groups)
 })
@@ -6953,6 +6973,10 @@ const handleSubmit = async () => {
       appStore.showError(t('privatePool.proxyRequired'))
       return
     }
+    if (props.createAccount && form.group_ids.length === 0) {
+      appStore.showError(t('privatePool.accountGroupRequired'))
+      return
+    }
     if (!isGrokSSOInputMethod.value && !form.name.trim()) {
       appStore.showError(t('admin.accounts.pleaseEnterAccountName'))
       return
@@ -7771,7 +7795,10 @@ const handleOpenAIExchange = async (authCode: string) => {
     emit('created')
     handleClose()
   } catch (error: any) {
-    oauthClient.error.value = error.response?.data?.detail || t('admin.accounts.oauth.authFailed')
+    oauthClient.error.value = getOAuthCompletionErrorMessage(
+      error,
+      t('admin.accounts.oauth.authFailed')
+    )
     appStore.showError(oauthClient.error.value)
   } finally {
     oauthClient.loading.value = false
@@ -8207,7 +8234,10 @@ const handleGeminiExchange = async (authCode: string) => {
     const extra = geminiOAuth.buildExtraInfo(tokenInfo)
     await createAccountAndFinish('gemini', 'oauth', credentials, extra)
   } catch (error: any) {
-    geminiOAuth.error.value = error.response?.data?.detail || t('admin.accounts.oauth.authFailed')
+    geminiOAuth.error.value = getOAuthCompletionErrorMessage(
+      error,
+      t('admin.accounts.oauth.authFailed')
+    )
     appStore.showError(geminiOAuth.error.value)
   } finally {
     geminiOAuth.loading.value = false
@@ -8253,7 +8283,10 @@ const handleAntigravityExchange = async (authCode: string) => {
 		const extra = buildAntigravityExtra()
 		await createAccountAndFinish('antigravity', 'oauth', credentials, extra)
   } catch (error: any) {
-    antigravityOAuth.error.value = error.response?.data?.detail || t('admin.accounts.oauth.authFailed')
+    antigravityOAuth.error.value = getOAuthCompletionErrorMessage(
+      error,
+      t('admin.accounts.oauth.authFailed')
+    )
     appStore.showError(antigravityOAuth.error.value)
   } finally {
     antigravityOAuth.loading.value = false
@@ -8290,7 +8323,10 @@ const handleGrokExchange = async (authCode: string) => {
     const extra = grokOAuth.buildExtraInfo(tokenInfo)
     await createAccountAndFinish('grok', 'oauth', credentials, extra)
   } catch (error: any) {
-    grokOAuth.error.value = error.response?.data?.detail || t('admin.accounts.oauth.authFailed')
+    grokOAuth.error.value = getOAuthCompletionErrorMessage(
+      error,
+      t('admin.accounts.oauth.authFailed')
+    )
     appStore.showError(grokOAuth.error.value)
   } finally {
     grokOAuth.loading.value = false
@@ -8385,7 +8421,10 @@ const handleAnthropicExchange = async (authCode: string) => {
     applyInterceptWarmup(credentials, interceptWarmupRequests.value, 'create')
     await createAccountAndFinish(form.platform, addMethod.value as AccountType, credentials, extra)
   } catch (error: any) {
-    oauth.error.value = error.response?.data?.detail || t('admin.accounts.oauth.authFailed')
+    oauth.error.value = getOAuthCompletionErrorMessage(
+      error,
+      t('admin.accounts.oauth.authFailed')
+    )
     appStore.showError(oauth.error.value)
   } finally {
     oauth.loading.value = false

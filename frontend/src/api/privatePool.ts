@@ -1,5 +1,5 @@
 import { apiClient } from './client'
-import type { PaginatedResponse } from '@/types'
+import type { PaginatedResponse, ProxyQualityCheckResult } from '@/types'
 import type {
   ImportReport, ImportResource, PoolImport, PoolInputs, PoolResource, PoolRows,
   PoolStatus, PoolSummary
@@ -42,6 +42,21 @@ export const privatePoolAPI = {
       country?: string
       country_code?: string
     }>(`${root}/proxies/${id}/test`)).data
+  },
+  async checkProxyQuality(id: number) {
+    return (await apiClient.post<ProxyQualityCheckResult>(`${root}/proxies/${id}/quality-check`)).data
+  },
+  async batchGroupProxies(ids: number[], proxyGroupId: number | null) {
+    return (await apiClient.post<{ updated: number }>(`${root}/proxies/batch-group`, {
+      ids: Array.from(new Set(ids)),
+      proxy_group_id: proxyGroupId
+    })).data
+  },
+  async batchDeleteProxies(ids: number[]) {
+    return (await apiClient.post<{
+      deleted_ids: number[]
+      skipped: Array<{ id: number; reason: string }>
+    }>(`${root}/proxies/batch-delete`, { ids: Array.from(new Set(ids)) })).data
   },
   async previewProxySubscription(url: string) {
     return (await apiClient.post<{
