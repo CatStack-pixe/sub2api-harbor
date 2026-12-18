@@ -1823,7 +1823,7 @@ const fetchAccountUsage = (
   force?: boolean
 ) => {
   if (!props.usageFetcher) {
-    return source === undefined && force !== true
+    return source === undefined
       ? adminAPI.accounts.getUsage(accountID)
       : adminAPI.accounts.getUsage(accountID, source, force)
   }

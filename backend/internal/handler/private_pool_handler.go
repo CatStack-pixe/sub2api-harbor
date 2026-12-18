@@ -258,7 +258,7 @@ func (h *PrivatePoolHandler) WithOwnedAccountBatch(next gin.HandlerFunc) gin.Han
 		}
 		if len(ids) > 0 {
 			var query strings.Builder
-			_ = query.WriteString(`SELECT id FROM accounts WHERE owner_user_id=$1 AND deleted_at IS NULL AND id IN (`)
+			_, _ = query.WriteString(`SELECT id FROM accounts WHERE owner_user_id=$1 AND deleted_at IS NULL AND id IN (`)
 			args := make([]any, 0, len(ids)+1)
 			args = append(args, owner)
 			for i, id := range ids {
@@ -266,7 +266,7 @@ func (h *PrivatePoolHandler) WithOwnedAccountBatch(next gin.HandlerFunc) gin.Han
 					_ = query.WriteByte(',')
 				}
 				_ = query.WriteByte('$')
-				_ = query.WriteString(strconv.Itoa(i + 2))
+				_, _ = query.WriteString(strconv.Itoa(i + 2))
 				args = append(args, id)
 			}
 			_ = query.WriteByte(')')
