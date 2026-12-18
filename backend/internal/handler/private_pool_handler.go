@@ -615,7 +615,7 @@ func (h *PrivatePoolHandler) Accounts(c *gin.Context) {
 		item := map[string]any{
 			"id": id, "name": name, "platform": platform, "type": typ, "status": status,
 			"proxy_id": p, "group_ids": groupIDs, "concurrency": concurrency, "priority": priority,
-			"schedulable": schedulable,
+			"schedulable":  schedulable,
 			"last_used_at": last, "created_at": created,
 		}
 		if parentEmail.Valid && parentEmail.String != "" {

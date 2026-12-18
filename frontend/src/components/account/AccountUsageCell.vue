@@ -1,5 +1,6 @@
 <template>
-  <div ref="rootRef" v-if="showUsageWindows" :aria-busy="loading || activeQueryLoading">
+  <div :aria-busy="loading || activeQueryLoading">
+    <div ref="rootRef" v-if="showUsageWindows">
     <!-- Anthropic OAuth and Setup Token accounts: fetch real usage data -->
     <template
       v-if="
@@ -908,19 +909,20 @@
         class="text-xs text-gray-400"
       >-</div>
     </div>
+    </div>
+    <button
+      v-if="readOnly && shouldFetchUsage"
+      type="button"
+      class="mt-1 inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-medium text-blue-600 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-900/30 transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+      :disabled="activeQueryLoading || loading"
+      @click="loadActiveUsage"
+    >
+      <svg class="h-2.5 w-2.5" :class="{ 'animate-spin': activeQueryLoading || loading }" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+      </svg>
+      {{ t('admin.accounts.usageWindow.activeQuery') }}
+    </button>
   </div>
-  <button
-    v-if="readOnly && shouldFetchUsage"
-    type="button"
-    class="mt-1 inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-medium text-blue-600 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-900/30 transition-colors disabled:cursor-not-allowed disabled:opacity-50"
-    :disabled="activeQueryLoading || loading"
-    @click="loadActiveUsage"
-  >
-    <svg class="h-2.5 w-2.5" :class="{ 'animate-spin': activeQueryLoading || loading }" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-    </svg>
-    {{ t('admin.accounts.usageWindow.activeQuery') }}
-  </button>
 </template>
 
 <script setup lang="ts">
@@ -1819,9 +1821,15 @@ const fetchAccountUsage = (
   accountID: number,
   source?: 'passive' | 'active',
   force?: boolean
-) => props.usageFetcher
-  ? props.usageFetcher(accountID, source, force)
-  : adminAPI.accounts.getUsage(accountID, source, force)
+) => {
+  if (!props.usageFetcher) return adminAPI.accounts.getUsage(accountID, source, force)
+  // Keep the historical one-argument custom fetcher contract used by Admin
+  // integrations while allowing private-pool fetchers to opt into refresh
+  // source and force flags.
+  return props.usageFetcher.length > 1
+    ? props.usageFetcher(accountID, source, force)
+    : props.usageFetcher(accountID)
+}
 
 const syncManagedUsageState = () => {
   if (!isBatchManaged.value) return
