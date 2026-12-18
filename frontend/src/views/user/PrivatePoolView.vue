@@ -565,19 +565,19 @@ const columns = computed<Column[]>(() => {
     status, { key: 'count', label: t('privatePool.accounts'), sortable: false }, actions
   ]
   if (kind.value === 'accounts') return [
-    name,
+    { key: 'name', label: t('common.name'), sortable: true },
     { key: 'owner_user', label: t('admin.accounts.columns.owner'), sortable: false },
     { key: 'id', label: t('admin.accounts.columns.id'), sortable: true },
     { key: 'platform_type', label: t('admin.accounts.columns.platformType'), sortable: false },
     { key: 'capacity', label: t('admin.accounts.columns.capacity'), sortable: false },
-    { key: 'status', label: t('admin.accounts.columns.status'), sortable: false },
-    { key: 'schedulable', label: t('admin.accounts.columns.schedulable'), sortable: false },
+    { key: 'status', label: t('admin.accounts.columns.status'), sortable: true },
+    { key: 'schedulable', label: t('admin.accounts.columns.schedulable'), sortable: true },
     { key: 'today_stats', label: t('admin.accounts.columns.todayStats'), sortable: false },
     { key: 'groups', label: t('admin.accounts.columns.groups'), sortable: false },
     { key: 'usage', label: t('admin.accounts.columns.usageWindows'), sortable: false },
     { key: 'proxy', label: t('admin.accounts.columns.proxy'), sortable: false },
-    { key: 'priority', label: t('admin.accounts.columns.priority'), sortable: false },
-    { key: 'last_used_at', label: t('admin.accounts.columns.lastUsed'), sortable: false },
+    { key: 'priority', label: t('admin.accounts.columns.priority'), sortable: true },
+    { key: 'last_used_at', label: t('admin.accounts.columns.lastUsed'), sortable: true },
     actions
   ]
   if (kind.value === 'proxies') return [
