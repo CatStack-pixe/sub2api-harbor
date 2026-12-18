@@ -299,6 +299,7 @@ describe('admin GroupsView column settings', () => {
 
     expect(columnKeys(wrapper)).toEqual([
       'name',
+      'owner_user',
       'platform',
       'billing_type',
       'rate_multiplier',
@@ -324,6 +325,7 @@ describe('admin GroupsView column settings', () => {
 
     expect(columnKeys(wrapper)).toEqual([
       'name',
+      'owner_user',
       'id',
       'platform',
       'billing_type',
@@ -343,6 +345,7 @@ describe('admin GroupsView column settings', () => {
 
     expect(columnKeys(wrapper)).toEqual([
       'name',
+      'owner_user',
       'platform',
       'billing_type',
       'rate_multiplier',
@@ -366,6 +369,7 @@ describe('admin GroupsView column settings', () => {
 
     expect(columnKeys(wrapper)).toEqual([
       'name',
+      'owner_user',
       'platform',
       'billing_type',
       'rate_multiplier',
@@ -388,6 +392,7 @@ describe('admin GroupsView column settings', () => {
 
     expect(columnKeys(wrapper)).toEqual([
       'name',
+      'owner_user',
       'id',
       'platform',
       'billing_type',
