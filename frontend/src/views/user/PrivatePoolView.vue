@@ -114,8 +114,27 @@
             :selected-keys="kind === 'accounts' || kind === 'proxies' ? selectedIds : []"
             @update:selected-keys="handleSelectionChange"
           >
-            <template #cell-name="{ value }">
-              <span class="font-medium text-gray-900 dark:text-white">{{ value }}</span>
+            <template #cell-name="{ row, value }">
+              <div class="flex min-w-0 flex-col">
+                <span class="font-medium text-gray-900 dark:text-white">{{ value }}</span>
+                <span
+                  v-if="accountDisplayEmail(row as PoolAccount)"
+                  class="max-w-[200px] truncate text-xs text-gray-500 dark:text-gray-400"
+                  :title="accountDisplayEmail(row as PoolAccount)"
+                >
+                  {{ accountDisplayEmail(row as PoolAccount) }}
+                </span>
+              </div>
+            </template>
+            <template #cell-owner_user>
+              <span v-if="auth.user" class="text-sm text-gray-700 dark:text-gray-300">
+                {{ auth.user.username || auth.user.email || `#${auth.user.id}` }}
+                <span class="ml-1 font-mono text-xs text-gray-500">#{{ auth.user.id }}</span>
+              </span>
+              <span v-else class="text-sm text-gray-500">–</span>
+            </template>
+            <template #cell-id="{ value }">
+              <span class="font-mono text-xs text-gray-500 dark:text-gray-400">#{{ value }}</span>
             </template>
             <template #cell-platform="{ value }">
               <span class="badge badge-primary">{{ value }}</span>
@@ -547,6 +566,8 @@ const columns = computed<Column[]>(() => {
   ]
   if (kind.value === 'accounts') return [
     name,
+    { key: 'owner_user', label: t('admin.accounts.columns.owner'), sortable: false },
+    { key: 'id', label: t('admin.accounts.columns.id'), sortable: false },
     { key: 'platform_type', label: t('admin.accounts.columns.platformType'), sortable: false },
     { key: 'capacity', label: t('admin.accounts.columns.capacity'), sortable: false },
     { key: 'status', label: t('admin.accounts.columns.status'), sortable: false },
@@ -651,6 +672,12 @@ function accountGroupsForRow(row: PoolAccount): AdminGroup[] {
 
 function accountString(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim() ? value : undefined
+}
+
+function accountDisplayEmail(row: PoolAccount): string | undefined {
+  return accountString(row.extra?.email_address)
+    ?? accountString(row.extra?.email)
+    ?? accountString(row.credentials?.email)
 }
 
 function accountPlanType(row: PoolAccount): string | undefined {

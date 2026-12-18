@@ -548,9 +548,12 @@ func (h *PrivatePoolHandler) Accounts(c *gin.Context) {
 			)),
 			'grok_usage_snapshot',jsonb_strip_nulls(jsonb_build_object(
 				'subscription_tier',a.extra->'grok_usage_snapshot'->'subscription_tier'
-			))
+			)),
+			'email_address',a.extra->'email_address',
+			'email',a.extra->'email'
 		)),
 		jsonb_strip_nulls(jsonb_build_object(
+			'email',a.credentials->'email',
 			'auth_mode',a.credentials->'auth_mode',
 			'plan_type',a.credentials->'plan_type',
 			'subscription_tier',a.credentials->'subscription_tier',
