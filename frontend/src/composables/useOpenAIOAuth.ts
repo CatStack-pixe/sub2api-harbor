@@ -2,6 +2,7 @@ import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { adminAPI } from '@/api/admin'
+import { privatePoolOAuthAPI } from '@/api/privatePoolOAuth'
 import { extractApiErrorMessage, extractI18nErrorMessage } from '@/utils/apiError'
 
 export interface OpenAITokenInfo {
@@ -27,7 +28,7 @@ export interface OpenAITokenInfo {
 
 export type OpenAIOAuthPlatform = 'openai'
 
-export function useOpenAIOAuth() {
+export function useOpenAIOAuth(privatePool = false) {
   const appStore = useAppStore()
   const { t } = useI18n()
   const endpointPrefix = '/admin/openai'
@@ -68,10 +69,11 @@ export function useOpenAIOAuth() {
         payload.redirect_uri = redirectUri
       }
 
-      const response = await adminAPI.accounts.generateAuthUrl(
-        `${endpointPrefix}/generate-auth-url`,
-        payload
-      )
+      const response = privatePool
+        ? await privatePoolOAuthAPI.post<{ auth_url: string; session_id: string }>(
+          '/openai/generate-auth-url', payload
+        )
+        : await adminAPI.accounts.generateAuthUrl(`${endpointPrefix}/generate-auth-url`, payload)
       authUrl.value = response.auth_url
       sessionId.value = response.session_id
       try {
@@ -115,7 +117,9 @@ export function useOpenAIOAuth() {
         payload.proxy_id = proxyId
       }
 
-      const tokenInfo = await adminAPI.accounts.exchangeCode(`${endpointPrefix}/exchange-code`, payload)
+      const tokenInfo = privatePool
+        ? await privatePoolOAuthAPI.post<Record<string, unknown>>('/openai/exchange-code', payload)
+        : await adminAPI.accounts.exchangeCode(`${endpointPrefix}/exchange-code`, payload)
       return tokenInfo as OpenAITokenInfo
     } catch (err: any) {
       error.value = extractI18nErrorMessage(
@@ -148,12 +152,13 @@ export function useOpenAIOAuth() {
 
     try {
       // Use dedicated refresh-token endpoint
-      const tokenInfo = await adminAPI.accounts.refreshOpenAIToken(
-        refreshToken.trim(),
-        proxyId,
-        `${endpointPrefix}/refresh-token`,
-        clientId
-      )
+      const tokenInfo = privatePool
+        ? await privatePoolOAuthAPI.post<Record<string, unknown>>('/openai/refresh-token', {
+          refresh_token: refreshToken.trim(), proxy_id: proxyId, client_id: clientId
+        })
+        : await adminAPI.accounts.refreshOpenAIToken(
+          refreshToken.trim(), proxyId, `${endpointPrefix}/refresh-token`, clientId
+        )
       return tokenInfo as OpenAITokenInfo
     } catch (err: any) {
       error.value = extractI18nErrorMessage(

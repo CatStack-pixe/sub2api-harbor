@@ -2,9 +2,10 @@ import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { adminAPI } from '@/api/admin'
+import { privatePoolOAuthAPI } from '@/api/privatePoolOAuth'
 import type { AntigravityTokenInfo } from '@/api/admin/antigravity'
 
-export function useAntigravityOAuth() {
+export function useAntigravityOAuth(privatePool = false) {
   const appStore = useAppStore()
   const { t } = useI18n()
 
@@ -33,7 +34,11 @@ export function useAntigravityOAuth() {
       const payload: Record<string, unknown> = {}
       if (proxyId) payload.proxy_id = proxyId
 
-      const response = await adminAPI.antigravity.generateAuthUrl(payload as any)
+      const response = privatePool
+        ? await privatePoolOAuthAPI.post<{ auth_url: string; session_id: string; state: string }>(
+          '/antigravity/generate-auth-url', payload
+        )
+        : await adminAPI.antigravity.generateAuthUrl(payload as any)
       authUrl.value = response.auth_url
       sessionId.value = response.session_id
       state.value = response.state
@@ -71,7 +76,9 @@ export function useAntigravityOAuth() {
       }
       if (params.proxyId) payload.proxy_id = params.proxyId
 
-      const tokenInfo = await adminAPI.antigravity.exchangeCode(payload as any)
+      const tokenInfo = privatePool
+        ? await privatePoolOAuthAPI.post<Record<string, unknown>>('/antigravity/exchange-code', payload)
+        : await adminAPI.antigravity.exchangeCode(payload as any)
       return tokenInfo as AntigravityTokenInfo
     } catch (err: any) {
       error.value =
@@ -96,10 +103,11 @@ export function useAntigravityOAuth() {
     error.value = ''
 
     try {
-      const tokenInfo = await adminAPI.antigravity.refreshAntigravityToken(
-        refreshToken.trim(),
-        proxyId
-      )
+      const tokenInfo = privatePool
+        ? await privatePoolOAuthAPI.post<Record<string, unknown>>('/antigravity/refresh-token', {
+          refresh_token: refreshToken.trim(), proxy_id: proxyId
+        })
+        : await adminAPI.antigravity.refreshAntigravityToken(refreshToken.trim(), proxyId)
       return tokenInfo as AntigravityTokenInfo
     } catch (err: any) {
       error.value =

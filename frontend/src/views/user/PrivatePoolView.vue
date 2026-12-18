@@ -142,6 +142,9 @@
       <PoolEditor v-if="dialog === 'edit' && summary" :kind="kind" :row="editing" :platforms="summary.platforms"
         :groups="groups" :proxies="proxies" :proxy-groups="proxyGroups"
         @close="dialog = null" @saved="saved" @denied="deny" />
+      <CreateAccountModal v-if="dialog === 'create-account' && summary"
+        :show="true" :groups="accountFormGroups" :proxies="accountFormProxies"
+        :create-account="createPrivateAccount" @close="dialog = null" @created="saved" />
       <PoolImportDialog v-if="dialog === 'import' && (kind === 'accounts' || kind === 'proxies')"
         :kind="kind" :groups="groups" :proxies="proxies" :proxy-groups="proxyGroups"
         @close="dialog = null" @imported="reload++" @denied="deny" />
@@ -166,10 +169,12 @@ import AppLayout from '@/components/layout/AppLayout.vue'
 import TablePageLayout from '@/components/layout/TablePageLayout.vue'
 import PoolEditor from '@/components/user/private-pool/PoolEditor.vue'
 import PoolImportDialog from '@/components/user/private-pool/PoolImportDialog.vue'
+import CreateAccountModal from '@/components/account/CreateAccountModal.vue'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
 import { poolTabs, type PoolResource, type PoolRow, type PoolSummary, type PoolGroup,
   type PoolProxy, type PoolProxyGroup } from '@/types/privatePool'
+import type { CreateAccountRequest, AdminGroup, Proxy } from '@/types'
 
 const { t } = useI18n()
 const auth = useAuthStore()
@@ -190,7 +195,7 @@ const saving = ref(false)
 const failed = ref(false)
 const denied = ref(false)
 const ready = computed(() => !!summary.value && !loading.value && !failed.value && !saving.value)
-const dialog = ref<'edit' | 'import' | null>(null)
+const dialog = ref<'edit' | 'create-account' | 'import' | null>(null)
 const editing = ref<PoolRow>()
 const removeTarget = ref<PoolRow>()
 const searchQuery = ref('')
@@ -350,8 +355,86 @@ watch([owner, kind, reload, denied], async ([user, resource], _, onCleanup) => {
 }, { immediate: true })
 
 function openEditor(row?: PoolRow) {
+  if (kind.value === 'accounts' && !row) {
+    editing.value = undefined
+    dialog.value = 'create-account'
+    return
+  }
   editing.value = row
   dialog.value = 'edit'
+}
+
+const accountFormGroups = computed(() => groups.value
+  .filter(group => group.status === 'active')
+  .map(group => ({
+    ...group,
+    description: null,
+    rate_multiplier: 1,
+    subscription_type: 'standard',
+    is_exclusive: false
+  })) as unknown as AdminGroup[])
+
+const accountFormProxies = computed(() => proxies.value
+  .filter(proxy => proxy.status === 'active')
+  .map(proxy => ({
+    ...proxy,
+    username: proxy.username ?? null,
+    status: 'active' as const,
+    expires_at: null,
+    fallback_mode: 'none' as const,
+    expiry_warn_days: 0,
+    proxy_group_name: null
+  })) as unknown as Proxy[])
+
+async function createPrivateAccount(payload: CreateAccountRequest) {
+  const proxyID = payload.proxy_id
+  const groupIDs = payload.group_ids
+  if (!proxyID || !groupIDs?.length) {
+    throw new Error(t('privatePool.saveError'))
+  }
+  const { confirm_mixed_channel_risk: _confirm, upstream_billing_probe_enabled: _probe,
+    upstream_billing_group_sync_enabled: _groupSync, ...account } = payload
+  const credentials = { ...account.credentials }
+  const officialBaseURLs = new Set([
+    'https://api.openai.com',
+    'https://generativelanguage.googleapis.com',
+    'https://api.x.ai/v1',
+    'https://api.typesafe.ai',
+    'https://apihub.agnes-ai.com/v1',
+    'https://tokenrhythm.studio/v1',
+    'https://tierflow.cn/v1',
+    'https://api.senseaudio.cn/v1',
+    'https://api.chatanywhere.tech/v1',
+    'https://open.bigmodel.cn/api/paas/v4',
+    'https://api.moonshot.cn/v1',
+    'https://integrate.api.nvidia.com/v1',
+    'https://api.deepseek.com',
+    'https://api-inference.modelscope.cn/v1',
+    'https://dashscope.aliyuncs.com/compatible-mode/v1',
+    'https://api.minimaxi.com/v1',
+    'https://ark.cn-beijing.volces.com/api/v3',
+    'https://token.sensenova.cn/v1',
+    'https://api.anthropic.com'
+  ])
+  if (typeof credentials.base_url === 'string' && officialBaseURLs.has(credentials.base_url)) {
+    delete credentials.base_url
+  }
+  return api.create('accounts', {
+    name: account.name,
+    notes: account.notes,
+    platform: account.platform,
+    type: account.type,
+    credentials,
+    extra: account.extra,
+    group_ids: groupIDs,
+    proxy_id: proxyID,
+    concurrency: account.concurrency,
+    load_factor: account.load_factor,
+    priority: account.priority,
+    rate_multiplier: account.rate_multiplier,
+    expires_at: account.expires_at,
+    auto_pause_on_expired: account.auto_pause_on_expired
+  })
 }
 
 function saved() {

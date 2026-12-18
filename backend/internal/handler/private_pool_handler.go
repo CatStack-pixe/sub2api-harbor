@@ -1,13 +1,16 @@
 package handler
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
+	"io"
 	"net"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	mw "github.com/Wei-Shaw/sub2api/internal/server/middleware"
@@ -39,6 +42,46 @@ func (h *PrivatePoolHandler) owner(c *gin.Context) (int64, bool) {
 		return 0, false
 	}
 	return subject.UserID, true
+}
+
+// WithOwnedOAuthProxy checks any proxy supplied to a private-pool OAuth helper
+// against the authenticated owner before delegating to the shared token handler.
+func (h *PrivatePoolHandler) WithOwnedOAuthProxy(next gin.HandlerFunc) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		owner, ok := h.owner(c)
+		if !ok {
+			return
+		}
+		var body []byte
+		if c.Request.Body != nil {
+			var err error
+			body, err = io.ReadAll(c.Request.Body)
+			if err != nil {
+				response.BadRequest(c, "Invalid OAuth request")
+				return
+			}
+		}
+		c.Request.Body = io.NopCloser(bytes.NewReader(body))
+		var input struct {
+			ProxyID *int64 `json:"proxy_id"`
+		}
+		if len(body) > 0 {
+			if err := json.Unmarshal(body, &input); err != nil {
+				response.BadRequest(c, "Invalid OAuth request")
+				return
+			}
+		}
+		if input.ProxyID != nil {
+			var valid bool
+			if *input.ProxyID < 1 || h.db.QueryRowContext(c.Request.Context(),
+				`SELECT EXISTS(SELECT 1 FROM proxies WHERE id=$1 AND owner_user_id=$2 AND deleted_at IS NULL)`,
+				*input.ProxyID, owner).Scan(&valid) != nil || !valid {
+				response.BadRequest(c, "OAuth proxy is invalid")
+				return
+			}
+		}
+		next(c)
+	}
 }
 
 type privateGroupInput struct {
@@ -293,12 +336,20 @@ func (h *PrivatePoolHandler) Accounts(c *gin.Context) {
 }
 
 type privateAccountInput struct {
-	Name        string         `json:"name"`
-	Platform    string         `json:"platform"`
-	Type        string         `json:"type"`
-	Credentials map[string]any `json:"credentials"`
-	GroupIDs    []int64        `json:"group_ids"`
-	ProxyID     *int64         `json:"proxy_id"`
+	Name               string         `json:"name"`
+	Notes              *string        `json:"notes"`
+	Platform           string         `json:"platform"`
+	Type               string         `json:"type"`
+	Credentials        map[string]any `json:"credentials"`
+	Extra              map[string]any `json:"extra"`
+	GroupIDs           []int64        `json:"group_ids"`
+	ProxyID            *int64         `json:"proxy_id"`
+	Concurrency        int            `json:"concurrency"`
+	LoadFactor         *int           `json:"load_factor"`
+	Priority           int            `json:"priority"`
+	RateMultiplier     *float64       `json:"rate_multiplier"`
+	ExpiresAt          *int64         `json:"expires_at"`
+	AutoPauseOnExpired *bool          `json:"auto_pause_on_expired"`
 }
 
 func (h *PrivatePoolHandler) GetAccount(c *gin.Context) {
@@ -362,12 +413,15 @@ func (h *PrivatePoolHandler) CreateAccount(c *gin.Context) {
 	in.Name = strings.TrimSpace(in.Name)
 	in.Platform = strings.ToLower(strings.TrimSpace(in.Platform))
 	in.Type = strings.ToLower(strings.TrimSpace(in.Type))
-	if in.Name == "" || len(in.Name) > 100 || service.ValidateAccountPlatform(in.Platform) != nil || in.Type != "apikey" ||
+	validType := in.Type == service.AccountTypeAPIKey || in.Type == service.AccountTypeOAuth ||
+		in.Type == service.AccountTypeSetupToken || in.Type == service.AccountTypeUpstream ||
+		in.Type == service.AccountTypeBedrock || in.Type == service.AccountTypeServiceAccount
+	if in.Name == "" || len(in.Name) > 100 || service.ValidateAccountPlatform(in.Platform) != nil || !validType ||
 		len(in.Credentials) == 0 || len(in.GroupIDs) == 0 || in.ProxyID == nil || *in.ProxyID < 1 {
 		response.BadRequest(c, "Invalid account fields")
 		return
 	}
-	if containsPrivatePoolEndpointOverride(in.Credentials) {
+	if containsPrivatePoolEndpointOverride(in.Credentials) || containsPrivatePoolEndpointOverride(in.Extra) {
 		response.BadRequest(c, "Custom upstream endpoints are not allowed for private pool accounts")
 		return
 	}
@@ -376,6 +430,36 @@ func (h *PrivatePoolHandler) CreateAccount(c *gin.Context) {
 	if err != nil {
 		response.BadRequest(c, "Invalid account credentials")
 		return
+	}
+	if in.Extra == nil {
+		in.Extra = map[string]any{}
+	}
+	extraJSON, err := json.Marshal(in.Extra)
+	if err != nil {
+		response.BadRequest(c, "Invalid account settings")
+		return
+	}
+	if in.Concurrency <= 0 {
+		in.Concurrency = 3
+	}
+	if in.Priority == 0 {
+		in.Priority = 50
+	}
+	rateMultiplier := 1.0
+	if in.RateMultiplier != nil {
+		rateMultiplier = *in.RateMultiplier
+		if rateMultiplier < 0 || rateMultiplier > 10000 {
+			response.BadRequest(c, "Invalid account rate multiplier")
+			return
+		}
+	}
+	autoPause := true
+	if in.AutoPauseOnExpired != nil {
+		autoPause = *in.AutoPauseOnExpired
+	}
+	var expiresAt any
+	if in.ExpiresAt != nil && *in.ExpiresAt > 0 {
+		expiresAt = time.Unix(*in.ExpiresAt, 0).UTC()
 	}
 	tx, err := h.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -401,9 +485,12 @@ func (h *PrivatePoolHandler) CreateAccount(c *gin.Context) {
 		}
 	}
 	var id int64
-	err = tx.QueryRowContext(ctx, `INSERT INTO accounts(owner_user_id,name,platform,type,credentials,status,proxy_id)
-		VALUES($1,$2,$3,$4,$5,'active',$6) RETURNING id`,
-		owner, in.Name, in.Platform, in.Type, credentialsJSON, in.ProxyID).Scan(&id)
+	err = tx.QueryRowContext(ctx, `INSERT INTO accounts(
+		owner_user_id,name,notes,platform,type,credentials,extra,status,proxy_id,
+		concurrency,load_factor,priority,rate_multiplier,expires_at,auto_pause_on_expired,schedulable
+	) VALUES($1,$2,$3,$4,$5,$6,$7,'active',$8,$9,$10,$11,$12,$13,$14,true) RETURNING id`,
+		owner, in.Name, in.Notes, in.Platform, in.Type, credentialsJSON, extraJSON, in.ProxyID,
+		in.Concurrency, in.LoadFactor, in.Priority, rateMultiplier, expiresAt, autoPause).Scan(&id)
 	if err != nil {
 		response.BadRequest(c, "Invalid account")
 		return

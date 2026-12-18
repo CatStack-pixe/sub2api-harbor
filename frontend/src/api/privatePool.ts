@@ -35,7 +35,7 @@ export const privatePoolAPI = {
     return (await apiClient.get<PoolRows[K]>(`${root}/${idPath(kind, id)}`)).data
   },
   async create<K extends PoolResource>(kind: K, input: PoolInputs[K]) {
-    await apiClient.post(`${root}/${kind}`, input)
+    return (await apiClient.post<PoolRows[K]>(`${root}/${kind}`, input)).data
   },
   async update<K extends PoolResource>(kind: K, id: number, input: Partial<PoolInputs[K]> & { status?: PoolStatus }) {
     await apiClient.patch(`${root}/${idPath(kind, id)}`, input)

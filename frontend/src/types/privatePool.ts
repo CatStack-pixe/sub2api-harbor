@@ -67,10 +67,18 @@ export type PoolRow = PoolRows[PoolResource]
 export interface AccountInput {
   name: string
   platform: string
-  type: 'apikey'
-  credentials?: { api_key?: string; tokenrhythm_cookie?: string }
+  notes?: string | null
+  type: string
+  credentials: Record<string, unknown>
+  extra?: Record<string, unknown>
   group_ids: number[]
   proxy_id: number
+  concurrency?: number
+  load_factor?: number | null
+  priority?: number
+  rate_multiplier?: number
+  expires_at?: number | null
+  auto_pause_on_expired?: boolean
 }
 
 export interface ProxyInput {
