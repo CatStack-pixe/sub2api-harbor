@@ -23,16 +23,73 @@ import (
 // PrivatePoolHandler exposes the user's management view. Every SQL statement
 // scopes resource access by the JWT subject; credential columns are never selected.
 type PrivatePoolHandler struct {
-	db     *sql.DB
-	mihomo *privatePoolMihomoRuntime
+	db         *sql.DB
+	mihomo     *privatePoolMihomoRuntime
+	proxyTest  interface {
+		TestProxy(context.Context, int64) (*service.ProxyTestResult, error)
+	}
 }
 
-func NewPrivatePoolHandler(db *sql.DB) *PrivatePoolHandler {
-	h := &PrivatePoolHandler{db: db, mihomo: newPrivatePoolMihomoRuntime(db)}
+func NewPrivatePoolHandler(db *sql.DB, proxyTest interface {
+	TestProxy(context.Context, int64) (*service.ProxyTestResult, error)
+}) *PrivatePoolHandler {
+	h := &PrivatePoolHandler{db: db, mihomo: newPrivatePoolMihomoRuntime(db), proxyTest: proxyTest}
 	if err := h.mihomo.Sync(context.Background()); err != nil {
 		log.Printf("private proxy runtime startup failed: %v", err)
 	}
 	return h
+}
+
+// TestProxy checks a private-pool proxy only after verifying the authenticated
+// owner and entitlement. The shared admin service handles both direct proxies
+// and Mihomo-backed protocols; failure details are intentionally not exposed.
+func (h *PrivatePoolHandler) TestProxy(c *gin.Context) {
+	owner, ok := h.owner(c)
+	if !ok {
+		return
+	}
+	id, valid := pathID(c)
+	if !valid {
+		return
+	}
+	var exists bool
+	if err := h.db.QueryRowContext(c.Request.Context(),
+		`SELECT EXISTS(SELECT 1 FROM proxies WHERE id=$1 AND owner_user_id=$2 AND deleted_at IS NULL)`,
+		id, owner).Scan(&exists); err != nil {
+		response.Error(c, http.StatusInternalServerError, "Unable to check private proxy")
+		return
+	}
+	if !exists {
+		response.Error(c, http.StatusNotFound, "Proxy not found")
+		return
+	}
+	if h.proxyTest == nil {
+		response.Error(c, http.StatusInternalServerError, "Proxy test service is unavailable")
+		return
+	}
+	result, err := h.proxyTest.TestProxy(c.Request.Context(), id)
+	if err != nil {
+		response.Error(c, http.StatusInternalServerError, "Unable to test private proxy")
+		return
+	}
+	if result == nil {
+		response.Error(c, http.StatusInternalServerError, "Unable to test private proxy")
+		return
+	}
+	response.Success(c, sanitizePrivatePoolProxyTestResult(result))
+}
+
+func sanitizePrivatePoolProxyTestResult(result *service.ProxyTestResult) *service.ProxyTestResult {
+	safe := *result
+	if !safe.Success {
+		safe.Message = "Proxy test failed"
+		safe.IPAddress = ""
+		safe.City = ""
+		safe.Region = ""
+		safe.Country = ""
+		safe.CountryCode = ""
+	}
+	return &safe
 }
 
 func (h *PrivatePoolHandler) Close() error {
@@ -712,10 +769,12 @@ func (h *PrivatePoolHandler) Proxies(c *gin.Context) {
 	if !ok {
 		return
 	}
-	rows, err := h.db.QueryContext(c.Request.Context(), `SELECT id,name,protocol,host,port,status,proxy_group_id,expires_at,created_at,
-		(mihomo_config IS NOT NULL),
+	rows, err := h.db.QueryContext(c.Request.Context(), `SELECT proxies.id,proxies.name,proxies.protocol,proxies.host,proxies.port,
+		proxies.status,proxies.proxy_group_id,proxy_groups.name,proxies.expires_at,proxies.created_at,
+		(proxies.mihomo_config IS NOT NULL),
 		(SELECT count(*) FROM accounts a WHERE a.proxy_id=proxies.id AND a.owner_user_id=proxies.owner_user_id AND a.deleted_at IS NULL)
-		FROM proxies WHERE owner_user_id=$1 AND deleted_at IS NULL ORDER BY id DESC`, owner)
+		FROM proxies LEFT JOIN proxy_groups ON proxy_groups.id=proxies.proxy_group_id AND proxy_groups.owner_user_id=proxies.owner_user_id
+		WHERE proxies.owner_user_id=$1 AND proxies.deleted_at IS NULL ORDER BY proxies.id DESC`, owner)
 	if err != nil {
 		response.Error(c, 500, "Unable to list private proxies")
 		return
@@ -727,10 +786,12 @@ func (h *PrivatePoolHandler) Proxies(c *gin.Context) {
 		var name, protocol, host, status string
 		var port int
 		var groupID sql.NullInt64
+		var proxyGroupName sql.NullString
 		var expires, created any
 		var accountCount int64
 		var managed bool
-		if err := rows.Scan(&id, &name, &protocol, &host, &port, &status, &groupID, &expires, &created, &managed, &accountCount); err != nil {
+		if err := rows.Scan(&id, &name, &protocol, &host, &port, &status, &groupID, &proxyGroupName,
+			&expires, &created, &managed, &accountCount); err != nil {
 			response.Error(c, 500, "Unable to list private proxies")
 			return
 		}
@@ -738,7 +799,13 @@ func (h *PrivatePoolHandler) Proxies(c *gin.Context) {
 		if groupID.Valid {
 			gid = groupID.Int64
 		}
-		items = append(items, map[string]any{"id": id, "name": name, "protocol": protocol, "host": host, "port": port, "managed": managed, "proxy_group_id": gid, "expires_at": expires, "created_at": created, "account_count": accountCount})
+		var groupName any
+		if proxyGroupName.Valid {
+			groupName = proxyGroupName.String
+		}
+		items = append(items, map[string]any{"id": id, "name": name, "protocol": protocol, "host": host, "port": port,
+			"managed": managed, "proxy_group_id": gid, "proxy_group_name": groupName,
+			"expires_at": expires, "created_at": created, "account_count": accountCount})
 	}
 	if rows.Err() != nil {
 		response.Error(c, 500, "Unable to list private proxies")

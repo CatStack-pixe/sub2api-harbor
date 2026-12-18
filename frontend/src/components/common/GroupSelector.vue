@@ -53,6 +53,15 @@
         {{ t('common.noGroupsAvailable') }}
       </div>
     </div>
+    <div v-if="filteredGroups.length > 1" class="mt-1 flex justify-end">
+      <button
+        type="button"
+        class="text-xs text-primary-600 hover:text-primary-700 dark:text-primary-400"
+        @click="toggleAllFiltered"
+      >
+        {{ allFilteredSelected ? t('common.deselectAll') : t('common.selectAll') }}
+      </button>
+    </div>
   </div>
 </template>
 
@@ -119,5 +128,16 @@ const handleChange = (groupId: number, checked: boolean) => {
     ? [...props.modelValue, groupId]
     : props.modelValue.filter((id) => id !== groupId)
   emit('update:modelValue', newValue)
+}
+
+const allFilteredSelected = computed(() =>
+  filteredGroups.value.length > 0 && filteredGroups.value.every(group => props.modelValue.includes(group.id))
+)
+
+const toggleAllFiltered = () => {
+  const filteredIDs = new Set(filteredGroups.value.map(group => group.id))
+  emit('update:modelValue', allFilteredSelected.value
+    ? props.modelValue.filter(id => !filteredIDs.has(id))
+    : [...new Set([...props.modelValue, ...filteredIDs])])
 }
 </script>

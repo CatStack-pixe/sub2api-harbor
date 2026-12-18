@@ -144,7 +144,8 @@
         @close="dialog = null" @saved="saved" @denied="deny" />
       <CreateAccountModal v-if="dialog === 'create-account' && summary"
         :show="true" :groups="accountFormGroups" :proxies="accountFormProxies"
-        :create-account="createPrivateAccount" @close="dialog = null" @created="saved" />
+        :create-account="createPrivateAccount" :test-proxy="api.testProxy"
+        @close="dialog = null" @created="saved" />
       <PoolImportDialog v-if="dialog === 'import' && (kind === 'accounts' || kind === 'proxies')"
         :kind="kind" :groups="groups" :proxies="proxies" :proxy-groups="proxyGroups"
         @close="dialog = null" @imported="reload++" @denied="deny" />
@@ -383,7 +384,7 @@ const accountFormProxies = computed(() => proxies.value
     expires_at: null,
     fallback_mode: 'none' as const,
     expiry_warn_days: 0,
-    proxy_group_name: null
+    proxy_group_name: proxy.proxy_group_name ?? null
   })) as unknown as Proxy[])
 
 async function createPrivateAccount(payload: CreateAccountRequest) {

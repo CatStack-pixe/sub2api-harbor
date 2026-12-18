@@ -3801,7 +3801,7 @@
           <label class="input-label mb-0">{{ t('admin.accounts.proxy') }}</label>
           <ProxyAdBanner />
         </div>
-        <ProxySelector v-model="form.proxy_id" :proxies="proxies" />
+        <ProxySelector v-model="form.proxy_id" :proxies="proxies" :test-proxy="testProxy" />
       </div>
 
       <UpstreamRequestIdHeaderField
@@ -5066,6 +5066,16 @@ interface Props {
   proxies: Proxy[]
   groups: AdminGroup[]
   createAccount?: (payload: CreateAccountRequest) => Promise<{ id: number }>
+  testProxy?: (proxyId: number) => Promise<{
+    success: boolean
+    message: string
+    latency_ms?: number
+    ip_address?: string
+    city?: string
+    region?: string
+    country?: string
+    country_code?: string
+  }>
 }
 
 const props = defineProps<Props>()

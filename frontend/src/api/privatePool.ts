@@ -31,6 +31,18 @@ export const privatePoolAPI = {
   async summary(signal?: AbortSignal) {
     return (await apiClient.get<PoolSummary>(`${root}/summary`, { signal })).data
   },
+  async testProxy(id: number) {
+    return (await apiClient.post<{
+      success: boolean
+      message: string
+      latency_ms?: number
+      ip_address?: string
+      city?: string
+      region?: string
+      country?: string
+      country_code?: string
+    }>(`${root}/proxies/${id}/test`)).data
+  },
   async previewProxySubscription(url: string) {
     return (await apiClient.post<{
       proxies: PoolImport['proxies']
