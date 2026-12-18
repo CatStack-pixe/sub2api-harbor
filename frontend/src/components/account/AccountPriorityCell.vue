@@ -76,7 +76,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { update as updateAccount } from '@/api/admin/accounts'
+import { update as updateAdminAccount } from '@/api/admin/accounts'
 import { extractApiErrorMessage } from '@/utils/apiError'
 import type { Account } from '@/types'
 
@@ -85,7 +85,10 @@ const MAX_PRIORITY = 9999
 // 连续点击时合并为一次保存，避免每次 +/- 都打一次接口
 const SAVE_DEBOUNCE_MS = 450
 
-const props = defineProps<{ account: Account }>()
+const props = defineProps<{
+  account: Account
+  updateFetcher?: (id: number, updates: { priority: number }) => Promise<Account>
+}>()
 const emit = defineEmits<{
   (e: 'updated', account: Account): void
   (e: 'error', message: string): void
@@ -124,7 +127,8 @@ const save = async () => {
   if (target === props.account.priority) return
   saving.value = true
   try {
-    const updated = await updateAccount(props.account.id, { priority: target })
+    const update = props.updateFetcher ?? updateAdminAccount
+    const updated = await update(props.account.id, { priority: target })
     emit('updated', updated)
   } catch (error) {
     draft.value = props.account.priority

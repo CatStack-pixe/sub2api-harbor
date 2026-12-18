@@ -47,7 +47,7 @@
                 :options="proxyGroupOptions" :placeholder="t('admin.proxies.allProxyGroups')" class="w-52" />
             </div>
             <div class="flex w-full flex-shrink-0 flex-wrap items-center justify-end gap-2 lg:w-auto">
-              <button class="btn btn-secondary" :disabled="loading" :title="t('common.refresh')" @click="reload++">
+              <button class="btn btn-secondary" :disabled="loading" :title="t('common.refresh')" @click="refreshAccounts">
                 <Icon name="refresh" size="md" :class="loading ? 'animate-spin' : ''" />
               </button>
               <button v-if="kind === 'proxies'" class="btn btn-secondary"
@@ -121,8 +121,82 @@
               <span class="badge badge-primary">{{ value }}</span>
             </template>
             <template #cell-groups="{ row }">
-              <div class="max-w-xs truncate" :title="row.group_ids.map((id: number) => lookup(groups, id)).join(', ')">
-                {{ row.group_ids.length ? row.group_ids.map((id: number) => lookup(groups, id)).join(', ') : '—' }}
+              <AccountGroupsCell :groups="accountGroupsForRow(row as PoolAccount)" :max-display="4" />
+            </template>
+            <template #cell-platform_type="{ row }">
+              <div class="flex min-w-0 flex-col gap-1">
+                <PlatformTypeBadge
+                  :platform="row.platform as AccountPlatform"
+                  :type="row.type as AccountType"
+                  :auth-mode="accountString(row.credentials?.auth_mode)"
+                  :plan-type="accountPlanType(row as PoolAccount)"
+                  :privacy-mode="accountString(row.extra?.privacy_mode)"
+                  :subscription-expires-at="accountString(row.credentials?.subscription_expires_at)"
+                />
+                <span
+                  v-if="antigravityTier(row as PoolAccount)"
+                  :class="['inline-block rounded px-1.5 py-0.5 text-[10px] font-medium', antigravityTier(row as PoolAccount)?.className]"
+                >
+                  {{ antigravityTier(row as PoolAccount)?.label }}
+                </span>
+                <div
+                  v-if="openAICompactMeta(row as PoolAccount)"
+                  :class="['inline-flex items-center gap-1.5 pl-0.5 text-[11px] font-medium leading-4', openAICompactMeta(row as PoolAccount)?.className]"
+                >
+                  <span :class="['h-1.5 w-1.5 rounded-full', openAICompactMeta(row as PoolAccount)?.dotClass]" />
+                  <span>{{ openAICompactMeta(row as PoolAccount)?.label }}</span>
+                </div>
+              </div>
+            </template>
+            <template #cell-capacity="{ row }">
+              <AccountCapacityCell :account="accountForDisplay(row as PoolAccount)" />
+            </template>
+            <template #cell-schedulable="{ row }">
+              <button
+                type="button"
+                :disabled="togglingSchedulable === row.id"
+                class="relative inline-flex h-5 w-9 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 dark:focus:ring-offset-dark-800"
+                :class="[row.schedulable ? 'bg-primary-500 hover:bg-primary-600' : 'bg-gray-200 hover:bg-gray-300 dark:bg-dark-600 dark:hover:bg-dark-500']"
+                :title="row.schedulable ? t('admin.accounts.schedulableEnabled') : t('admin.accounts.schedulableDisabled')"
+                @click="toggleAccountSchedulable(row as PoolAccount)"
+              >
+                <span
+                  class="pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out"
+                  :class="[row.schedulable ? 'translate-x-4' : 'translate-x-0']"
+                />
+              </button>
+            </template>
+            <template #cell-status="{ row, value }">
+              <AccountStatusIndicator
+                v-if="kind === 'accounts'"
+                :account="accountForDisplay(row as PoolAccount)"
+                @show-temp-unsched="showPrivateTempUnsched"
+              />
+              <span v-else class="badge" :class="value === 'active' ? 'badge-success' : 'badge-gray'">
+                {{ t(`privatePool.status.${value}`) }}
+              </span>
+            </template>
+            <template #cell-usage="{ row }">
+              <AccountUsageCell
+                :account="accountForUsage(row)"
+                :today-stats="todayStatsByAccountId[String(row.id)] ?? null"
+                :today-stats-loading="todayStatsLoading"
+                :manual-refresh-token="usageRefreshToken"
+                :usage-fetcher="fetchAccountUsage"
+                read-only
+              />
+            </template>
+            <template #cell-today_stats="{ row }">
+              <AccountTodayStatsCell
+                :stats="todayStatsByAccountId[String(row.id)] ?? null"
+                :loading="todayStatsLoading"
+                :error="todayStatsError"
+              />
+            </template>
+            <template #header-usage="{ column }">
+              <div class="flex items-center">
+                <span>{{ column.label }}</span>
+                <HelpTooltip :content="t('admin.accounts.usageWindowsHint')" width-class="w-72" />
               </div>
             </template>
             <template #cell-proxy="{ row }">
@@ -167,8 +241,13 @@
                 </span>
               </div>
             </template>
-            <template #cell-priority="{ value }">
-              {{ value ?? 0 }}
+            <template #cell-priority="{ row }">
+              <AccountPriorityCell
+                :account="accountForDisplay(row as PoolAccount)"
+                :update-fetcher="updatePrivateAccountPriority"
+                @updated="handlePrivateAccountUpdated"
+                @error="(message) => app.showError(message)"
+              />
             </template>
             <template #cell-last_used_at="{ row }">
               {{ formatTimestamp(row.last_used_at) }}
@@ -177,11 +256,6 @@
               {{ kind === 'proxy-groups'
                 ? t('privatePool.proxyCount', { count: row.total_count })
                 : t('privatePool.accountCount', { count: row.account_count }) }}
-            </template>
-            <template #cell-status="{ value }">
-              <span class="badge" :class="value === 'active' ? 'badge-success' : 'badge-gray'">
-                {{ t(`privatePool.status.${value}`) }}
-              </span>
             </template>
             <template #cell-actions="{ row }">
               <div class="flex items-center justify-end gap-1 whitespace-nowrap">
@@ -363,13 +437,24 @@ import TablePageLayout from '@/components/layout/TablePageLayout.vue'
 import PoolEditor from '@/components/user/private-pool/PoolEditor.vue'
 import PoolImportDialog from '@/components/user/private-pool/PoolImportDialog.vue'
 import CreateAccountModal from '@/components/account/CreateAccountModal.vue'
+import AccountUsageCell from '@/components/account/AccountUsageCell.vue'
+import AccountTodayStatsCell from '@/components/account/AccountTodayStatsCell.vue'
+import AccountGroupsCell from '@/components/account/AccountGroupsCell.vue'
+import AccountCapacityCell from '@/components/account/AccountCapacityCell.vue'
+import AccountStatusIndicator from '@/components/account/AccountStatusIndicator.vue'
+import AccountPriorityCell from '@/components/account/AccountPriorityCell.vue'
+import PlatformTypeBadge from '@/components/common/PlatformTypeBadge.vue'
+import HelpTooltip from '@/components/common/HelpTooltip.vue'
 import { useSwipeSelect } from '@/composables/useSwipeSelect'
 import { useTableSelection } from '@/composables/useTableSelection'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
+import { extractApiErrorMessage } from '@/utils/apiError'
 import { poolTabs, type PoolResource, type PoolRow, type PoolSummary, type PoolGroup,
-  type PoolProxy, type PoolProxyGroup } from '@/types/privatePool'
-import type { CreateAccountRequest, AdminGroup, Proxy, ProxyQualityCheckResult } from '@/types'
+  type PoolAccount, type PoolProxy, type PoolProxyGroup } from '@/types/privatePool'
+import type {
+  Account, AccountPlatform, AccountType, AccountUsageInfo, CreateAccountRequest, AdminGroup, Proxy, ProxyQualityCheckResult, WindowStats
+} from '@/types'
 
 const { t } = useI18n()
 const auth = useAuthStore()
@@ -399,6 +484,17 @@ const filters = ref({ platform: '', status: '', protocol: '', proxyGroup: '' })
 type PrivateProxyTestResult = Awaited<ReturnType<typeof api.testProxy>>
 const proxyTestResults = ref<Record<number, PrivateProxyTestResult>>({})
 const proxyQualityResults = ref<Record<number, ProxyQualityCheckResult>>({})
+const todayStatsByAccountId = ref<Record<string, WindowStats>>({})
+const accountRuntimeByAccountId = ref<Record<string, {
+  current_concurrency: number
+  current_window_cost?: number
+  active_sessions?: number
+  current_rpm?: number
+}>>({})
+const todayStatsLoading = ref(false)
+const todayStatsError = ref<string | null>(null)
+const usageRefreshToken = ref(0)
+const togglingSchedulable = ref<number | null>(null)
 const testingProxyIds = ref<Set<number>>(new Set())
 const qualityCheckingProxyIds = ref<Set<number>>(new Set())
 const batchTesting = ref(false)
@@ -450,12 +546,18 @@ const columns = computed<Column[]>(() => {
     status, { key: 'count', label: t('privatePool.accounts'), sortable: false }, actions
   ]
   if (kind.value === 'accounts') return [
-    name, { key: 'platform', label: t('admin.groups.columns.platform'), sortable: false },
-    { key: 'groups', label: t('privatePool.groups'), sortable: false },
-    { key: 'proxy', label: t('privatePool.proxy'), sortable: false },
+    name,
+    { key: 'platform_type', label: t('admin.accounts.columns.platformType'), sortable: false },
+    { key: 'capacity', label: t('admin.accounts.columns.capacity'), sortable: false },
+    { key: 'status', label: t('admin.accounts.columns.status'), sortable: false },
+    { key: 'schedulable', label: t('admin.accounts.columns.schedulable'), sortable: false },
+    { key: 'today_stats', label: t('admin.accounts.columns.todayStats'), sortable: false },
+    { key: 'groups', label: t('admin.accounts.columns.groups'), sortable: false },
+    { key: 'usage', label: t('admin.accounts.columns.usageWindows'), sortable: false },
+    { key: 'proxy', label: t('admin.accounts.columns.proxy'), sortable: false },
     { key: 'priority', label: t('admin.accounts.columns.priority'), sortable: false },
     { key: 'last_used_at', label: t('admin.accounts.columns.lastUsed'), sortable: false },
-    status, actions
+    actions
   ]
   if (kind.value === 'proxies') return [
     name, { key: 'proxy_group', label: t('admin.proxies.columns.group'), sortable: false },
@@ -518,10 +620,186 @@ function lookup(items: PoolRow[], id: number) {
   return items.find(item => item.id === id)?.name ?? `#${id}`
 }
 
+function accountForDisplay(row: PoolAccount): Account {
+  const runtime = accountRuntimeByAccountId.value[String(row.id)]
+  return {
+    ...row,
+    ...runtime,
+    status: row.status === 'active' ? 'active' : row.status === 'error' ? 'error' : 'inactive',
+    error_message: row.error_message ?? null,
+    current_concurrency: runtime?.current_concurrency ?? 0,
+    rate_limit_reset_at: row.rate_limit_reset_at ?? null,
+    overload_until: row.overload_until ?? null,
+    temp_unschedulable_until: row.temp_unschedulable_until ?? null,
+    temp_unschedulable_reason: row.temp_unschedulable_reason ?? null
+  } as unknown as Account
+}
+
+function accountGroupsForRow(row: PoolAccount): AdminGroup[] {
+  return row.group_ids.flatMap((id) => {
+    const group = groups.value.find(item => item.id === id)
+    if (!group) return []
+    return [{
+      id: group.id,
+      name: group.name,
+      platform: group.platform,
+      rate_multiplier: group.rate_multiplier ?? 1,
+      subscription_type: group.subscription_type ?? 'standard'
+    } as unknown as AdminGroup]
+  })
+}
+
+function accountString(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() ? value : undefined
+}
+
+function accountPlanType(row: PoolAccount): string | undefined {
+  const grokBilling = row.extra?.grok_billing_snapshot as Record<string, unknown> | undefined
+  const grokUsage = row.extra?.grok_usage_snapshot as Record<string, unknown> | undefined
+  return accountString(row.credentials?.subscription_tier)
+    || accountString(grokBilling?.plan)
+    || accountString(grokUsage?.subscription_tier)
+    || accountString(row.extra?.subscription_tier)
+    || accountString(row.credentials?.plan_type)
+}
+
+function antigravityTier(row: PoolAccount): { label: string; className: string } | null {
+  if (row.platform !== 'antigravity') return null
+  const loadCodeAssist = row.extra?.load_code_assist as Record<string, unknown> | undefined
+  const tier = loadCodeAssist?.paidTier as Record<string, unknown> | undefined
+    || loadCodeAssist?.currentTier as Record<string, unknown> | undefined
+  const tierID = accountString(tier?.id)
+  if (tierID === 'free-tier') return { label: t('admin.accounts.tier.free'), className: 'bg-gray-100 text-gray-600 dark:bg-dark-700 dark:text-gray-300' }
+  if (tierID === 'g1-pro-tier') return { label: t('admin.accounts.tier.pro'), className: 'bg-blue-100 text-blue-600 dark:bg-blue-900/40 dark:text-blue-300' }
+  if (tierID === 'g1-ultra-tier') return { label: t('admin.accounts.tier.ultra'), className: 'bg-purple-100 text-purple-600 dark:bg-purple-900/40 dark:text-purple-300' }
+  return null
+}
+
+function openAICompactMeta(row: PoolAccount): { label: string; className: string; dotClass: string } | null {
+  if (row.platform !== 'openai' || !['oauth', 'apikey'].includes(row.type)) return null
+  const mode = accountString(row.extra?.openai_compact_mode) || 'auto'
+  const supported = row.extra?.openai_compact_supported
+  if (mode === 'force_on' || (mode === 'auto' && supported === true)) {
+    return {
+      label: t('admin.accounts.openai.compactSupported'),
+      className: 'text-emerald-600 dark:text-emerald-300',
+      dotClass: 'bg-emerald-500 shadow-[0_0_0_2px_rgba(16,185,129,0.14)]'
+    }
+  }
+  if (mode === 'force_off' || (mode === 'auto' && supported === false)) {
+    return {
+      label: t('admin.accounts.openai.compactUnsupported'),
+      className: 'text-rose-600 dark:text-rose-300',
+      dotClass: 'bg-rose-500 shadow-[0_0_0_2px_rgba(244,63,94,0.14)]'
+    }
+  }
+  return {
+    label: t('admin.accounts.openai.compactAuto'),
+    className: 'text-slate-500 dark:text-slate-400',
+    dotClass: 'bg-slate-300 dark:bg-slate-500'
+  }
+}
+
+async function updatePrivateAccountPriority(id: number, updates: { priority: number }): Promise<Account> {
+  await api.update('accounts', id, updates)
+  const row = rows.value.find((item): item is PoolAccount => item.id === id && 'group_ids' in item)
+  if (!row) throw new Error('Account is no longer in the private pool list')
+  return { ...accountForDisplay(row), ...updates }
+}
+
+function handlePrivateAccountUpdated(account: Account) {
+  rows.value = rows.value.map(row => {
+    if (row.id !== account.id || !('group_ids' in row)) return row
+    return { ...row, priority: account.priority }
+  })
+}
+
+async function toggleAccountSchedulable(account: PoolAccount) {
+  if (togglingSchedulable.value !== null) return
+  togglingSchedulable.value = account.id
+  try {
+    const result = await api.setAccountSchedulable(account.id, !account.schedulable)
+    rows.value = rows.value.map(row => {
+      if (row.id !== account.id || !('group_ids' in row)) return row
+      return { ...row, schedulable: result.schedulable }
+    })
+  } catch (error) {
+    app.showError(extractApiErrorMessage(error, t('common.error')))
+  } finally {
+    togglingSchedulable.value = null
+  }
+}
+
+function showPrivateTempUnsched(account: Account) {
+  const reason = account.temp_unschedulable_reason?.trim()
+  app.showInfo(reason || t('admin.accounts.status.tempUnschedulable'))
+}
+
 function formatTimestamp(value?: string | null) {
   if (!value) return '—'
   const date = new Date(value)
   return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString()
+}
+
+function accountForUsage(row: PoolRow): Account {
+  return row as unknown as Account
+}
+
+function fetchAccountUsage(accountID: number, source?: 'passive' | 'active', force?: boolean): Promise<AccountUsageInfo> {
+  return api.getAccountUsage(accountID, source, force)
+}
+
+async function loadTodayStats(accountIDs: number[], signal: AbortSignal) {
+  todayStatsByAccountId.value = {}
+  todayStatsError.value = null
+  if (!accountIDs.length) {
+    todayStatsLoading.value = false
+    return
+  }
+
+  todayStatsLoading.value = true
+  const stats: Record<string, WindowStats> = {}
+  try {
+    for (let offset = 0; offset < accountIDs.length; offset += 100) {
+      const result = await api.getAccountTodayStats(accountIDs.slice(offset, offset + 100))
+      if (signal.aborted) return
+      Object.assign(stats, result.stats)
+    }
+    for (const accountID of accountIDs) {
+      stats[String(accountID)] ??= {
+        requests: 0,
+        tokens: 0,
+        cost: 0,
+        standard_cost: 0,
+        user_cost: 0
+      }
+    }
+    todayStatsByAccountId.value = stats
+  } catch {
+    if (!signal.aborted) todayStatsError.value = t('common.error')
+  } finally {
+    if (!signal.aborted) todayStatsLoading.value = false
+  }
+}
+
+async function loadCurrentConcurrency(accountIDs: number[], signal: AbortSignal) {
+  accountRuntimeByAccountId.value = {}
+  const current: typeof accountRuntimeByAccountId.value = {}
+  try {
+    for (let offset = 0; offset < accountIDs.length; offset += 100) {
+      const result = await api.getAccountCapacity(accountIDs.slice(offset, offset + 100), signal)
+      if (signal.aborted) return
+      Object.assign(current, result.accounts)
+    }
+    if (!signal.aborted) accountRuntimeByAccountId.value = current
+  } catch {
+    if (!signal.aborted) accountRuntimeByAccountId.value = {}
+  }
+}
+
+function refreshAccounts() {
+  usageRefreshToken.value++
+  reload.value++
 }
 
 function selectResource(resource: PoolResource) {
@@ -871,6 +1149,10 @@ function clear() {
   clearSelectedRows()
   proxyTestResults.value = {}
   proxyQualityResults.value = {}
+  todayStatsByAccountId.value = {}
+  accountRuntimeByAccountId.value = {}
+  todayStatsError.value = null
+  todayStatsLoading.value = false
   showBatchGroupDialog.value = false
   showBatchDeleteDialog.value = false
   batchGroupTargetId.value = null
@@ -917,6 +1199,18 @@ watch([owner, kind, reload, denied], async ([user, resource], _, onCleanup) => {
     groups.value = groupList
     proxies.value = proxyList
     proxyGroups.value = proxyGroupList
+    if (resource === 'accounts') {
+      const accountIDs = (result as PoolRow[]).map(row => row.id)
+      await Promise.all([
+        loadTodayStats(accountIDs, signal),
+        loadCurrentConcurrency(accountIDs, signal)
+      ])
+    } else {
+      todayStatsByAccountId.value = {}
+      accountRuntimeByAccountId.value = {}
+      todayStatsError.value = null
+      todayStatsLoading.value = false
+    }
   } catch (error) {
     if (signal.aborted) return
     if ((error as { status?: number }).status === 403) deny()

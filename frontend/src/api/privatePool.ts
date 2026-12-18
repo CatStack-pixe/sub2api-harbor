@@ -1,5 +1,5 @@
 import { apiClient } from './client'
-import type { PaginatedResponse, ProxyQualityCheckResult } from '@/types'
+import type { AccountUsageInfo, PaginatedResponse, ProxyQualityCheckResult, WindowStats } from '@/types'
 import type {
   ImportReport, ImportResource, PoolImport, PoolInputs, PoolResource, PoolRows,
   PoolStatus, PoolSummary
@@ -30,6 +30,38 @@ export const privatePoolAPI = {
   choices,
   async summary(signal?: AbortSignal) {
     return (await apiClient.get<PoolSummary>(`${root}/summary`, { signal })).data
+  },
+  async getAccountUsage(id: number, source?: 'passive' | 'active', force?: boolean) {
+    const params: Record<string, string> = {}
+    if (source) params.source = source
+    if (force) params.force = 'true'
+    return (await apiClient.get<AccountUsageInfo>(`${root}/accounts/${id}/usage`, {
+      params: Object.keys(params).length ? params : undefined
+    })).data
+  },
+  async getAccountTodayStats(ids: number[]) {
+    return (await apiClient.post<{ stats: Record<string, WindowStats> }>(
+      `${root}/accounts/today-stats/batch`,
+      { account_ids: Array.from(new Set(ids)) }
+    )).data
+  },
+  async getAccountCapacity(ids: number[], signal?: AbortSignal) {
+    return (await apiClient.post<{ accounts: Record<string, {
+      current_concurrency: number
+      current_window_cost?: number
+      active_sessions?: number
+      current_rpm?: number
+    }> }>(
+      `${root}/accounts/capacity/batch`,
+      { account_ids: Array.from(new Set(ids)) },
+      { signal }
+    )).data
+  },
+  async setAccountSchedulable(id: number, schedulable: boolean) {
+    return (await apiClient.post<{ id: number; schedulable: boolean }>(
+      `${root}/accounts/${id}/schedulable`,
+      { schedulable }
+    )).data
   },
   async testProxy(id: number) {
     return (await apiClient.post<{

@@ -2852,6 +2852,111 @@ func (h *AccountHandler) SetSchedulable(c *gin.Context) {
 	response.Success(c, h.buildAccountResponseWithRuntime(c.Request.Context(), account))
 }
 
+// GetPrivatePoolCapacityBatch returns live capacity metrics only for account IDs
+// that the private-pool ownership middleware has verified.
+func (h *AccountHandler) GetPrivatePoolCapacityBatch(c *gin.Context) {
+	ownerValue, exists := c.Get("private_pool_owner_id")
+	ownerID, validOwner := ownerValue.(int64)
+	if !exists || !validOwner || ownerID < 1 {
+		response.Error(c, http.StatusForbidden, "Private account access denied")
+		return
+	}
+	var req struct {
+		AccountIDs []int64 `json:"account_ids"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil || len(req.AccountIDs) > 500 {
+		response.BadRequest(c, "Invalid private account capacity request")
+		return
+	}
+	seen := make(map[int64]struct{}, len(req.AccountIDs))
+	ids := make([]int64, 0, len(req.AccountIDs))
+	for _, id := range req.AccountIDs {
+		if id < 1 {
+			response.BadRequest(c, "Invalid account ID")
+			return
+		}
+		if _, duplicate := seen[id]; duplicate {
+			continue
+		}
+		seen[id] = struct{}{}
+		ids = append(ids, id)
+	}
+	if len(ids) == 0 {
+		response.Success(c, map[string]any{"accounts": map[string]map[string]any{}})
+		return
+	}
+	if h.adminService == nil {
+		response.Error(c, http.StatusInternalServerError, "Account service is unavailable")
+		return
+	}
+	accounts, err := h.adminService.GetAccountsByIDs(c.Request.Context(), ids)
+	if err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	ownedIDs := make([]int64, 0, len(accounts))
+	for _, account := range accounts {
+		if account == nil || account.OwnerUserID == nil || *account.OwnerUserID != ownerID {
+			continue
+		}
+		ownedIDs = append(ownedIDs, account.ID)
+	}
+	counts := make(map[int64]int, len(ownedIDs))
+	for _, id := range ownedIDs {
+		counts[id] = 0
+	}
+	if len(ownedIDs) > 0 && h.concurrencyService != nil {
+		if liveCounts, err := h.concurrencyService.GetAccountConcurrencyBatch(c.Request.Context(), ownedIDs); err == nil {
+			for id, count := range liveCounts {
+				if _, owned := counts[id]; owned {
+					counts[id] = count
+				}
+			}
+		}
+	}
+	result := make(map[string]map[string]any, len(counts))
+	for id, count := range counts {
+		result[strconv.FormatInt(id, 10)] = map[string]any{"current_concurrency": count}
+	}
+	accountsByID := make(map[int64]*service.Account, len(ownedIDs))
+	for _, account := range accounts {
+		if account != nil && account.OwnerUserID != nil && *account.OwnerUserID == ownerID {
+			accountsByID[account.ID] = account
+		}
+	}
+	sessionIdleTimeouts := make(map[int64]time.Duration)
+	sessionAccountIDs := make([]int64, 0)
+	for id, account := range accountsByID {
+		if !account.IsAnthropicOAuthOrSetupToken() {
+			continue
+		}
+		if h.accountUsageService != nil && account.GetWindowCostLimit() > 0 {
+			if stats, err := h.accountUsageService.GetAccountWindowStats(c.Request.Context(), id, account.GetCurrentWindowStartTime()); err == nil && stats != nil {
+				result[strconv.FormatInt(id, 10)]["current_window_cost"] = stats.StandardCost
+			}
+		}
+		if h.sessionLimitCache != nil && account.GetMaxSessions() > 0 {
+			sessionIdleTimeouts[id] = time.Duration(account.GetSessionIdleTimeoutMinutes()) * time.Minute
+			sessionAccountIDs = append(sessionAccountIDs, id)
+		}
+		if h.rpmCache != nil && account.GetBaseRPM() > 0 {
+			if rpm, err := h.rpmCache.GetRPM(c.Request.Context(), id); err == nil {
+				result[strconv.FormatInt(id, 10)]["current_rpm"] = rpm
+			}
+		}
+	}
+	if len(sessionAccountIDs) > 0 {
+		if sessions, err := h.sessionLimitCache.GetActiveSessionCountBatch(c.Request.Context(), sessionAccountIDs, sessionIdleTimeouts); err == nil {
+			for id, count := range sessions {
+				if item, exists := result[strconv.FormatInt(id, 10)]; exists {
+					item["active_sessions"] = count
+				}
+			}
+		}
+	}
+	response.Success(c, map[string]any{"accounts": result})
+}
+
 // GetAvailableModels handles getting available models for an account
 // GET /api/v1/admin/accounts/:id/models
 func (h *AccountHandler) GetAvailableModels(c *gin.Context) {

@@ -25,15 +25,35 @@ export interface PoolGroup extends Named {
   platform: string
   status: PoolStatus
   account_count: number
+  subscription_type?: string
+  rate_multiplier?: number
 }
 
 export interface PoolAccount extends Named {
   platform: string
-  type: 'apikey'
+  type: string
   group_ids: number[]
   proxy_id: number
-  status: PoolStatus | 'error' | 'expired'
+  status: PoolStatus | 'inactive' | 'error' | 'expired'
+  schedulable: boolean
+  error_message?: string | null
+  rate_limit_reset_at?: string | null
+  overload_until?: string | null
+  temp_unschedulable_until?: string | null
+  temp_unschedulable_reason?: string | null
+  quota_limit?: number
+  quota_used?: number
+  quota_daily_limit?: number
+  quota_daily_used?: number
+  quota_weekly_limit?: number
+  quota_weekly_used?: number
+  extra?: Record<string, unknown>
+  credentials?: Record<string, unknown>
   concurrency?: number
+  current_concurrency?: number
+  current_window_cost?: number
+  active_sessions?: number
+  current_rpm?: number
   priority?: number
   last_used_at?: string | null
   created_at?: string | null

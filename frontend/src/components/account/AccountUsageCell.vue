@@ -91,7 +91,7 @@
         while usage is still loading survives the usage response. The local query
         button shares its row once usage data exists.
       -->
-      <ClaudeResetCreditsCell :account="account" class="mt-1" @redeemed="loadActiveUsage">
+      <ClaudeResetCreditsCell v-if="!readOnly" :account="account" class="mt-1" @redeemed="loadActiveUsage">
         <template v-if="usageInfo" #pre-actions>
           <span
             v-if="usageInfo.source === 'passive'"
@@ -170,7 +170,7 @@
           refresh button is rendered via the pre-actions slot so the user sees a
           single row of related buttons instead of two stacked rows.
         -->
-        <OpenAIQuotaResetCell :account="account" @account-updated="handleQuotaResetAccountUpdated">
+        <OpenAIQuotaResetCell v-if="!readOnly" :account="account" @account-updated="handleQuotaResetAccountUpdated">
           <template #pre-actions>
             <button
               type="button"
@@ -213,6 +213,7 @@
         <div class="text-xs text-gray-400">-</div>
         <!-- Always allow on-demand upstream quota query, even before local data exists. -->
         <OpenAIQuotaResetCell
+          v-if="!readOnly"
           :account="account"
           class="mt-1"
           @account-updated="handleQuotaResetAccountUpdated"
@@ -237,6 +238,7 @@
         </template>
         <div v-else class="text-xs text-gray-400">{{ t('admin.accounts.tierflow.noBalance') }}</div>
         <button
+          v-if="!readOnly"
           type="button"
           class="rounded px-1.5 py-0.5 text-[10px] text-cyan-700 hover:bg-cyan-50 disabled:opacity-50 dark:text-cyan-300 dark:hover:bg-cyan-900/30"
           data-testid="tierflow-balance-refresh"
@@ -248,7 +250,7 @@
       </div>
     </template>
 
-    <template v-else-if="account.platform === 'senseaudio'">
+    <template v-else-if="account.platform === 'senseaudio' && !readOnly">
       <div class="space-y-1" data-testid="senseaudio-initial-balance">
         <div v-if="senseAudioInitialBalance" class="text-xs font-medium text-emerald-700 dark:text-emerald-300" :title="senseAudioInitialBalance.capturedAt">
           {{ t('admin.accounts.senseaudio.initialBalance') }}:
@@ -588,11 +590,11 @@
         <div v-if="grokRetryAfterLabel" class="text-[10px] text-amber-600 dark:text-amber-400">
           {{ t('admin.accounts.usageWindow.grokRetryAfter', { time: grokRetryAfterLabel }) }}
         </div>
-        <GrokQuotaProbeCell :account="account" compact @probed="handleGrokProbed" />
+        <GrokQuotaProbeCell v-if="!readOnly" :account="account" compact @probed="handleGrokProbed" />
       </div>
       <div v-else class="space-y-1">
         <div class="text-xs text-gray-400">-</div>
-        <GrokQuotaProbeCell :account="account" compact @probed="handleGrokProbed" />
+        <GrokQuotaProbeCell v-if="!readOnly" :account="account" compact @probed="handleGrokProbed" />
       </div>
     </template>
 
@@ -613,7 +615,7 @@
            base_url 衍生，对 ollama.com 会被后端出站 URL 白名单拒绝，渲染出来只会
            给用户一行探测报错，因此不再渲染 CN 子单元格与占位符。 -->
       <OllamaCloudUsageCell
-        v-if="account.ollama_cloud_usage?.eligible"
+        v-if="!readOnly && account.ollama_cloud_usage?.eligible"
         :account="account"
         @updated="handleOllamaCloudUsageUpdated"
       />
@@ -627,10 +629,11 @@
            渲染出来只会给用户一行探测报错。两种情况都不再渲染 CN 子单元格与
            占位符（调度停调仍由上游 CN 触发各自驱动）。 -->
       <OpenCodeGoUsageCell
-        v-else-if="account.opencode_go_usage?.eligible"
+        v-else-if="!readOnly && account.opencode_go_usage?.eligible"
         :account="account"
         @updated="handleOpenCodeGoUsageUpdated"
       />
+      <div v-else-if="readOnly" class="text-xs text-gray-400">-</div>
       <div v-else class="space-y-1">
         <!-- 子单元格各自按 模式×平台 判定可见；两者都不可见时（智谱 payg 无公开
              余额端点、coding 探测也不适用）才回落到占位符。 -->
@@ -639,7 +642,7 @@
           class="text-xs text-gray-400"
           :title="t('admin.accounts.cnProviders.noBalanceEndpoint')"
         >-</div>
-        <CNProviderQuotaCell :account="account" @balance-updated="cnSharedBalance = $event" />
+        <CNProviderQuotaCell v-if="!readOnly" :account="account" @balance-updated="cnSharedBalance = $event" />
         <DeepSeekBalanceCell
           v-if="account.platform === 'deepseek' && cnBalanceCellVisible"
           :account="account"
@@ -800,8 +803,14 @@
   <!-- Non-OAuth/Setup-Token accounts -->
   <div ref="rootRef" v-else>
     <!-- Gemini API Key accounts: show quota info -->
+    <template v-if="readOnly">
+      <UsageProgressBar v-if="quotaDailyBar" label="1d" :utilization="quotaDailyBar.utilization" :resets-at="quotaDailyBar.resetsAt" color="indigo" />
+      <UsageProgressBar v-if="quotaWeeklyBar" label="7d" :utilization="quotaWeeklyBar.utilization" :resets-at="quotaWeeklyBar.resetsAt" color="emerald" />
+      <UsageProgressBar v-if="quotaTotalBar" label="total" :utilization="quotaTotalBar.utilization" color="purple" />
+      <div v-if="!hasApiKeyQuota" class="text-xs text-gray-400">-</div>
+    </template>
     <DeepSeekBalanceCell
-      v-if="account.platform === 'deepseek'"
+      v-else-if="account.platform === 'deepseek'"
       :account="account"
       :auto-load="shouldAutoLoadDeepSeekBalance"
       :refresh-token="manualRefreshToken"
@@ -826,14 +835,14 @@
            不合格时后端也下发 state（带 eligible_reason），cell 负责展示可解释
            提示；legacy 宿主平台仍是仅 eligible 下发，行为不变。 -->
       <OllamaCloudUsageCell
-        v-if="account.ollama_cloud_usage"
+        v-if="!readOnly && account.ollama_cloud_usage"
         :account="account"
         @updated="handleOllamaCloudUsageUpdated"
       />
       <!-- 与上方 CN 分支结构对齐：Ollama 与 OpenCode 用量身份互斥（基址 host 不同），
            v-else-if 提供结构性互斥保证，不改变实际渲染结果。 -->
       <OpenCodeGoUsageCell
-        v-else-if="account.opencode_go_usage?.eligible"
+        v-else-if="!readOnly && account.opencode_go_usage?.eligible"
         :account="account"
         @updated="handleOpenCodeGoUsageUpdated"
       />
@@ -900,6 +909,18 @@
       >-</div>
     </div>
   </div>
+  <button
+    v-if="readOnly && shouldFetchUsage"
+    type="button"
+    class="mt-1 inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-medium text-blue-600 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-900/30 transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+    :disabled="activeQueryLoading || loading"
+    @click="loadActiveUsage"
+  >
+    <svg class="h-2.5 w-2.5" :class="{ 'animate-spin': activeQueryLoading || loading }" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+    </svg>
+    {{ t('admin.accounts.usageWindow.activeQuery') }}
+  </button>
 </template>
 
 <script setup lang="ts">
@@ -946,6 +967,12 @@ const props = withDefaults(
     batchedUsageLoading?: boolean
     requestBatchedUsage?: ((account: Account, options?: { force?: boolean }) => void) | null
     pageVisible?: boolean
+    readOnly?: boolean
+    usageFetcher?: (
+      accountID: number,
+      source?: 'passive' | 'active',
+      force?: boolean
+    ) => Promise<AccountUsageInfo>
   }>(),
   {
     todayStats: null,
@@ -955,7 +982,8 @@ const props = withDefaults(
     batchedUsageError: null,
     batchedUsageLoading: false,
     requestBatchedUsage: null,
-    pageVisible: true
+    pageVisible: true,
+    readOnly: false
   }
 )
 
@@ -1787,6 +1815,14 @@ const requestParentBatchUsage = (options?: { force?: boolean }) => {
   props.requestBatchedUsage?.(props.account, options)
 }
 
+const fetchAccountUsage = (
+  accountID: number,
+  source?: 'passive' | 'active',
+  force?: boolean
+) => props.usageFetcher
+  ? props.usageFetcher(accountID, source, force)
+  : adminAPI.accounts.getUsage(accountID, source, force)
+
 const syncManagedUsageState = () => {
   if (!isBatchManaged.value) return
   usageInfo.value = props.batchedUsage ?? null
@@ -1818,9 +1854,11 @@ const loadUsage = async (options?: { source?: 'passive' | 'active'; bypassCache?
   const refreshKey = usageRefreshKey.value
 
   try {
-		const fetchFn = () => options?.source
-			? adminAPI.accounts.getUsage(props.account.id, options.source, options.bypassCache === true)
-			: adminAPI.accounts.getUsage(props.account.id)
+    const fetchFn = () => fetchAccountUsage(
+      props.account.id,
+      options?.source,
+      options?.bypassCache === true
+    )
     const result = await enqueueUsageRequest(props.account, fetchFn)
     if (!unmounted.value && generation === usageRequestGeneration) {
       usageInfo.value = result
@@ -1896,7 +1934,7 @@ const loadActiveUsage = async () => {
   activeQueryLoading.value = true
   error.value = null
   try {
-    const result = await adminAPI.accounts.getUsage(accountID, 'active', true)
+    const result = await fetchAccountUsage(accountID, 'active', true)
     if (!unmounted.value && props.account.id === accountID) {
       usageInfo.value = result
       _usageCache.set(accountID, { data: result, ts: Date.now(), refreshKey })
