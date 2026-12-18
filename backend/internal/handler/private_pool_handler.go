@@ -553,13 +553,13 @@ func (h *PrivatePoolHandler) Accounts(c *gin.Context) {
 			'email',a.extra->'email'
 		)),
 		jsonb_strip_nulls(jsonb_build_object(
-			'parent_email',parent.credentials->'email',
 			'email',a.credentials->'email',
 			'auth_mode',a.credentials->'auth_mode',
 			'plan_type',a.credentials->'plan_type',
 			'subscription_tier',a.credentials->'subscription_tier',
 			'subscription_expires_at',a.credentials->'subscription_expires_at'
 		)),
+		parent.credentials->>'email',
 		a.last_used_at,a.created_at,
 		COALESCE((SELECT string_agg(ag.group_id::text, ',' ORDER BY ag.group_id)
 			FROM account_groups ag JOIN groups g ON g.id=ag.group_id
@@ -585,6 +585,7 @@ func (h *PrivatePoolHandler) Accounts(c *gin.Context) {
 		var rateLimitResetAt, overloadUntil, tempUnschedulableUntil any
 		var quotaLimit, quotaUsed, quotaDailyLimit, quotaDailyUsed, quotaWeeklyLimit, quotaWeeklyUsed sql.NullFloat64
 		var safeUsageExtra, safeCredentials []byte
+		var parentEmail sql.NullString
 		var last, created any
 		var groupIDsRaw string
 		if err := rows.Scan(
@@ -592,7 +593,7 @@ func (h *PrivatePoolHandler) Accounts(c *gin.Context) {
 			&schedulable, &errorMessage, &rateLimitResetAt, &overloadUntil,
 			&tempUnschedulableUntil, &tempUnschedulableReason,
 			&quotaLimit, &quotaUsed, &quotaDailyLimit, &quotaDailyUsed, &quotaWeeklyLimit, &quotaWeeklyUsed,
-			&safeUsageExtra, &safeCredentials, &last, &created, &groupIDsRaw,
+			&safeUsageExtra, &safeCredentials, &parentEmail, &last, &created, &groupIDsRaw,
 		); err != nil {
 			response.Error(c, 500, "Unable to list private accounts")
 			return
@@ -616,6 +617,9 @@ func (h *PrivatePoolHandler) Accounts(c *gin.Context) {
 			"proxy_id": p, "group_ids": groupIDs, "concurrency": concurrency, "priority": priority,
 			"schedulable": schedulable,
 			"last_used_at": last, "created_at": created,
+		}
+		if parentEmail.Valid && parentEmail.String != "" {
+			item["parent_email"] = parentEmail.String
 		}
 		if errorMessage.Valid {
 			item["error_message"] = errorMessage.String
