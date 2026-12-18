@@ -31,6 +31,9 @@ export const privatePoolAPI = {
   async summary(signal?: AbortSignal) {
     return (await apiClient.get<PoolSummary>(`${root}/summary`, { signal })).data
   },
+  async previewProxySubscription(url: string) {
+    return (await apiClient.post<{ proxies: PoolImport['proxies'] }>(`${root}/proxies/subscription-preview`, { url })).data
+  },
   async get<K extends PoolResource>(kind: K, id: number) {
     return (await apiClient.get<PoolRows[K]>(`${root}/${idPath(kind, id)}`)).data
   },

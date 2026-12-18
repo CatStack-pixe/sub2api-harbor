@@ -2,6 +2,21 @@
   <BaseDialog :show="true" :title="t(`privatePool.import.${kind}`)" width="wide" @close="emit('close')">
     <div class="space-y-4">
       <p class="text-sm text-gray-600 dark:text-dark-300">{{ t('privatePool.importHelp') }}</p>
+      <div v-if="kind === 'proxies'" class="space-y-2 rounded-lg border border-gray-200 p-3 dark:border-dark-700">
+        <label class="block">
+          <span class="input-label">{{ t('privatePool.subscriptionUrl') }}</span>
+          <input v-model.trim="subscriptionUrl" type="url" class="input" autocomplete="off" spellcheck="false"
+            :placeholder="t('privatePool.subscriptionUrlPlaceholder')" :disabled="busy" @input="resetPreview">
+        </label>
+        <p class="text-xs text-gray-500">{{ t('privatePool.subscriptionHelp') }}</p>
+        <button type="button" class="btn btn-secondary" :disabled="busy || !subscriptionUrl"
+          @click="loadSubscription">
+          {{ busy ? t('common.processing') : t('privatePool.loadSubscription') }}
+        </button>
+        <p v-if="subscriptionError" class="text-sm text-red-600" role="alert">
+          {{ t('privatePool.subscriptionError') }}
+        </p>
+      </div>
       <div
         class="flex items-center justify-between gap-3 rounded-lg border border-dashed px-4 py-3 transition-colors"
         :class="dragActive
@@ -68,7 +83,7 @@
     <template #footer>
       <div class="flex justify-end gap-3">
         <button class="btn btn-secondary" type="button" :disabled="busy" @click="emit('close')">{{ t('common.cancel') }}</button>
-        <button v-if="!report" class="btn btn-primary" type="button" :disabled="busy || !rows" @click="preview">
+        <button v-if="!report" class="btn btn-primary" type="button" :disabled="busy || (!rows && !files.length)" @click="preview">
           {{ busy ? t('common.processing') : t('privatePool.previewButton') }}
         </button>
         <button v-if="report && report.failed === 0 && rows && !completed" class="btn btn-primary" type="button" :disabled="busy" @click="commit">
@@ -92,6 +107,8 @@ const props = defineProps<{ kind: ImportResource; groups: PoolGroup[]; proxies: 
 const emit = defineEmits<{ close: []; imported: []; denied: [] }>()
 const { t } = useI18n()
 const files = ref<File[]>([])
+const subscriptionUrl = ref('')
+const subscriptionError = ref(false)
 const rows = ref<PoolImport>()
 const report = ref<ImportReport>()
 const parseError = ref(false)
@@ -113,14 +130,23 @@ const selectedFilesLabel = computed(() => {
 const fileListTitle = computed(() => fileNames.value)
 
 function choose(sourceFiles: FileList | File[] | null | undefined) {
+  resetPreview()
+  subscriptionUrl.value = ''
   files.value = Array.from(sourceFiles ?? []).filter(file => (
     (props.kind === 'proxies' ? /\.(json|xlsx|txt)$/i.test(file.name) : /\.(json|xlsx)$/i.test(file.name)) &&
     file.size <= 10 * 1024 * 1024
   ))
+  parseError.value = files.value.length === 0
+}
+
+function resetPreview() {
+  files.value = []
   rows.value = undefined
+  subscriptionError.value = false
   report.value = undefined
   skippedRows.value = 0
-  parseError.value = files.value.length === 0
+  parseError.value = false
+  completed.value = false
 }
 
 function openFilePicker() {
@@ -285,9 +311,27 @@ async function run(dryRun: boolean) {
 }
 async function preview() {
   try {
-    rows.value = await parseFiles()
+    if (!rows.value) rows.value = await parseFiles()
     await run(true)
   } catch { parseError.value = true }
+}
+async function loadSubscription() {
+  if (busy.value || !subscriptionUrl.value.trim()) return
+  const url = subscriptionUrl.value.trim()
+  resetPreview()
+  busy.value = true
+  try {
+    const result = await api.previewProxySubscription(url)
+    if (!result.proxies.length) throw new Error('empty_subscription')
+    rows.value = { accounts: [], proxies: result.proxies }
+    subscriptionUrl.value = ''
+    report.value = await api.importRows('proxies', rows.value, true)
+  } catch (error) {
+    if ((error as { status?: number }).status === 403) emit('denied')
+    else subscriptionError.value = true
+  } finally {
+    busy.value = false
+  }
 }
 function commit() { void run(false) }
 </script>

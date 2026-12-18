@@ -15,6 +15,7 @@ const (
 
 type Proxy struct {
 	ID             int64
+	OwnerUserID    *int64 `json:"-"`
 	Name           string
 	Protocol       string
 	Host           string

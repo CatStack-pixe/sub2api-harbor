@@ -98,10 +98,13 @@ func (h *ProxyHandler) List(c *gin.Context) {
 		response.ErrorFrom(c, err)
 		return
 	}
+	owners := resourceOwnersForPage(c.Request.Context(), h.adminService, proxies, func(p *service.ProxyWithAccountCount) *int64 { return p.OwnerUserID })
 
 	out := make([]dto.AdminProxyWithAccountCount, 0, len(proxies))
 	for i := range proxies {
-		out = append(out, *dto.ProxyWithAccountCountFromServiceAdmin(&proxies[i]))
+		item := dto.ProxyWithAccountCountFromServiceAdmin(&proxies[i])
+		item.OwnerUser = dto.ResourceOwnerFromID(proxies[i].OwnerUserID, owners.get(proxies[i].OwnerUserID))
+		out = append(out, *item)
 	}
 	response.Paginated(c, out, total, page, pageSize)
 }

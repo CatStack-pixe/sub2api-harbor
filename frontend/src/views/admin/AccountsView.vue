@@ -225,6 +225,13 @@
           <template #cell-id="{ value }">
             <span class="font-mono text-xs text-gray-500 dark:text-gray-400">#{{ value }}</span>
           </template>
+          <template #cell-owner_user="{ row }">
+            <span v-if="row.owner_user_id" class="text-sm text-gray-700 dark:text-gray-300">
+              {{ row.owner_user?.username || row.owner_user?.email || `#${row.owner_user_id}` }}
+              <span class="ml-1 font-mono text-xs text-gray-500">#{{ row.owner_user_id }}</span>
+            </span>
+            <span v-else class="text-sm text-gray-500">{{ t('admin.accounts.columns.platformOwner') }}</span>
+          </template>
           <template #cell-name="{ row, value }">
             <div class="flex flex-col">
               <div class="flex items-center gap-1">
@@ -1909,6 +1916,7 @@ const allColumns = computed(() => {
   const c = [
     { key: 'select', label: '', sortable: false },
     { key: 'name', label: t('admin.accounts.columns.name'), sortable: true },
+    { key: 'owner_user', label: t('admin.accounts.columns.owner'), sortable: false },
     { key: 'id', label: t('admin.accounts.columns.id'), sortable: true },
     { key: 'platform_type', label: t('admin.accounts.columns.platformType'), sortable: false },
     { key: 'capacity', label: t('admin.accounts.columns.capacity'), sortable: false },
@@ -1937,13 +1945,15 @@ const allColumns = computed(() => {
 
 // Columns that can be toggled (exclude select, name, and actions)
 const toggleableColumns = computed(() =>
-  allColumns.value.filter(col => col.key !== 'select' && col.key !== 'name' && col.key !== 'actions')
+  allColumns.value.filter(col =>
+    col.key !== 'select' && col.key !== 'name' && col.key !== 'owner_user' && col.key !== 'actions'
+  )
 )
 
 // Filtered columns based on visibility
 const cols = computed(() =>
   allColumns.value.filter(col =>
-    col.key === 'select' || col.key === 'name' || col.key === 'actions' || !hiddenColumns.has(col.key)
+    col.key === 'select' || col.key === 'name' || col.key === 'owner_user' || col.key === 'actions' || !hiddenColumns.has(col.key)
   )
 )
 

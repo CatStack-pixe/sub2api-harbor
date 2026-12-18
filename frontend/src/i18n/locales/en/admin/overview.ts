@@ -890,6 +890,8 @@ export default {
       public: 'Public',
       columns: {
         name: 'Name',
+        owner: 'Owner',
+        platformOwner: 'Platform resource',
         id: 'ID',
         platform: 'Platform',
         rateMultiplier: 'Rate Multiplier',

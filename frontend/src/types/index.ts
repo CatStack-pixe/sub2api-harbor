@@ -575,6 +575,8 @@ export type GroupI18n = Record<string, GroupLocaleText>
 // 用户侧接口返回的 name / description 已由后端按请求语言（Accept-Language）选好
 export interface Group {
   id: number
+  owner_user_id?: number | null
+  owner_user?: { id: number; username?: string; email?: string } | null
   name: string
   description: string | null
   platform: GroupPlatform
@@ -980,6 +982,8 @@ export interface ClaudeModel {
 
 export interface Proxy {
   id: number
+  owner_user_id?: number | null
+  owner_user?: { id: number; username?: string; email?: string } | null
   name: string
   protocol: ProxyProtocol
   host: string
@@ -1311,6 +1315,8 @@ export interface GrokModelDiagnostics {
 
 export interface Account {
   id: number
+  owner_user_id?: number | null
+  owner_user?: { id: number; username?: string; email?: string } | null
   name: string
   notes?: string | null
   platform: AccountPlatform

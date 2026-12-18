@@ -103,6 +103,8 @@ export default {
       groupCountTotal: '共 {count} 个分组',
       columns: {
         name: '名称',
+        owner: '所属用户',
+        platformOwner: '平台资源',
         id: '账号ID',
         platformType: '平台/类型',
         platform: '平台',

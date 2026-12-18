@@ -299,13 +299,14 @@ describe('admin GroupsView column settings', () => {
 
     expect(columnKeys(wrapper)).toEqual([
       'name',
-      'platform',
+      'owner_user',
       'billing_type',
       'rate_multiplier',
       'is_exclusive',
-      'account_count',
+      'platform',
       'capacity',
       'usage',
+      'account_count',
       'status',
       'actions',
     ])
@@ -324,11 +325,12 @@ describe('admin GroupsView column settings', () => {
 
     expect(columnKeys(wrapper)).toEqual([
       'name',
+      'owner_user',
       'id',
-      'platform',
       'billing_type',
       'rate_multiplier',
       'is_exclusive',
+      'platform',
       'account_count',
       'status',
       'actions',
@@ -343,12 +345,13 @@ describe('admin GroupsView column settings', () => {
 
     expect(columnKeys(wrapper)).toEqual([
       'name',
-      'platform',
+      'owner_user',
       'billing_type',
       'rate_multiplier',
       'is_exclusive',
-      'account_count',
+      'platform',
       'capacity',
+      'account_count',
       'status',
       'actions',
     ])
@@ -366,12 +369,13 @@ describe('admin GroupsView column settings', () => {
 
     expect(columnKeys(wrapper)).toEqual([
       'name',
-      'platform',
+      'owner_user',
       'billing_type',
       'rate_multiplier',
       'is_exclusive',
-      'account_count',
+      'platform',
       'capacity',
+      'account_count',
       'status',
       'actions',
     ])
@@ -388,14 +392,15 @@ describe('admin GroupsView column settings', () => {
 
     expect(columnKeys(wrapper)).toEqual([
       'name',
+      'owner_user',
       'id',
-      'platform',
       'billing_type',
       'rate_multiplier',
       'is_exclusive',
-      'account_count',
+      'platform',
       'capacity',
       'usage',
+      'account_count',
       'status',
       'actions',
     ])

@@ -174,6 +174,7 @@ type Group struct {
 // 注意：普通用户接口不得返回 model_routing/account_count/account_groups 等内部信息。
 type AdminGroup struct {
 	Group
+	OwnerUser *ResourceOwner `json:"owner_user,omitempty"`
 	// OpenAI Fast controls are admin-only operational settings; regular user
 	// group responses intentionally omit them.
 	ForceOpenAIFast      bool   `json:"force_openai_fast"`
@@ -346,11 +347,12 @@ type Account struct {
 // repeated account_groups and groups object graphs. Fetch /admin/accounts/:id
 // for the complete Account DTO when editing or inspecting an account.
 type AccountListItem struct {
-	ID       int64   `json:"id"`
-	Name     string  `json:"name"`
-	Notes    *string `json:"notes"`
-	Platform string  `json:"platform"`
-	Type     string  `json:"type"`
+	ID          int64   `json:"id"`
+	OwnerUserID *int64  `json:"owner_user_id,omitempty"`
+	Name        string  `json:"name"`
+	Notes       *string `json:"notes"`
+	Platform    string  `json:"platform"`
+	Type        string  `json:"type"`
 
 	Credentials       map[string]any                 `json:"credentials,omitempty"`
 	CredentialsStatus map[string]bool                `json:"credentials_status,omitempty"`
@@ -500,7 +502,15 @@ type ProxyWithAccountCount struct {
 // 注意：普通接口不得使用此 DTO。
 type AdminProxy struct {
 	Proxy
-	Password string `json:"password,omitempty"`
+	OwnerUserID *int64         `json:"owner_user_id,omitempty"`
+	OwnerUser   *ResourceOwner `json:"owner_user,omitempty"`
+	Password    string         `json:"password,omitempty"`
+}
+
+type ResourceOwner struct {
+	ID       int64  `json:"id"`
+	Username string `json:"username,omitempty"`
+	Email    string `json:"email,omitempty"`
 }
 
 // AdminProxyWithAccountCount 是管理员接口使用的带账号统计的 proxy DTO。
