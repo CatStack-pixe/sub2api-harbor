@@ -162,6 +162,7 @@ var auditBodyOmittedRoutes = map[string]struct{}{
 	"POST /api/v1/user/private-pool/accounts":                     {},
 	"PATCH /api/v1/user/private-pool/proxies/:id":                 {},
 	"POST /api/v1/user/private-pool/proxies/import":               {},
+	"POST /api/v1/user/private-pool/proxies/subscription-preview": {},
 	"POST /api/v1/user/private-pool/proxies":                      {},
 	"POST /api/v1/admin/accounts/import/codex-session":            {},
 	"PUT /api/v1/admin/accounts/:id/ollama-cloud-usage/session":   {},

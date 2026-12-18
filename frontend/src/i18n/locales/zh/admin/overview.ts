@@ -883,6 +883,8 @@ export default {
         "确定要删除订阅分组 '{name}' 吗？此操作会让所有绑定此订阅的用户的 API Key 失效，并删除所有相关的订阅记录。此操作无法撤销。",
       columns: {
         name: '名称',
+        owner: '所属用户',
+        platformOwner: '平台资源',
         id: 'ID',
         platform: '平台',
         rateMultiplier: '费率倍数',

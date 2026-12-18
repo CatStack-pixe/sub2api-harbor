@@ -271,6 +271,8 @@ export default {
       },
       columns: {
         name: 'Name',
+        owner: 'Owner',
+        platformOwner: 'Platform resource',
         id: 'Account ID',
         platformType: 'Platform/Type',
         platform: 'Platform',

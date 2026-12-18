@@ -137,6 +137,8 @@ func (h *GroupHandler) rejectUnsupportedSimpleModeOperation(c *gin.Context, oper
 
 type simpleModeGroupResponse struct {
 	ID          int64  `json:"id"`
+	OwnerUserID *int64 `json:"owner_user_id,omitempty"`
+	OwnerUser   *dto.ResourceOwner `json:"owner_user,omitempty"`
 	Name        string `json:"name"`
 	Description string `json:"description"`
 	Platform    string `json:"platform"`
@@ -157,7 +159,7 @@ func groupForSimpleMode(group *service.Group) *simpleModeGroupResponse {
 		return nil
 	}
 	return &simpleModeGroupResponse{
-		ID: group.ID, Name: group.Name, Description: group.Description, Platform: group.Platform,
+		ID: group.ID, OwnerUserID: group.OwnerUserID, Name: group.Name, Description: group.Description, Platform: group.Platform,
 		Status:             group.Status,
 		I18n:               group.I18n,
 		AccountCount:       group.AccountCount,
@@ -386,12 +388,15 @@ func (h *GroupHandler) List(c *gin.Context) {
 		response.ErrorFrom(c, err)
 		return
 	}
+	owners := resourceOwnersForPage(c.Request.Context(), h.adminService, groups, func(g *service.Group) *int64 { return g.OwnerUserID })
 
 	if h.isSimpleMode() {
 		simpleGroups := make([]simpleModeGroupResponse, 0, len(groups))
 		for i := range groups {
 			if service.IsGroupBindableInSimpleMode(&groups[i]) {
-				simpleGroups = append(simpleGroups, *groupForSimpleMode(&groups[i]))
+				item := groupForSimpleMode(&groups[i])
+				item.OwnerUser = dto.ResourceOwnerFromID(groups[i].OwnerUserID, owners.get(groups[i].OwnerUserID))
+				simpleGroups = append(simpleGroups, *item)
 			}
 		}
 		response.Paginated(c, simpleGroups, total, page, pageSize)
@@ -399,7 +404,9 @@ func (h *GroupHandler) List(c *gin.Context) {
 	}
 	outGroups := make([]dto.AdminGroup, 0, len(groups))
 	for i := range groups {
-		outGroups = append(outGroups, *dto.GroupFromServiceAdmin(&groups[i]))
+		item := dto.GroupFromServiceAdmin(&groups[i])
+		item.OwnerUser = dto.ResourceOwnerFromID(groups[i].OwnerUserID, owners.get(groups[i].OwnerUserID))
+		outGroups = append(outGroups, *item)
 	}
 	response.Paginated(c, outGroups, total, page, pageSize)
 }

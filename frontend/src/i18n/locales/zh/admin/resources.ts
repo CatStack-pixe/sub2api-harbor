@@ -75,6 +75,8 @@ export default {
       dataExportFailed: '数据导出失败',
       columns: {
         name: '名称',
+        owner: '所属用户',
+        platformOwner: '平台资源',
         group: '分组',
         protocol: '协议',
         address: '地址',

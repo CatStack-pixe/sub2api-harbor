@@ -136,6 +136,14 @@
             >
           </template>
 
+          <template #cell-owner_user="{ row }">
+            <span v-if="row.owner_user_id" class="text-sm text-gray-700 dark:text-gray-300">
+              {{ row.owner_user?.username || row.owner_user?.email || `#${row.owner_user_id}` }}
+              <span class="ml-1 font-mono text-xs text-gray-500">#{{ row.owner_user_id }}</span>
+            </span>
+            <span v-else class="text-sm text-gray-500">{{ t("admin.groups.columns.platformOwner") }}</span>
+          </template>
+
           <template #cell-platform="{ value }">
             <span
               :class="[
@@ -4747,7 +4755,7 @@ const appStore = useAppStore();
 const authStore = useAuthStore();
 const onboardingStore = useOnboardingStore();
 
-const ALWAYS_VISIBLE_COLUMNS = new Set(["name", "actions"]);
+const ALWAYS_VISIBLE_COLUMNS = new Set(["name", "owner_user", "actions"]);
 // Default hidden columns (hidden on first load / after schema bumps).
 const DEFAULT_HIDDEN_COLUMNS = ["id"];
 const HIDDEN_COLUMNS_KEY = "group-hidden-columns";
@@ -4761,6 +4769,7 @@ const VERSION_NEW_HIDDEN_COLUMNS: Record<number, string[]> = {
 const allColumns = computed<Column[]>(() => {
   const basic: Column[] = [
     { key: "name", label: t("admin.groups.columns.name"), sortable: true },
+    { key: "owner_user", label: t("admin.groups.columns.owner"), sortable: false },
     { key: "id", label: t("admin.groups.columns.id"), sortable: true },
     { key: "platform", label: t("admin.groups.columns.platform"), sortable: true },
     { key: "account_count", label: t("admin.groups.columns.accounts"), sortable: true },

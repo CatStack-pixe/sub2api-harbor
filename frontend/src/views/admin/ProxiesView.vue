@@ -151,6 +151,14 @@
             <span class="font-medium text-gray-900 dark:text-white">{{ value }}</span>
           </template>
 
+          <template #cell-owner_user="{ row }">
+            <span v-if="row.owner_user_id" class="text-sm text-gray-700 dark:text-gray-300">
+              {{ row.owner_user?.username || row.owner_user?.email || `#${row.owner_user_id}` }}
+              <span class="ml-1 font-mono text-xs text-gray-500">#{{ row.owner_user_id }}</span>
+            </span>
+            <span v-else class="text-sm text-gray-500">{{ t('admin.proxies.columns.platformOwner') }}</span>
+          </template>
+
           <template #cell-proxy_group_name="{ row }">
             <span v-if="row.proxy_group_name" class="badge badge-primary" data-testid="proxy-group-badge">
               {{ row.proxy_group_name }}
@@ -1109,6 +1117,7 @@ const { copyToClipboard } = useClipboard()
 const columns = computed<Column[]>(() => [
   { key: 'select', label: '', sortable: false },
   { key: 'name', label: t('admin.proxies.columns.name'), sortable: true },
+  { key: 'owner_user', label: t('admin.proxies.columns.owner'), sortable: false },
   { key: 'proxy_group_name', label: t('admin.proxies.columns.group'), sortable: false },
   { key: 'protocol', label: t('admin.proxies.columns.protocol'), sortable: true },
   { key: 'address', label: t('admin.proxies.columns.address'), sortable: false },

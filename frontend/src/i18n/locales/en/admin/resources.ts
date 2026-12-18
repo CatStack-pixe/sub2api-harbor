@@ -102,6 +102,8 @@ export default {
       },
       columns: {
         name: 'Name',
+        owner: 'Owner',
+        platformOwner: 'Platform resource',
         group: 'Group',
         protocol: 'Protocol',
         address: 'Address',

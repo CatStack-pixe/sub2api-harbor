@@ -13,10 +13,35 @@ import (
 	dbent "github.com/Wei-Shaw/sub2api/ent"
 	"github.com/Wei-Shaw/sub2api/ent/authidentity"
 	"github.com/Wei-Shaw/sub2api/ent/authidentitychannel"
+	dbuser "github.com/Wei-Shaw/sub2api/ent/user"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
 )
+
+// AdminResourceOwner is the limited identity shown in admin resource lists.
+type AdminResourceOwner struct {
+	Username string `json:"username"`
+	Email    string `json:"email"`
+}
+
+func (s *adminServiceImpl) GetResourceOwners(ctx context.Context, ids []int64) (map[int64]*AdminResourceOwner, error) {
+	if len(ids) == 0 || s.entClient == nil {
+		return nil, nil
+	}
+	users, err := s.entClient.User.Query().
+		Where(dbuser.IDIn(ids...)).
+		Select(dbuser.FieldID, dbuser.FieldUsername, dbuser.FieldEmail).
+		All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	owners := make(map[int64]*AdminResourceOwner, len(users))
+	for _, user := range users {
+		owners[user.ID] = &AdminResourceOwner{Username: user.Username, Email: user.Email}
+	}
+	return owners, nil
+}
 
 // User management implementations
 func (s *adminServiceImpl) ListUsers(ctx context.Context, page, pageSize int, filters UserListFilters, sortBy, sortOrder string) ([]User, int64, error) {
