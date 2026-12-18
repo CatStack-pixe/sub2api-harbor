@@ -258,18 +258,18 @@ func (h *PrivatePoolHandler) WithOwnedAccountBatch(next gin.HandlerFunc) gin.Han
 		}
 		if len(ids) > 0 {
 			var query strings.Builder
-			query.WriteString(`SELECT id FROM accounts WHERE owner_user_id=$1 AND deleted_at IS NULL AND id IN (`)
+			_ = query.WriteString(`SELECT id FROM accounts WHERE owner_user_id=$1 AND deleted_at IS NULL AND id IN (`)
 			args := make([]any, 0, len(ids)+1)
 			args = append(args, owner)
 			for i, id := range ids {
 				if i > 0 {
-					query.WriteByte(',')
+					_ = query.WriteByte(',')
 				}
-				query.WriteByte('$')
-				query.WriteString(strconv.Itoa(i + 2))
+				_ = query.WriteByte('$')
+				_ = query.WriteString(strconv.Itoa(i + 2))
 				args = append(args, id)
 			}
-			query.WriteByte(')')
+			_ = query.WriteByte(')')
 			rows, err := h.db.QueryContext(c.Request.Context(), query.String(), args...)
 			if err != nil {
 				response.Error(c, http.StatusInternalServerError, "Unable to check private account")

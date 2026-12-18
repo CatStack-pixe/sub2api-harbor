@@ -1822,7 +1822,11 @@ const fetchAccountUsage = (
   source?: 'passive' | 'active',
   force?: boolean
 ) => {
-  if (!props.usageFetcher) return adminAPI.accounts.getUsage(accountID, source, force)
+  if (!props.usageFetcher) {
+    return source === undefined && force !== true
+      ? adminAPI.accounts.getUsage(accountID)
+      : adminAPI.accounts.getUsage(accountID, source, force)
+  }
   // Keep the historical one-argument custom fetcher contract used by Admin
   // integrations while allowing private-pool fetchers to opt into refresh
   // source and force flags.
