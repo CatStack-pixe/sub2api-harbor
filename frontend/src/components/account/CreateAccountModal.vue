@@ -4439,10 +4439,10 @@
         :show-mobile-refresh-token-option="form.platform === 'openai'"
         :show-session-token-option="false"
         :show-access-token-option="false"
-        :show-codex-session-import-option="form.platform === 'openai'"
+        :show-codex-session-import-option="form.platform === 'openai' && !props.createAccount"
         :show-agent-identity-option="form.platform === 'openai'"
-        :show-codex-pat-option="form.platform === 'openai'"
-        :show-sso-option="form.platform === 'grok'"
+        :show-codex-pat-option="form.platform === 'openai' && !props.createAccount"
+        :show-sso-option="form.platform === 'grok' && !props.createAccount"
         :show-email-password-option="false"
         :show-manual-option="true"
         :initial-input-method="'manual'"
@@ -5064,6 +5064,7 @@ interface Props {
   show: boolean
   proxies: Proxy[]
   groups: AdminGroup[]
+  createAccount?: (payload: CreateAccountRequest) => Promise<{ id: number }>
 }
 
 const props = defineProps<Props>()
@@ -5073,6 +5074,10 @@ const emit = defineEmits<{
 }>()
 
 const appStore = useAppStore()
+
+const persistAccount = (payload: CreateAccountRequest) => props.createAccount
+  ? props.createAccount(payload)
+  : adminAPI.accounts.create(withAntigravityConfirmFlag(payload))
 
 const hideAccountLongContextBilling = computed(() => {
   return allSelectedGroupsEnableLongContextPricing(form.group_ids, props.groups)
@@ -6474,6 +6479,8 @@ const withAntigravityConfirmFlag = (payload: CreateAccountRequest): CreateAccoun
 }
 
 const ensureAntigravityMixedChannelConfirmed = async (onConfirm: () => Promise<void>): Promise<boolean> => {
+  // Private-pool groups are owner-scoped and platform-matched by the create endpoint.
+  if (props.createAccount) return true
   if (!needsMixedChannelCheck(form.platform)) {
     return true
   }
@@ -6506,7 +6513,7 @@ const ensureAntigravityMixedChannelConfirmed = async (onConfirm: () => Promise<v
 const submitCreateAccount = async (payload: CreateAccountRequest) => {
   submitting.value = true
   try {
-    const account = await adminAPI.accounts.create(withAntigravityConfirmFlag(payload))
+    const account = await persistAccount(withAntigravityConfirmFlag(payload))
     const modelMapping = payload.credentials.model_mapping
     const hasConcreteMappedTarget = payload.type === 'apikey' &&
       typeof modelMapping === 'object' &&
@@ -6514,7 +6521,7 @@ const submitCreateAccount = async (payload: CreateAccountRequest) => {
       Object.values(modelMapping).some((target) =>
         typeof target === 'string' && target.trim() !== '' && !target.includes('*')
       )
-    if (upstreamModelsPreviewed.value || hasConcreteMappedTarget) {
+    if (!props.createAccount && (upstreamModelsPreviewed.value || hasConcreteMappedTarget)) {
       try {
         const result = await adminAPI.accounts.syncUpstreamModels(account.id)
         const warnings = result.warnings ?? []
@@ -6528,6 +6535,7 @@ const submitCreateAccount = async (payload: CreateAccountRequest) => {
       }
     }
     if (
+      !props.createAccount &&
       payload.type === 'apikey' &&
       payload.upstream_billing_probe_enabled === true
     ) {
@@ -7440,7 +7448,7 @@ const handleGrokValidateRT = async (refreshTokenInput: string) => {
           return
         }
 
-        await adminAPI.accounts.create({
+        await persistAccount({
           name: accountName,
           notes: form.notes,
           platform: 'grok',
@@ -7617,7 +7625,7 @@ const handleGrokAuthorizePassword = async (emailPasswordInput: string) => {
           return
         }
 
-        await adminAPI.accounts.create({
+        await persistAccount({
           name: accountName,
           notes: form.notes,
           platform: 'grok',
@@ -7716,7 +7724,7 @@ const handleOpenAIExchange = async (authCode: string) => {
     }
 
     if (shouldCreateOpenAI) {
-      await adminAPI.accounts.create({
+      await persistAccount({
         name: form.name,
         notes: form.notes,
         platform: 'openai',
@@ -7997,7 +8005,7 @@ const handleOpenAIBatchRT = async (refreshTokenInput: string, clientId?: string)
         const accountName = refreshTokens.length > 1 ? `${baseName} #${i + 1}` : baseName
 
         if (shouldCreateOpenAI) {
-          await adminAPI.accounts.create({
+          await persistAccount({
             name: accountName,
             notes: form.notes,
             platform: 'openai',
@@ -8111,7 +8119,7 @@ const handleAntigravityValidateRT = async (refreshTokenInput: string) => {
           expires_at: form.expires_at,
           auto_pause_on_expired: autoPauseOnExpired.value
         })
-        await adminAPI.accounts.create(createPayload)
+        await persistAccount(createPayload)
         successCount++
       } catch (error: any) {
         failedCount++
@@ -8476,7 +8484,7 @@ const handleCookieAuth = async (sessionKey: string) => {
           credentials.temp_unschedulable_rules = tempUnschedPayload
         }
 
-        await adminAPI.accounts.create({
+        await persistAccount({
           name: accountName,
           notes: form.notes,
           platform: form.platform,
