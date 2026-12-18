@@ -32,7 +32,12 @@ export const privatePoolAPI = {
     return (await apiClient.get<PoolSummary>(`${root}/summary`, { signal })).data
   },
   async previewProxySubscription(url: string) {
-    return (await apiClient.post<{ proxies: PoolImport['proxies'] }>(`${root}/proxies/subscription-preview`, { url })).data
+    return (await apiClient.post<{
+      proxies: PoolImport['proxies']
+      protocols: Record<string, number>
+      skipped: number
+      insecure_count: number
+    }>(`${root}/proxies/subscription-preview`, { url })).data
   },
   async get<K extends PoolResource>(kind: K, id: number) {
     return (await apiClient.get<PoolRows[K]>(`${root}/${idPath(kind, id)}`)).data
@@ -48,12 +53,19 @@ export const privatePoolAPI = {
   },
   // Preview validates the parsed shape. Each committed row goes through the normal
   // owner-scoped create endpoint so server-side ownership checks remain identical.
-  async importRows(kind: ImportResource, rows: PoolImport, dryRun: boolean) {
+  async importRows(kind: ImportResource, rows: PoolImport, dryRun: boolean, acknowledgeInsecureTLS = false) {
     const items = kind === 'accounts' ? rows.accounts : rows.proxies
     const report: ImportReport = { created: 0, reused: 0, failed: 0, errors: [] }
     if (dryRun) {
       report.created = items.length
       return report
+    }
+    if (kind === 'proxies' && rows.proxies.some(item => Boolean(item.mihomo_config))) {
+      const { data } = await apiClient.post<{ created: number; reused: number; failed: number }>(
+        `${root}/proxies/subscription-import`,
+        { proxies: rows.proxies, acknowledge_insecure_tls: acknowledgeInsecureTLS }
+      )
+      return { ...report, ...data }
     }
 
     for (const [index, item] of items.entries()) {
@@ -68,7 +80,7 @@ export const privatePoolAPI = {
         report.created++
       } catch (error) {
         report.failed++
-        const status = (error as { response?: { status?: number } })?.response?.status
+        const status = (error as { status?: number }).status
         report.errors?.push({
           row: index + 1,
           kind: kind === 'accounts' ? 'account' : 'proxy',

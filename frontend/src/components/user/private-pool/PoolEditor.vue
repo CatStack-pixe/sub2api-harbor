@@ -39,19 +39,22 @@
       </template>
       <template v-else-if="kind === 'proxies'">
         <label class="block"><span class="input-label">{{ t('privatePool.protocol') }}</span>
-          <select v-model="form.protocol" class="input"><option v-for="protocol in protocols" :key="protocol" :value="protocol">{{ protocol }}</option></select>
+          <select v-model="form.protocol" class="input" :disabled="managedProxy">
+            <option v-if="managedProxy" :value="form.protocol">{{ form.protocol }}</option>
+            <option v-for="protocol in protocols" :key="protocol" :value="protocol">{{ protocol }}</option>
+          </select>
         </label>
         <label class="block"><span class="input-label">{{ t('privatePool.host') }}</span>
-          <input v-model.trim="form.host" class="input" required autocomplete="off">
+          <input v-model.trim="form.host" class="input" :disabled="managedProxy" required autocomplete="off">
         </label>
         <label class="block"><span class="input-label">{{ t('privatePool.port') }}</span>
-          <input v-model.number="form.port" class="input" type="number" min="1" max="65535" required>
+          <input v-model.number="form.port" class="input" :disabled="managedProxy" type="number" min="1" max="65535" required>
         </label>
-        <label class="block"><span class="input-label">{{ t('privatePool.username') }}</span>
-          <input v-model.trim="form.username" class="input" autocomplete="off">
+        <label v-if="!managedProxy" class="block"><span class="input-label">{{ t('privatePool.username') }}</span>
+          <input v-model.trim="form.username" class="input" :disabled="managedProxy" autocomplete="off">
         </label>
-        <label class="block"><span class="input-label">{{ t('privatePool.password') }}</span>
-          <input v-model="form.password" class="input" type="password" autocomplete="new-password">
+        <label v-if="!managedProxy" class="block"><span class="input-label">{{ t('privatePool.password') }}</span>
+          <input v-model="form.password" class="input" :disabled="managedProxy" type="password" autocomplete="new-password">
         </label>
         <label class="block"><span class="input-label">{{ t('privatePool.proxyGroup') }}</span>
           <select v-model.number="form.proxy_group_id" class="input">
@@ -82,7 +85,7 @@ import BaseDialog from '@/components/common/BaseDialog.vue'
 import GroupSelector from '@/components/common/GroupSelector.vue'
 import ProxySelector from '@/components/common/ProxySelector.vue'
 import { useAppStore } from '@/stores/app'
-import type { Group, Proxy, ProxyProtocol } from '@/types'
+import type { Group, Proxy } from '@/types'
 import type { PoolAccount, PoolGroup, PoolInputs, PoolProxy, PoolProxyGroup, PoolResource, PoolRow } from '@/types/privatePool'
 
 const props = defineProps<{
@@ -93,10 +96,11 @@ const emit = defineEmits<{ close: []; saved: []; denied: [] }>()
 const { t } = useI18n()
 const app = useAppStore()
 const saving = ref(false)
-const protocols: ProxyProtocol[] = ['http', 'https', 'socks5', 'socks5h']
+const protocols: PoolProxy['protocol'][] = ['http', 'https', 'socks5', 'socks5h']
 const blank = () => ({ name: '', platform: '', api_key: '', cookie: '', group_ids: [] as number[], proxy_id: 0,
-  protocol: 'http' as ProxyProtocol, host: '', port: 1080, username: '', password: '', proxy_group_id: 0 })
+  protocol: 'http' as PoolProxy['protocol'], host: '', port: 1080, username: '', password: '', proxy_group_id: 0 })
 const form = reactive(blank())
+const managedProxy = computed(() => props.kind === 'proxies' && Boolean(props.row && 'managed' in props.row && props.row.managed))
 const compatibleGroups = computed(() => props.groups)
 const selectorGroups = computed(() => compatibleGroups.value
   .filter(group => isCompatible(group.platform))
@@ -158,14 +162,22 @@ async function save() {
       } } : {}),
       group_ids: form.group_ids, proxy_id: form.proxy_id
     }
-    else if (kind === 'proxies') payload = {
-      name: form.name.trim(), protocol: form.protocol, host: form.host, port: form.port,
-      ...(form.username ? { username: form.username } : {}),
-      ...(form.password ? { password: form.password } : {}),
-      ...(form.proxy_group_id ? { proxy_group_id: form.proxy_group_id } : {})
-    }
+    else if (kind === 'proxies') payload = managedProxy.value
+      ? { name: form.name.trim(), protocol: form.protocol, host: form.host, port: form.port }
+      : {
+        name: form.name.trim(), protocol: form.protocol, host: form.host, port: form.port,
+        ...(form.username ? { username: form.username } : {}),
+        ...(form.password ? { password: form.password } : {}),
+        ...(form.proxy_group_id ? { proxy_group_id: form.proxy_group_id } : {})
+      }
     else payload = { name: form.name.trim() }
-    if (props.row) await api.update(kind, props.row.id, payload)
+    if (props.row && kind === 'proxies' && managedProxy.value) {
+      await api.update('proxies', props.row.id, {
+        name: form.name.trim(),
+        proxy_group_id: form.proxy_group_id || null
+      })
+    }
+    else if (props.row) await api.update(kind, props.row.id, payload)
     else await api.create(kind, payload)
     emit('saved')
   } catch (error) {

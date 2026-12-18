@@ -13,9 +13,17 @@
           @click="loadSubscription">
           {{ busy ? t('common.processing') : t('privatePool.loadSubscription') }}
         </button>
-        <p v-if="subscriptionError" class="text-sm text-red-600" role="alert">
-          {{ t('privatePool.subscriptionError') }}
+        <p v-if="subscriptionErrorReason" class="text-sm text-red-600" role="alert">
+          {{ subscriptionErrorText }}
         </p>
+        <div v-if="subscriptionProtocols && rows" class="space-y-1 text-xs text-gray-600 dark:text-dark-300">
+          <p>{{ Object.entries(subscriptionProtocols).map(([protocol, count]) => `${protocol}: ${count}`).join(' · ') }}</p>
+          <p v-if="subscriptionSkipped > 0">{{ t('privatePool.subscriptionSkipped', { count: subscriptionSkipped }) }}</p>
+        </div>
+        <label v-if="subscriptionInsecureCount > 0 && rows" class="flex items-start gap-2 text-sm text-amber-700 dark:text-amber-300">
+          <input v-model="acknowledgeInsecureTLS" type="checkbox" class="mt-1">
+          <span>{{ t('privatePool.subscriptionInsecureAck', { count: subscriptionInsecureCount }) }}</span>
+        </label>
       </div>
       <div
         class="flex items-center justify-between gap-3 rounded-lg border border-dashed px-4 py-3 transition-colors"
@@ -86,7 +94,8 @@
         <button v-if="!report" class="btn btn-primary" type="button" :disabled="busy || (!rows && !files.length)" @click="preview">
           {{ busy ? t('common.processing') : t('privatePool.previewButton') }}
         </button>
-        <button v-if="report && report.failed === 0 && rows && !completed" class="btn btn-primary" type="button" :disabled="busy" @click="commit">
+        <button v-if="report && report.failed === 0 && rows && !completed" class="btn btn-primary" type="button"
+          :disabled="busy || (subscriptionInsecureCount > 0 && !acknowledgeInsecureTLS)" @click="commit">
           {{ busy ? t('common.processing') : t('privatePool.commitImport') }}
         </button>
         <button v-if="completed" class="btn btn-primary" type="button" @click="emit('close')">{{ t('common.close') }}</button>
@@ -108,7 +117,11 @@ const emit = defineEmits<{ close: []; imported: []; denied: [] }>()
 const { t } = useI18n()
 const files = ref<File[]>([])
 const subscriptionUrl = ref('')
-const subscriptionError = ref(false)
+const subscriptionErrorReason = ref('')
+const subscriptionProtocols = ref<Record<string, number>>()
+const subscriptionSkipped = ref(0)
+const subscriptionInsecureCount = ref(0)
+const acknowledgeInsecureTLS = ref(false)
 const rows = ref<PoolImport>()
 const report = ref<ImportReport>()
 const parseError = ref(false)
@@ -120,6 +133,16 @@ const skippedRows = ref(0)
 const fileInput = ref<HTMLInputElement | null>(null)
 const dragDepth = ref(0)
 const dragActive = computed(() => dragDepth.value > 0)
+const subscriptionErrorText = computed(() => {
+  const messages: Record<string, string> = {
+    SUBSCRIPTION_FETCH_FAILED: 'privatePool.subscriptionFetchFailed',
+    SUBSCRIPTION_NO_SUPPORTED_NODES: 'privatePool.subscriptionNoNodes',
+    SUBSCRIPTION_TOO_MANY_NODES: 'privatePool.subscriptionTooMany',
+    SUBSCRIPTION_RUNTIME_UNAVAILABLE: 'privatePool.subscriptionRuntimeUnavailable',
+    SUBSCRIPTION_IMPORT_INVALID: 'privatePool.subscriptionImportInvalid'
+  }
+  return t(messages[subscriptionErrorReason.value] || 'privatePool.subscriptionError')
+})
 const names = computed(() => props.kind === 'accounts' ? rows.value?.accounts.map(item => item.name) ?? [] : rows.value?.proxies.map(item => item.name) ?? [])
 const fileNames = computed(() => files.value.map(file => file.name).join(', '))
 const selectedFilesLabel = computed(() => {
@@ -142,7 +165,11 @@ function choose(sourceFiles: FileList | File[] | null | undefined) {
 function resetPreview() {
   files.value = []
   rows.value = undefined
-  subscriptionError.value = false
+  subscriptionErrorReason.value = ''
+  subscriptionProtocols.value = undefined
+  subscriptionSkipped.value = 0
+  subscriptionInsecureCount.value = 0
+  acknowledgeInsecureTLS.value = false
   report.value = undefined
   skippedRows.value = 0
   parseError.value = false
@@ -184,7 +211,7 @@ function parseProxy(line: string, index: number) {
   if (!match) return null
   const port = Number(match[5])
   if (!Number.isInteger(port) || port < 1 || port > 65535) return null
-  return { proxy_key: `proxy-${index + 1}`, name: `proxy-${index + 1}`, protocol: match[1].toLowerCase() as PoolImport['proxies'][number]['protocol'],
+  return { proxy_key: `proxy-${index + 1}`, name: `proxy-${index + 1}`, protocol: (match[1].toLowerCase() === 'socks5h' ? 'socks5' : match[1].toLowerCase()) as PoolImport['proxies'][number]['protocol'],
     host: match[4].replace(/^\[|\]$/g, ''), port, ...(match[2] ? { username: match[2] } : {}),
     ...(match[3] ? { password: match[3] } : {}) }
 }
@@ -261,7 +288,7 @@ async function parseFiles(): Promise<PoolImport> {
         proxies.push({
           proxy_key: text(item.proxy_key) || `proxy-${proxies.length + 1}`,
           name: text(item.name) || `proxy-${proxies.length + 1}`,
-          protocol: (['http', 'https', 'socks5', 'socks5h'].includes(text(item.protocol)) ? text(item.protocol) : 'http') as PoolImport['proxies'][number]['protocol'],
+          protocol: (text(item.protocol) === 'socks5h' ? 'socks5' : (['http', 'https', 'socks5'].includes(text(item.protocol)) ? text(item.protocol) : 'http')) as PoolImport['proxies'][number]['protocol'],
           host, port, ...(text(item.username) ? { username: text(item.username) } : {}),
           ...(text(item.password) ? { password: text(item.password) } : {})
         })
@@ -299,14 +326,18 @@ async function run(dryRun: boolean) {
   if (!rows.value || busy.value) return
   busy.value = true
   try {
-    report.value = await api.importRows(props.kind, rows.value, dryRun)
+    report.value = await api.importRows(props.kind, rows.value, dryRun, acknowledgeInsecureTLS.value)
     if (!dryRun && report.value.failed === 0) {
       completed.value = true
       emit('imported')
     }
   } catch (error) {
     if ((error as { status?: number }).status === 403) emit('denied')
-    else parseError.value = true
+    else {
+      const reason = (error as { reason?: string }).reason
+      if (typeof reason === 'string' && reason.startsWith('SUBSCRIPTION_')) subscriptionErrorReason.value = reason
+      else parseError.value = true
+    }
   } finally { busy.value = false }
 }
 async function preview() {
@@ -323,12 +354,19 @@ async function loadSubscription() {
   try {
     const result = await api.previewProxySubscription(url)
     if (!result.proxies.length) throw new Error('empty_subscription')
+    subscriptionProtocols.value = result.protocols
+    subscriptionSkipped.value = result.skipped
+    subscriptionInsecureCount.value = result.insecure_count
     rows.value = { accounts: [], proxies: result.proxies }
     subscriptionUrl.value = ''
     report.value = await api.importRows('proxies', rows.value, true)
   } catch (error) {
     if ((error as { status?: number }).status === 403) emit('denied')
-    else subscriptionError.value = true
+    else {
+      const reason = (error as { reason?: string }).reason
+      subscriptionErrorReason.value = typeof reason === 'string' && reason.startsWith('SUBSCRIPTION_')
+        ? reason : 'SUBSCRIPTION_NO_SUPPORTED_NODES'
+    }
   } finally {
     busy.value = false
   }
