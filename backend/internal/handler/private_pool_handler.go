@@ -800,6 +800,7 @@ func (h *PrivatePoolHandler) Proxies(c *gin.Context) {
 			groupName = proxyGroupName.String
 		}
 		items = append(items, map[string]any{"id": id, "name": name, "protocol": protocol, "host": host, "port": port,
+			"status":  status,
 			"managed": managed, "proxy_group_id": gid, "proxy_group_name": groupName,
 			"expires_at": expires, "created_at": created, "account_count": accountCount})
 	}
