@@ -41,6 +41,43 @@ func RegisterUserRoutes(
 				privatePool.POST("/accounts", h.PrivatePool.CreateAccount)
 				privatePool.PATCH("/accounts/:id", h.PrivatePool.UpdateAccount)
 				privatePool.DELETE("/accounts/:id", h.PrivatePool.DeleteAccount)
+				// OAuth exchange endpoints return credentials only. Account persistence
+				// always goes through the owner-scoped private-pool account handler.
+				anthropicOAuth := privatePool.Group("/oauth/anthropic")
+				{
+					anthropicOAuth.POST("/generate-auth-url", h.PrivatePool.WithOwnedOAuthProxy(h.Admin.OAuth.GenerateAuthURL))
+					anthropicOAuth.POST("/generate-setup-token-url", h.PrivatePool.WithOwnedOAuthProxy(h.Admin.OAuth.GenerateSetupTokenURL))
+					anthropicOAuth.POST("/exchange-code", h.PrivatePool.WithOwnedOAuthProxy(h.Admin.OAuth.ExchangeCode))
+					anthropicOAuth.POST("/exchange-setup-token-code", h.PrivatePool.WithOwnedOAuthProxy(h.Admin.OAuth.ExchangeSetupTokenCode))
+					anthropicOAuth.POST("/cookie-auth", h.PrivatePool.WithOwnedOAuthProxy(h.Admin.OAuth.CookieAuth))
+					anthropicOAuth.POST("/setup-token-cookie-auth", h.PrivatePool.WithOwnedOAuthProxy(h.Admin.OAuth.SetupTokenCookieAuth))
+				}
+				openaiOAuth := privatePool.Group("/oauth/openai")
+				{
+					openaiOAuth.POST("/generate-auth-url", h.PrivatePool.WithOwnedOAuthProxy(h.Admin.OpenAIOAuth.GenerateAuthURL))
+					openaiOAuth.POST("/exchange-code", h.PrivatePool.WithOwnedOAuthProxy(h.Admin.OpenAIOAuth.ExchangeCode))
+					openaiOAuth.POST("/refresh-token", h.PrivatePool.WithOwnedOAuthProxy(h.Admin.OpenAIOAuth.RefreshToken))
+				}
+				geminiOAuth := privatePool.Group("/oauth/gemini")
+				{
+					geminiOAuth.POST("/generate-auth-url", h.PrivatePool.WithOwnedOAuthProxy(h.Admin.GeminiOAuth.GenerateAuthURL))
+					geminiOAuth.POST("/exchange-code", h.PrivatePool.WithOwnedOAuthProxy(h.Admin.GeminiOAuth.ExchangeCode))
+					geminiOAuth.GET("/capabilities", h.PrivatePool.WithOwnedOAuthProxy(h.Admin.GeminiOAuth.GetCapabilities))
+				}
+				antigravityOAuth := privatePool.Group("/oauth/antigravity")
+				{
+					antigravityOAuth.POST("/generate-auth-url", h.PrivatePool.WithOwnedOAuthProxy(h.Admin.AntigravityOAuth.GenerateAuthURL))
+					antigravityOAuth.POST("/exchange-code", h.PrivatePool.WithOwnedOAuthProxy(h.Admin.AntigravityOAuth.ExchangeCode))
+					antigravityOAuth.POST("/refresh-token", h.PrivatePool.WithOwnedOAuthProxy(h.Admin.AntigravityOAuth.RefreshToken))
+				}
+				grokOAuth := privatePool.Group("/oauth/grok")
+				{
+					grokOAuth.POST("/generate-auth-url", h.PrivatePool.WithOwnedOAuthProxy(h.Admin.GrokOAuth.GenerateAuthURL))
+					grokOAuth.POST("/exchange-code", h.PrivatePool.WithOwnedOAuthProxy(h.Admin.GrokOAuth.ExchangeCode))
+					grokOAuth.POST("/refresh-token", h.PrivatePool.WithOwnedOAuthProxy(h.Admin.GrokOAuth.RefreshToken))
+					grokOAuth.POST("/sso-token", h.PrivatePool.WithOwnedOAuthProxy(h.Admin.GrokOAuth.ValidateSSOToken))
+					grokOAuth.POST("/password", h.PrivatePool.WithOwnedOAuthProxy(h.Admin.GrokOAuth.AuthorizePassword))
+				}
 				privatePool.GET("/proxies", h.PrivatePool.Proxies)
 				privatePool.PATCH("/proxies/:id", h.PrivatePool.UpdateProxy)
 				privatePool.POST("/proxies", h.PrivatePool.CreateProxy)

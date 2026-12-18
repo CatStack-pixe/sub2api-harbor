@@ -1,9 +1,11 @@
 package handler
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
+	"io"
 	"net"
 	"net/http"
 	"strconv"
@@ -40,6 +42,46 @@ func (h *PrivatePoolHandler) owner(c *gin.Context) (int64, bool) {
 		return 0, false
 	}
 	return subject.UserID, true
+}
+
+// WithOwnedOAuthProxy checks any proxy supplied to a private-pool OAuth helper
+// against the authenticated owner before delegating to the shared token handler.
+func (h *PrivatePoolHandler) WithOwnedOAuthProxy(next gin.HandlerFunc) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		owner, ok := h.owner(c)
+		if !ok {
+			return
+		}
+		var body []byte
+		if c.Request.Body != nil {
+			var err error
+			body, err = io.ReadAll(c.Request.Body)
+			if err != nil {
+				response.BadRequest(c, "Invalid OAuth request")
+				return
+			}
+		}
+		c.Request.Body = io.NopCloser(bytes.NewReader(body))
+		var input struct {
+			ProxyID *int64 `json:"proxy_id"`
+		}
+		if len(body) > 0 {
+			if err := json.Unmarshal(body, &input); err != nil {
+				response.BadRequest(c, "Invalid OAuth request")
+				return
+			}
+		}
+		if input.ProxyID != nil {
+			var valid bool
+			if *input.ProxyID < 1 || h.db.QueryRowContext(c.Request.Context(),
+				`SELECT EXISTS(SELECT 1 FROM proxies WHERE id=$1 AND owner_user_id=$2 AND deleted_at IS NULL)`,
+				*input.ProxyID, owner).Scan(&valid) != nil || !valid {
+				response.BadRequest(c, "OAuth proxy is invalid")
+				return
+			}
+		}
+		next(c)
+	}
 }
 
 type privateGroupInput struct {

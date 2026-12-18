@@ -2972,7 +2972,7 @@
 
       <!-- Grok OAuth Custom Upstream URL (仅改写转发端点，OAuth 授权/刷新不受影响) -->
       <div
-        v-if="form.platform === 'grok' && isOAuthFlow"
+        v-if="form.platform === 'grok' && isOAuthFlow && !props.createAccount"
         class="border-t border-gray-200 pt-4 dark:border-dark-600"
       >
         <div class="mb-3 flex items-center justify-between">
@@ -4413,7 +4413,7 @@
         <!-- Group Selection - 仅标准模式显示 -->
         <GroupSelector
           v-model="form.group_ids"
-          :groups="groups"
+          :groups="selectableGroups"
           :platform="form.platform"
           :mixed-scheduling="mixedScheduling"
           data-tour="account-form-groups"
@@ -5075,6 +5075,12 @@ const emit = defineEmits<{
 
 const appStore = useAppStore()
 
+const selectableGroups = computed(() => props.createAccount
+  ? props.groups.filter(group => group.platform === form.platform ||
+    (form.platform === 'antigravity' && mixedScheduling.value &&
+      ['anthropic', 'gemini'].includes(group.platform)))
+  : props.groups)
+
 const persistAccount = (payload: CreateAccountRequest) => props.createAccount
   ? props.createAccount(payload)
   : adminAPI.accounts.create(withAntigravityConfirmFlag(payload))
@@ -5084,11 +5090,11 @@ const hideAccountLongContextBilling = computed(() => {
 })
 
 // OAuth composables
-const oauth = useAccountOAuth() // For Anthropic OAuth
-const openaiOAuth = useOpenAIOAuth() // For OpenAI OAuth
-const geminiOAuth = useGeminiOAuth() // For Gemini OAuth
-const antigravityOAuth = useAntigravityOAuth() // For Antigravity OAuth
-const grokOAuth = useGrokOAuth() // For Grok OAuth
+const oauth = useAccountOAuth(!!props.createAccount) // For Anthropic OAuth
+const openaiOAuth = useOpenAIOAuth(!!props.createAccount) // For OpenAI OAuth
+const geminiOAuth = useGeminiOAuth(!!props.createAccount) // For Gemini OAuth
+const antigravityOAuth = useAntigravityOAuth(!!props.createAccount) // For Antigravity OAuth
+const grokOAuth = useGrokOAuth(!!props.createAccount) // For Grok OAuth
 
 // Computed: current OAuth state for template binding
 const currentAuthUrl = computed(() => {
@@ -6511,6 +6517,10 @@ const ensureAntigravityMixedChannelConfirmed = async (onConfirm: () => Promise<v
 }
 
 const submitCreateAccount = async (payload: CreateAccountRequest) => {
+  if (props.createAccount && !payload.proxy_id) {
+    appStore.showError(t('privatePool.proxyRequired'))
+    return
+  }
   submitting.value = true
   try {
     const account = await persistAccount(withAntigravityConfirmFlag(payload))
@@ -8286,11 +8296,17 @@ const handleAnthropicExchange = async (authCode: string) => {
         ? '/admin/accounts/exchange-code'
         : '/admin/accounts/exchange-setup-token-code'
 
-    const tokenInfo = await adminAPI.accounts.exchangeCode(endpoint, {
+    const payload = {
       session_id: oauth.sessionId.value,
       code: authCode.trim(),
       ...proxyConfig
-    })
+    }
+    const tokenInfo = props.createAccount
+      ? await privatePoolOAuthAPI.post<Record<string, unknown>>(
+        addMethod.value === 'oauth' ? '/anthropic/exchange-code' : '/anthropic/exchange-setup-token-code',
+        payload
+      )
+      : await adminAPI.accounts.exchangeCode(endpoint, payload)
 
     // Build extra with quota control settings
     const baseExtra = oauth.buildExtraInfo(tokenInfo) || {}
@@ -8411,11 +8427,17 @@ const handleCookieAuth = async (sessionKey: string) => {
 
     for (let i = 0; i < keys.length; i++) {
       try {
-        const tokenInfo = await adminAPI.accounts.exchangeCode(endpoint, {
+        const payload = {
           session_id: '',
           code: keys[i],
           ...proxyConfig
-        })
+        }
+        const tokenInfo = props.createAccount
+          ? await privatePoolOAuthAPI.post<Record<string, unknown>>(
+            addMethod.value === 'oauth' ? '/anthropic/cookie-auth' : '/anthropic/setup-token-cookie-auth',
+            payload
+          )
+          : await adminAPI.accounts.exchangeCode(endpoint, payload)
 
         // Build extra with quota control settings
         const baseExtra = oauth.buildExtraInfo(tokenInfo) || {}

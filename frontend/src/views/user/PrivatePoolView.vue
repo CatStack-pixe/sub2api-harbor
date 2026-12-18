@@ -394,12 +394,37 @@ async function createPrivateAccount(payload: CreateAccountRequest) {
   }
   const { confirm_mixed_channel_risk: _confirm, upstream_billing_probe_enabled: _probe,
     upstream_billing_group_sync_enabled: _groupSync, ...account } = payload
+  const credentials = { ...account.credentials }
+  const officialBaseURLs = new Set([
+    'https://api.openai.com',
+    'https://generativelanguage.googleapis.com',
+    'https://api.x.ai/v1',
+    'https://api.typesafe.ai',
+    'https://apihub.agnes-ai.com/v1',
+    'https://tokenrhythm.studio/v1',
+    'https://tierflow.cn/v1',
+    'https://api.senseaudio.cn/v1',
+    'https://api.chatanywhere.tech/v1',
+    'https://open.bigmodel.cn/api/paas/v4',
+    'https://api.moonshot.cn/v1',
+    'https://integrate.api.nvidia.com/v1',
+    'https://api.deepseek.com',
+    'https://api-inference.modelscope.cn/v1',
+    'https://dashscope.aliyuncs.com/compatible-mode/v1',
+    'https://api.minimaxi.com/v1',
+    'https://ark.cn-beijing.volces.com/api/v3',
+    'https://token.sensenova.cn/v1',
+    'https://api.anthropic.com'
+  ])
+  if (typeof credentials.base_url === 'string' && officialBaseURLs.has(credentials.base_url)) {
+    delete credentials.base_url
+  }
   return api.create('accounts', {
     name: account.name,
     notes: account.notes,
     platform: account.platform,
     type: account.type,
-    credentials: account.credentials,
+    credentials,
     extra: account.extra,
     group_ids: groupIDs,
     proxy_id: proxyID,

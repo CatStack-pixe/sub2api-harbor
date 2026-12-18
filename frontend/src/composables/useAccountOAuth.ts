@@ -1,6 +1,7 @@
 import { ref } from 'vue'
 import { useAppStore } from '@/stores/app'
 import { adminAPI } from '@/api/admin'
+import { privatePoolOAuthAPI } from '@/api/privatePoolOAuth'
 
 export type AddMethod = 'oauth' | 'setup-token'
 export type AuthInputMethod =
@@ -32,7 +33,7 @@ export interface TokenInfo {
   [key: string]: unknown
 }
 
-export function useAccountOAuth() {
+export function useAccountOAuth(privatePool = false) {
   const appStore = useAppStore()
 
   // State
@@ -70,7 +71,12 @@ export function useAccountOAuth() {
           ? '/admin/accounts/generate-auth-url'
           : '/admin/accounts/generate-setup-token-url'
 
-      const response = await adminAPI.accounts.generateAuthUrl(endpoint, proxyConfig)
+      const response = privatePool
+        ? await privatePoolOAuthAPI.post<{ auth_url: string; session_id: string }>(
+          addMethod === 'oauth' ? '/anthropic/generate-auth-url' : '/anthropic/generate-setup-token-url',
+          proxyConfig
+        )
+        : await adminAPI.accounts.generateAuthUrl(endpoint, proxyConfig)
       authUrl.value = response.auth_url
       sessionId.value = response.session_id
       return true
@@ -103,11 +109,17 @@ export function useAccountOAuth() {
           ? '/admin/accounts/exchange-code'
           : '/admin/accounts/exchange-setup-token-code'
 
-      const tokenInfo = await adminAPI.accounts.exchangeCode(endpoint, {
+      const payload = {
         session_id: sessionId.value,
         code: authCode.value.trim(),
         ...proxyConfig
-      })
+      }
+      const tokenInfo = privatePool
+        ? await privatePoolOAuthAPI.post<Record<string, unknown>>(
+          addMethod === 'oauth' ? '/anthropic/exchange-code' : '/anthropic/exchange-setup-token-code',
+          payload
+        )
+        : await adminAPI.accounts.exchangeCode(endpoint, payload)
 
       return tokenInfo as TokenInfo
     } catch (err: any) {
@@ -140,11 +152,17 @@ export function useAccountOAuth() {
           ? '/admin/accounts/cookie-auth'
           : '/admin/accounts/setup-token-cookie-auth'
 
-      const tokenInfo = await adminAPI.accounts.exchangeCode(endpoint, {
+      const payload = {
         session_id: '',
         code: sessionKeyValue.trim(),
         ...proxyConfig
-      })
+      }
+      const tokenInfo = privatePool
+        ? await privatePoolOAuthAPI.post<Record<string, unknown>>(
+          addMethod === 'oauth' ? '/anthropic/cookie-auth' : '/anthropic/setup-token-cookie-auth',
+          payload
+        )
+        : await adminAPI.accounts.exchangeCode(endpoint, payload)
 
       return tokenInfo as TokenInfo
     } catch (err: any) {
