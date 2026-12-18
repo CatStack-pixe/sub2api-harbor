@@ -398,9 +398,9 @@ describe('admin GroupsView column settings', () => {
       'rate_multiplier',
       'is_exclusive',
       'platform',
-      'account_count',
       'capacity',
       'usage',
+      'account_count',
       'status',
       'actions',
     ])
