@@ -49,6 +49,7 @@ export interface PoolAccount extends Named {
   quota_weekly_used?: number
   extra?: Record<string, unknown>
   credentials?: Record<string, unknown>
+  parent_email?: string
   concurrency?: number
   current_concurrency?: number
   current_window_cost?: number

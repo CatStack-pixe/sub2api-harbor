@@ -567,7 +567,7 @@ const columns = computed<Column[]>(() => {
   if (kind.value === 'accounts') return [
     name,
     { key: 'owner_user', label: t('admin.accounts.columns.owner'), sortable: false },
-    { key: 'id', label: t('admin.accounts.columns.id'), sortable: false },
+    { key: 'id', label: t('admin.accounts.columns.id'), sortable: true },
     { key: 'platform_type', label: t('admin.accounts.columns.platformType'), sortable: false },
     { key: 'capacity', label: t('admin.accounts.columns.capacity'), sortable: false },
     { key: 'status', label: t('admin.accounts.columns.status'), sortable: false },
@@ -678,6 +678,7 @@ function accountDisplayEmail(row: PoolAccount): string | undefined {
   return accountString(row.extra?.email_address)
     ?? accountString(row.extra?.email)
     ?? accountString(row.credentials?.email)
+    ?? accountString(row.parent_email)
 }
 
 function accountPlanType(row: PoolAccount): string | undefined {

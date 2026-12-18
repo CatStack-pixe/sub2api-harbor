@@ -553,6 +553,7 @@ func (h *PrivatePoolHandler) Accounts(c *gin.Context) {
 			'email',a.extra->'email'
 		)),
 		jsonb_strip_nulls(jsonb_build_object(
+			'parent_email',parent.credentials->'email',
 			'email',a.credentials->'email',
 			'auth_mode',a.credentials->'auth_mode',
 			'plan_type',a.credentials->'plan_type',
@@ -564,7 +565,10 @@ func (h *PrivatePoolHandler) Accounts(c *gin.Context) {
 			FROM account_groups ag JOIN groups g ON g.id=ag.group_id
 				AND g.owner_user_id=a.owner_user_id AND g.deleted_at IS NULL
 			WHERE ag.account_id=a.id), '')
-		FROM accounts a WHERE a.owner_user_id=$1 AND a.deleted_at IS NULL ORDER BY a.id DESC`, owner)
+		FROM accounts a
+		LEFT JOIN accounts parent ON parent.id=a.parent_account_id
+			AND parent.owner_user_id=a.owner_user_id AND parent.deleted_at IS NULL
+		WHERE a.owner_user_id=$1 AND a.deleted_at IS NULL ORDER BY a.id DESC`, owner)
 	if err != nil {
 		response.Error(c, 500, "Unable to list private accounts")
 		return
