@@ -841,6 +841,48 @@ func (h *PrivatePoolHandler) Proxies(c *gin.Context) {
 		response.Error(c, 500, "Unable to list private proxies")
 		return
 	}
+	proxyIDs := make([]int64, 0, len(items))
+	for _, item := range items {
+		if id, ok := item["id"].(int64); ok {
+			proxyIDs = append(proxyIDs, id)
+		}
+	}
+	if latencyReader, ok := h.proxyTest.(interface {
+		GetProxyLatencies(context.Context, []int64) (map[int64]*service.ProxyLatencyInfo, error)
+	}); ok && len(proxyIDs) > 0 {
+		if latencies, err := latencyReader.GetProxyLatencies(c.Request.Context(), proxyIDs); err == nil {
+			for _, item := range items {
+				id, ok := item["id"].(int64)
+				if !ok {
+					continue
+				}
+				info := latencies[id]
+				if info == nil {
+					continue
+				}
+				if info.Success {
+					item["latency_status"] = "success"
+				} else {
+					item["latency_status"] = "failed"
+				}
+				item["latency_ms"] = info.LatencyMs
+				item["latency_message"] = info.Message
+				item["ip_address"] = info.IPAddress
+				item["country"] = info.Country
+				item["country_code"] = info.CountryCode
+				item["region"] = info.Region
+				item["city"] = info.City
+				item["quality_status"] = info.QualityStatus
+				item["quality_score"] = info.QualityScore
+				item["quality_grade"] = info.QualityGrade
+				item["quality_summary"] = info.QualitySummary
+				item["quality_checked"] = info.QualityCheckedAt
+				if !info.UpdatedAt.IsZero() {
+					item["latency_checked_at"] = info.UpdatedAt
+				}
+			}
+		}
+	}
 	respondPrivateList(c, items)
 }
 

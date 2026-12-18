@@ -146,22 +146,23 @@
             </template>
             <template #cell-latency="{ row }">
               <div class="flex flex-col gap-1">
-                <span v-if="proxyTestResults[row.id]" class="badge"
-                  :class="proxyTestResults[row.id].success ? 'badge-success' : 'badge-danger'"
-                  :title="proxyTestResults[row.id].message">
-                  {{ proxyTestResults[row.id].success
-                    ? `${proxyTestResults[row.id].latency_ms ?? '-'}ms`
+                <span v-if="proxyTestDisplay(row as PoolProxy)" class="badge"
+                  :class="proxyTestDisplay(row as PoolProxy)?.success ? 'badge-success' : 'badge-danger'"
+                  :title="proxyTestDisplay(row as PoolProxy)?.message || undefined">
+                  {{ proxyTestDisplay(row as PoolProxy)?.success
+                    ? `${proxyTestDisplay(row as PoolProxy)?.latency_ms ?? '-'}ms`
                     : t('admin.proxies.latencyFailed') }}
                 </span>
                 <span v-else class="text-sm text-gray-400">-</span>
-                <span v-if="proxyQualityResults[row.id]" class="text-xs text-gray-500 dark:text-gray-400"
-                  :title="proxyQualityResults[row.id].summary">
+                <span v-if="proxyQualityDisplay(row as PoolProxy)" class="text-xs text-gray-500 dark:text-gray-400"
+                  :title="proxyQualityDisplay(row as PoolProxy)?.summary || undefined">
                   {{ t('admin.proxies.qualityInline', {
-                    grade: proxyQualityResults[row.id].grade,
-                    score: proxyQualityResults[row.id].score
+                    grade: proxyQualityDisplay(row as PoolProxy)?.grade || '-',
+                    score: proxyQualityDisplay(row as PoolProxy)?.score ?? '-'
                   }) }}
-                  <span class="badge ml-1" :class="overallQualityClass(proxyQualityResults[row.id])">
-                    {{ overallQualityLabel(proxyQualityResults[row.id]) }}
+                  <span class="badge ml-1"
+                    :class="qualityOverallStatusClass(proxyQualityDisplay(row as PoolProxy)?.status)">
+                    {{ qualityOverallStatusLabel(proxyQualityDisplay(row as PoolProxy)?.status) }}
                   </span>
                 </span>
               </div>
@@ -570,6 +571,15 @@ async function runProxyTest(id: number, notify: boolean) {
   try {
     const result = await api.testProxy(id)
     proxyTestResults.value = { ...proxyTestResults.value, [id]: result }
+    const proxy = proxies.value.find(item => item.id === id)
+    if (proxy) {
+      proxy.latency_status = result.success ? 'success' : 'failed'
+      proxy.latency_ms = result.latency_ms ?? null
+      proxy.latency_message = result.message
+      proxy.ip_address = result.ip_address
+      proxy.country = result.country
+      proxy.country_code = result.country_code
+    }
     if (notify) {
       if (result.success) {
         app.showSuccess(result.latency_ms
@@ -584,6 +594,12 @@ async function runProxyTest(id: number, notify: boolean) {
     const message = (error as { response?: { data?: { detail?: string } } }).response?.data?.detail
       || t('admin.proxies.failedToTest')
     proxyTestResults.value = { ...proxyTestResults.value, [id]: { success: false, message } }
+    const proxy = proxies.value.find(item => item.id === id)
+    if (proxy) {
+      proxy.latency_status = 'failed'
+      proxy.latency_ms = null
+      proxy.latency_message = message
+    }
     if (notify) app.showError(message)
     return null
   } finally {
@@ -638,6 +654,36 @@ function qualityStatusLabel(status: string) {
   return t('admin.proxies.qualityStatusFail')
 }
 
+function proxyTestDisplay(proxy: PoolProxy) {
+  const latest = proxyTestResults.value[proxy.id]
+  if (latest) return latest
+  if (!proxy.latency_status) return null
+  return {
+    success: proxy.latency_status === 'success',
+    latency_ms: proxy.latency_ms,
+    message: proxy.latency_message
+  }
+}
+
+function proxyQualityDisplay(proxy: PoolProxy) {
+  const latest = proxyQualityResults.value[proxy.id]
+  if (latest) {
+    return {
+      grade: latest.grade,
+      score: latest.score,
+      summary: latest.summary,
+      status: overallQualityStatus(latest)
+    }
+  }
+  if (proxy.quality_checked == null) return null
+  return {
+    grade: proxy.quality_grade || '-',
+    score: proxy.quality_score ?? '-',
+    summary: proxy.quality_summary || '',
+    status: proxy.quality_status || 'failed'
+  }
+}
+
 function overallQualityStatus(result: ProxyQualityCheckResult) {
   if (result.challenge_count > 0) return 'challenge'
   if (result.failed_count > 0) return 'failed'
@@ -645,15 +691,13 @@ function overallQualityStatus(result: ProxyQualityCheckResult) {
   return 'healthy'
 }
 
-function overallQualityClass(result: ProxyQualityCheckResult) {
-  const status = overallQualityStatus(result)
+function qualityOverallStatusClass(status?: string) {
   if (status === 'healthy') return 'badge-success'
   if (status === 'warn') return 'badge-warning'
   return 'badge-danger'
 }
 
-function overallQualityLabel(result: ProxyQualityCheckResult) {
-  const status = overallQualityStatus(result)
+function qualityOverallStatusLabel(status?: string) {
   if (status === 'healthy') return t('admin.proxies.qualityStatusHealthy')
   if (status === 'warn') return t('admin.proxies.qualityStatusWarn')
   if (status === 'challenge') return t('admin.proxies.qualityStatusChallenge')
@@ -680,6 +724,19 @@ async function runOneQualityCheck(proxy: PoolProxy, showReport: boolean) {
   try {
     const result = await api.checkProxyQuality(proxy.id)
     proxyQualityResults.value = { ...proxyQualityResults.value, [proxy.id]: result }
+    const baseStep = result.items.find(item => item.target === 'base_connectivity')
+    proxy.latency_status = baseStep?.status === 'pass' ? 'success' : 'failed'
+    proxy.latency_ms = result.base_latency_ms || null
+    proxy.latency_message = result.summary
+    proxy.ip_address = result.exit_ip
+    proxy.country = result.country
+    proxy.country_code = result.country_code
+    proxy.quality_status = overallQualityStatus(result)
+    proxy.quality_score = result.score
+    proxy.quality_grade = result.grade
+    proxy.quality_summary = result.summary
+    proxy.quality_checked = result.checked_at
+    proxy.latency_checked_at = new Date(result.checked_at * 1000).toISOString()
     if (showReport) {
       qualityReportProxy.value = proxy
       qualityReport.value = result
