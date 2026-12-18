@@ -540,13 +540,17 @@ function handleSelectionChange(keys: Array<string | number>) {
   setSelectedIds(keys.map(Number).filter(Number.isSafeInteger))
 }
 
+function selectedProxyIDs() {
+  return Array.from(new Set(selectedIds.value))
+    .filter(id => proxies.value.some(proxy => proxy.id === id))
+}
+
 function selectedProxyTargets() {
-  const ids = selectedIds.value.length
-    ? selectedIds.value
-    : filteredRows.value
-      .filter((row): row is PoolProxy => 'host' in row)
-      .map(proxy => proxy.id)
-  return Array.from(new Set(ids)).filter(id => proxies.value.some(proxy => proxy.id === id))
+  const selected = selectedProxyIDs()
+  if (selected.length) return selected
+  return filteredRows.value
+    .filter((row): row is PoolProxy => 'host' in row)
+    .map(proxy => proxy.id)
 }
 
 async function forEachConcurrent<T>(items: T[], concurrency: number, action: (item: T) => Promise<void>) {
@@ -803,8 +807,12 @@ function closeBatchGroupDialog() {
 }
 
 async function batchMoveProxies() {
-  const ids = selectedProxyTargets()
-  if (!ids.length || batchGrouping.value) return
+  if (batchGrouping.value) return
+  const ids = selectedProxyIDs()
+  if (!ids.length) {
+    closeBatchGroupDialog()
+    return
+  }
   if (ids.length > 5000) {
     app.showError(t('admin.proxies.batchMoveLimit'))
     return
@@ -827,7 +835,7 @@ async function batchMoveProxies() {
 }
 
 async function batchDeleteProxies() {
-  const ids = selectedProxyTargets()
+  const ids = selectedProxyIDs()
   if (!ids.length || batchDeleting.value) {
     showBatchDeleteDialog.value = false
     return

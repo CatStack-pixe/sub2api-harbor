@@ -867,6 +867,9 @@ func (h *PrivatePoolHandler) Proxies(c *gin.Context) {
 				}
 				item["latency_ms"] = info.LatencyMs
 				item["latency_message"] = info.Message
+				if !info.Success {
+					item["latency_message"] = "Proxy test failed"
+				}
 				item["ip_address"] = info.IPAddress
 				item["country"] = info.Country
 				item["country_code"] = info.CountryCode
