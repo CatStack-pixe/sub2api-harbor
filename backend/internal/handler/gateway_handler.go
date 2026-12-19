@@ -1481,12 +1481,17 @@ func (h *GatewayHandler) Models(c *gin.Context) {
 	}
 
 	// Get available models from account configurations for the selected group platform.
-	directory := h.gatewayService.GetAvailableModelDirectory(c.Request.Context(), groupID, platform)
-	availableModels := directory.ModelIDs
 	group := (*service.Group)(nil)
 	if apiKey != nil {
 		group = apiKey.Group
 	}
+	directory := h.gatewayService.GetAvailableModelDirectory(c.Request.Context(), groupID, platform)
+	if forcedPlatform, ok := middleware2.GetForcePlatformFromContext(c); ok &&
+		group != nil && group.Platform == service.PlatformComposite &&
+		strings.TrimSpace(forcedPlatform) != "" {
+		directory = h.gatewayService.GetAvailableModelDirectoryForExactPlatform(ctx, groupID, platform)
+	}
+	availableModels := directory.ModelIDs
 	if group != nil && group.RequestModelMappingEnabled() {
 		availableModels = groupRequestModelAliases(group)
 	}

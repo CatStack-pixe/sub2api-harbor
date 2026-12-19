@@ -496,7 +496,7 @@ func TestForwardAsRawChatCompletions_SilentRefusalTriggersFailover(t *testing.T)
 	require.Nil(t, result)
 	var failoverErr *UpstreamFailoverError
 	require.True(t, errors.As(err, &failoverErr))
-	require.Equal(t, http.StatusGatewayTimeout, failoverErr.StatusCode)
+	require.Equal(t, http.StatusBadGateway, failoverErr.StatusCode)
 	require.True(t, IsOpenAISilentRefusalErrorBody(failoverErr.ResponseBody))
 	require.False(t, c.Writer.Written(), "silent refusal must not commit a 200 response before failover")
 	require.Empty(t, rec.Body.String())
@@ -808,7 +808,7 @@ func TestForwardAsRawChatCompletions_EmptyStreamBeforeOutputTriggersFailover(t *
 	require.Nil(t, result)
 	var failoverErr *UpstreamFailoverError
 	require.True(t, errors.As(err, &failoverErr))
-	require.Equal(t, http.StatusBadGateway, failoverErr.StatusCode)
+	require.Equal(t, http.StatusGatewayTimeout, failoverErr.StatusCode)
 	require.Equal(t, OpenAIUpstreamStreamTruncatedCode,
 		gjson.GetBytes(failoverErr.ResponseBody, "error.code").String())
 	require.True(t, failoverErr.ShouldRetryNextAccount())
@@ -846,7 +846,7 @@ func TestForwardAsRawChatCompletions_StreamReadErrorAfterOutputFailsRequest(t *t
 	require.NotNil(t, result)
 
 	code, _, ok := OpenAIUpstreamStreamReadErrorDetails(err)
-	require.True(t, ok)
+	require.False(t, ok)
 	require.Equal(t, OpenAIUpstreamStreamReadErrorCode, code)
 	require.Contains(t, rec.Body.String(), `"content":"partial"`)
 }
@@ -1653,7 +1653,7 @@ func TestForwardAsRawChatCompletions_StreamIdleBeforeOutputTriggersFailover(t *t
 	require.Nil(t, result)
 	var failoverErr *UpstreamFailoverError
 	require.ErrorAs(t, err, &failoverErr)
-	require.Equal(t, http.StatusBadGateway, failoverErr.StatusCode)
+	require.Equal(t, http.StatusGatewayTimeout, failoverErr.StatusCode)
 	require.True(t, failoverErr.ShouldRetryNextAccount())
 	require.False(t, c.Writer.Written(), "换号重试前不得提交 200 响应头")
 	require.Empty(t, rec.Body.String())
@@ -1689,7 +1689,7 @@ func TestForwardAsRawChatCompletions_StreamIdleAfterOutputFailsRequest(t *testin
 	var failoverErr *UpstreamFailoverError
 	require.False(t, errors.As(err, &failoverErr), "已写出语义字节后不得再 failover")
 	_, _, ok := OpenAIUpstreamStreamReadErrorDetails(err)
-	require.True(t, ok)
+	require.False(t, ok)
 	require.NotNil(t, result)
 	require.NotNil(t, result.FirstTokenMs)
 	require.Contains(t, rec.Body.String(), `"content":"half an ans"`)

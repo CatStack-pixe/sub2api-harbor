@@ -1692,6 +1692,12 @@ func (s *GatewayService) GetAvailableModelDirectory(ctx context.Context, groupID
 	return s.getAvailableModelDirectory(ctx, groupID, platform, false)
 }
 
+// GetAvailableModelDirectoryForExactPlatform returns a model directory built
+// only from accounts whose concrete platform matches the requested platform.
+func (s *GatewayService) GetAvailableModelDirectoryForExactPlatform(ctx context.Context, groupID *int64, platform string) AvailableModelDirectory {
+	return s.getAvailableModelDirectory(ctx, groupID, platform, true)
+}
+
 // GetAvailableModelsForExactPlatform returns model mappings from accounts whose
 // concrete platform exactly matches the requested platform. Composite model
 // listing uses this to keep each platform's defaults and mappings isolated

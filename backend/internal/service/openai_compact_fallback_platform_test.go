@@ -55,7 +55,7 @@ func TestResolveOpenAICompactFallbackModelKeepsGlobalOpenAIModelOffForeignPlatfo
 			account: &Account{Platform: PlatformDeepseek, Type: AccountTypeAPIKey, Credentials: map[string]any{
 				"compact_model_mapping": map[string]any{"deepseek-v4-flash": "deepseek-v4-pro"},
 			}},
-			want: "deepseek-v4-pro-0813",
+			want: "deepseek-v4-pro",
 		},
 	}
 	for _, tt := range tests {

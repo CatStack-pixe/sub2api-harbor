@@ -740,6 +740,7 @@ func (s *OpenAIGatewayService) calculateOpenAIRecordUsageCost(
 			gid := apiKey.Group.ID
 			return s.billingService.CalculateCostUnified(CostInput{
 				Ctx: ctx, Model: billingModel, GroupID: &gid, Group: apiKey.Group,
+				Tokens: result.Usage.billingUsageTokens(),
 				UsageUnits: result.AudioUsage.DurationOrUnits, SizeTier: result.AudioUsage.Mode,
 				RateMultiplier: webSearchMultiplier, Resolver: s.resolver, Resolved: resolved, PricingAt: pricingAt,
 				ReasoningEffort: optionalStringValue(result.ReasoningEffort),
@@ -1085,6 +1086,7 @@ func (s *OpenAIGatewayService) calculateOpenAIImageCost(
 		gid := apiKey.Group.ID
 		cost, err := s.billingService.CalculateCostUnified(CostInput{
 			Ctx: ctx, Model: billingModel, GroupID: &gid, Group: apiKey.Group,
+			Tokens: result.Usage.billingUsageTokens(),
 			RequestCount: result.ImageCount, SizeTier: sizeTier,
 			RateMultiplier: multiplier, Resolver: s.resolver, Resolved: resolved, PricingAt: pricingAt,
 			ReasoningEffort: optionalStringValue(result.ReasoningEffort),
@@ -1112,6 +1114,7 @@ func (s *OpenAIGatewayService) calculateOpenAIImageCost(
 			Model:           billingModel,
 			GroupID:         &gid,
 			Group:           apiKey.Group,
+			Tokens:          result.Usage.billingUsageTokens(),
 			RequestCount:    result.ImageCount,
 			SizeTier:        sizeTier,
 			PricingAt:       pricingAt,
@@ -1148,6 +1151,7 @@ func (s *OpenAIGatewayService) calculateOpenAIVideoCost(
 		gid := apiKey.Group.ID
 		cost, err := s.billingService.CalculateCostUnified(CostInput{
 			Ctx: ctx, Model: billingModel, GroupID: &gid, Group: apiKey.Group,
+			Tokens: result.Usage.billingUsageTokens(),
 			UsageUnits: float64(videoCount * durationSeconds), SizeTier: resolution,
 			RateMultiplier: multiplier, Resolver: s.resolver, Resolved: resolved, PricingAt: pricingAt,
 			ReasoningEffort: optionalStringValue(result.ReasoningEffort),
@@ -1180,6 +1184,7 @@ func (s *OpenAIGatewayService) calculateOpenAIVideoCost(
 			Model:           billingModel,
 			GroupID:         &gid,
 			Group:           apiKey.Group,
+			Tokens:          result.Usage.billingUsageTokens(),
 			RequestCount:    videoCount,
 			UsageUnits:      units,
 			SizeTier:        resolution,
@@ -1312,6 +1317,9 @@ func (s *OpenAIGatewayService) resolveOpenAIChannelPricingAt(
 ) *ResolvedPricing {
 	if s.resolver == nil || apiKey == nil || apiKey.Group == nil {
 		return nil
+	}
+	if pricingAt.IsZero() {
+		pricingAt = timezone.Now()
 	}
 	gid := apiKey.Group.ID
 	resolved := s.resolver.Resolve(ctx, PricingInput{
