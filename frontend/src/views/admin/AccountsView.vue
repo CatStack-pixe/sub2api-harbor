@@ -363,6 +363,22 @@
                 <span v-if="row.proxy.country_code" class="text-xs text-gray-500 dark:text-gray-400">
                   ({{ row.proxy.country_code }})
                 </span>
+                <span
+                  v-if="row.proxy.latency_status === 'failed'"
+                  class="badge badge-danger"
+                  :title="row.proxy.latency_message || undefined"
+                >
+                  {{ t('admin.proxies.latencyFailed') }}
+                </span>
+                <span
+                  v-else-if="typeof row.proxy.latency_ms === 'number'"
+                  :class="['badge', row.proxy.latency_ms < 200 ? 'badge-success' : 'badge-warning']"
+                  :title="row.proxy.latency_checked_at
+                    ? t('admin.proxies.lastCheckedAt', { time: formatDateTime(row.proxy.latency_checked_at) })
+                    : undefined"
+                >
+                  {{ row.proxy.latency_ms }}ms
+                </span>
               </div>
               <span v-else class="text-sm text-gray-400 dark:text-dark-500">-</span>
               <div v-if="row.proxy && row.proxy.expires_at" class="flex items-center gap-2 text-xs">
@@ -1602,7 +1618,10 @@ const refreshAccountsIncrementally = async () => {
     }
     upstreamBillingNow.value = Date.now()
 
-    await refreshTodayStatsBatch()
+    await Promise.all([
+      refreshTodayStatsBatch(),
+      loadProxies()
+    ])
   } catch (error) {
     console.error('Auto refresh failed:', error)
   } finally {
@@ -1611,7 +1630,7 @@ const refreshAccountsIncrementally = async () => {
 }
 
 const handleManualRefresh = async () => {
-  await Promise.all([load(), loadUpstreamBillingProbeGlobalState()])
+  await Promise.all([load(), loadProxies(), loadUpstreamBillingProbeGlobalState()])
   // Force usage cells to refetch /usage on explicit user refresh.
   usageManualRefreshToken.value += 1
 }
