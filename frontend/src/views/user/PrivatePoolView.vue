@@ -847,8 +847,12 @@ function handleSelectionChange(keys: Array<string | number>) {
 }
 
 function selectedProxyIDs() {
-  return Array.from(new Set(selectedIds.value))
-    .filter(id => proxies.value.some(proxy => proxy.id === id))
+  const availableProxyIDs = new Set(
+    (kind.value === 'proxies' ? rows.value : proxies.value)
+      .filter((row): row is PoolProxy => 'host' in row)
+      .map(proxy => proxy.id)
+  )
+  return Array.from(new Set(selectedIds.value)).filter(id => availableProxyIDs.has(id))
 }
 
 function selectedProxyTargets() {
