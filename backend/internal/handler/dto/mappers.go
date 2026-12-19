@@ -551,6 +551,10 @@ func ProxyFromService(p *service.Proxy) *Proxy {
 		ExpiryWarnDays: p.ExpiryWarnDays,
 		ProxyGroupID:   p.ProxyGroupID,
 		ProxyGroupName: p.ProxyGroupName,
+		LatencyMs:      p.LatencyMs,
+		LatencyStatus:  p.LatencyStatus,
+		LatencyMessage: p.LatencyMessage,
+		LatencyChecked: p.LatencyChecked,
 	}
 }
 

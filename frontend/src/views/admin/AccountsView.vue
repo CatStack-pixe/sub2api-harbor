@@ -364,21 +364,27 @@
                   ({{ row.proxy.country_code }})
                 </span>
                 <span
-                  v-if="row.proxy.latency_status === 'failed'"
+                  v-if="accountProxyLatency(row.proxy)?.latency_status === 'failed'"
                   class="badge badge-danger"
-                  :title="row.proxy.latency_message || undefined"
+                  :title="accountProxyLatency(row.proxy)?.latency_message || undefined"
                 >
                   {{ t('admin.proxies.latencyFailed') }}
                 </span>
                 <span
-                  v-else-if="typeof row.proxy.latency_ms === 'number'"
-                  :class="['badge', row.proxy.latency_ms < 200 ? 'badge-success' : 'badge-warning']"
-                  :title="row.proxy.latency_checked_at
-                    ? t('admin.proxies.lastCheckedAt', { time: formatDateTime(row.proxy.latency_checked_at) })
+                  v-else-if="typeof accountProxyLatency(row.proxy)?.latency_ms === 'number'"
+                  :class="[
+                    'badge',
+                    accountProxyLatency(row.proxy)!.latency_ms! < 200 ? 'badge-success' : 'badge-warning'
+                  ]"
+                  :title="accountProxyLatency(row.proxy)?.latency_checked_at
+                    ? t('admin.proxies.lastCheckedAt', {
+                      time: formatDateTime(accountProxyLatency(row.proxy)!.latency_checked_at!)
+                    })
                     : undefined"
                 >
-                  {{ row.proxy.latency_ms }}ms
+                  {{ accountProxyLatency(row.proxy)!.latency_ms }}ms
                 </span>
+                <span v-else class="text-xs text-gray-400 dark:text-gray-500">-</span>
               </div>
               <span v-else class="text-sm text-gray-400 dark:text-dark-500">-</span>
               <div v-if="row.proxy && row.proxy.expires_at" class="flex items-center gap-2 text-xs">
@@ -598,6 +604,11 @@ const appStore = useAppStore()
 const authStore = useAuthStore()
 
 const proxies = ref<AccountProxy[]>([])
+const proxiesByID = computed(() => new Map(proxies.value.map(proxy => [proxy.id, proxy])))
+const accountProxyLatency = (proxy?: AccountProxy | null): AccountProxy | undefined => {
+  if (!proxy) return undefined
+  return proxiesByID.value.get(proxy.id) ?? proxy
+}
 const groups = ref<AdminGroup[]>([])
 const groupsByID = computed(() => new Map(groups.value.map(group => [group.id, group])))
 const accountGroupsForRow = (account: Pick<AccountListItem, 'group_ids'>): AdminGroup[] => {
@@ -691,7 +702,6 @@ watch([showCreate, showEdit, showBulkEdit], (open: boolean[], wasOpen: boolean[]
 // remaining items, so refresh counts on every successful creation too.
 const handleAccountsCreated = (): void => {
   void reload()
-  void loadProxies()
 }
 
 const edAcc = ref<Account | null>(null)
@@ -1291,7 +1301,7 @@ const load = async (options: AccountLoadOptions = {}) => {
   resetAutoRefreshCache()
   pendingTodayStatsRefresh.value = false
   requestParams.lite = '1'
-  await baseLoad()
+  await Promise.all([baseLoad(), loadProxies()])
   if (options.refreshTodayStats !== false) await refreshTodayStatsBatch()
 }
 
@@ -1300,7 +1310,7 @@ const reload = async () => {
   hasPendingListSync.value = false
   resetAutoRefreshCache()
   pendingTodayStatsRefresh.value = false
-  await baseReload()
+  await Promise.all([baseReload(), loadProxies()])
   await refreshTodayStatsBatch()
 }
 
@@ -1437,6 +1447,7 @@ const debouncedReload = () => {
   resetAutoRefreshCache()
   pendingTodayStatsRefresh.value = true
   baseDebouncedReload()
+  void loadProxies()
 }
 
 const handlePageChange = (page: number) => {
@@ -1445,6 +1456,7 @@ const handlePageChange = (page: number) => {
   resetAutoRefreshCache()
   pendingTodayStatsRefresh.value = true
   baseHandlePageChange(page)
+  void loadProxies()
 }
 
 const handlePageSizeChange = (size: number) => {
@@ -1453,6 +1465,7 @@ const handlePageSizeChange = (size: number) => {
   resetAutoRefreshCache()
   pendingTodayStatsRefresh.value = true
   baseHandlePageSizeChange(size)
+  void loadProxies()
 }
 
 const handleSort = (key: string, order: AccountSortOrder) => {
@@ -2749,8 +2762,7 @@ onMounted(async () => {
 
   load()
   loadUpstreamBillingProbeGlobalState()
-  const [, groupsResult] = await Promise.allSettled([
-    loadProxies(),
+  const [groupsResult] = await Promise.allSettled([
     adminAPI.groups.getAll()
   ])
   if (groupsResult.status === 'fulfilled') {
