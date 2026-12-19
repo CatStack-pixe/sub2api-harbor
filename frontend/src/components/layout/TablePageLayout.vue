@@ -1,5 +1,5 @@
 <template>
-  <div class="table-page-layout" :class="{ 'mobile-mode': isMobile }">
+  <div class="table-page-layout" :class="{ 'mobile-mode': isMobile, 'content-height': props.contentHeight }">
     <!-- 固定区域：操作按钮 -->
     <div v-if="$slots.actions" class="layout-section-fixed">
       <slot name="actions" />
@@ -26,6 +26,14 @@
 
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted } from 'vue'
+
+interface Props {
+  contentHeight?: boolean
+}
+
+const props = withDefaults(defineProps<Props>(), {
+  contentHeight: false
+})
 
 const isMobile = ref(false)
 
@@ -98,6 +106,23 @@ onUnmounted(() => {
 
 .table-page-layout.mobile-mode .layout-section-scrollable {
   @apply flex-none min-h-fit;
+}
+
+.table-page-layout.mobile-mode,
+.table-page-layout.content-height {
+  height: auto;
+}
+
+.table-page-layout.content-height .layout-section-scrollable {
+  @apply flex-none min-h-fit;
+}
+
+.table-page-layout.content-height .table-scroll-container {
+  @apply h-auto overflow-visible;
+}
+
+.table-page-layout.content-height :deep(.table-wrapper) {
+  @apply overflow-visible;
 }
 
 .table-page-layout.mobile-mode .table-scroll-container :deep(table) {
