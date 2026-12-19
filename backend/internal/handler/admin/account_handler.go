@@ -685,6 +685,7 @@ func (h *AccountHandler) List(c *gin.Context) {
 		response.ErrorFrom(c, err)
 		return
 	}
+	h.attachAccountProxyLatency(c.Request.Context(), accounts)
 	owners := resourceOwnersForPage(c.Request.Context(), h.adminService, accounts, func(a *service.Account) *int64 { return a.OwnerUserID })
 	if len(accounts) > 0 {
 		accountPointers := make([]*service.Account, len(accounts))
@@ -887,6 +888,55 @@ func (h *AccountHandler) List(c *gin.Context) {
 	}
 
 	response.Paginated(c, result, total, page, pageSize)
+}
+
+func (h *AccountHandler) attachAccountProxyLatency(ctx context.Context, accounts []service.Account) {
+	proxyIDs := make([]int64, 0, len(accounts))
+	seen := make(map[int64]struct{}, len(accounts))
+	for i := range accounts {
+		if accounts[i].Proxy == nil {
+			continue
+		}
+		if _, ok := seen[accounts[i].Proxy.ID]; ok {
+			continue
+		}
+		seen[accounts[i].Proxy.ID] = struct{}{}
+		proxyIDs = append(proxyIDs, accounts[i].Proxy.ID)
+	}
+	if len(proxyIDs) == 0 {
+		return
+	}
+
+	latencyReader, ok := any(h.adminService).(interface {
+		GetProxyLatencies(context.Context, []int64) (map[int64]*service.ProxyLatencyInfo, error)
+	})
+	if !ok {
+		return
+	}
+	latencies, err := latencyReader.GetProxyLatencies(ctx, proxyIDs)
+	if err != nil {
+		return
+	}
+	for i := range accounts {
+		if accounts[i].Proxy == nil {
+			continue
+		}
+		info := latencies[accounts[i].Proxy.ID]
+		if info == nil {
+			continue
+		}
+		if info.Success {
+			accounts[i].Proxy.LatencyStatus = "success"
+			accounts[i].Proxy.LatencyMs = info.LatencyMs
+		} else {
+			accounts[i].Proxy.LatencyStatus = "failed"
+		}
+		accounts[i].Proxy.LatencyMessage = info.Message
+		if !info.UpdatedAt.IsZero() {
+			checkedAt := info.UpdatedAt
+			accounts[i].Proxy.LatencyChecked = &checkedAt
+		}
+	}
 }
 
 func buildAccountsListETag[T any](

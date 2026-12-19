@@ -467,6 +467,10 @@ type Proxy struct {
 	ExpiryWarnDays int        `json:"expiry_warn_days"`
 	ProxyGroupID   *int64     `json:"proxy_group_id"`
 	ProxyGroupName string     `json:"proxy_group_name"`
+	LatencyMs      *int64     `json:"latency_ms,omitempty"`
+	LatencyStatus  string     `json:"latency_status,omitempty"`
+	LatencyMessage string     `json:"latency_message,omitempty"`
+	LatencyChecked *time.Time `json:"latency_checked_at,omitempty"`
 }
 
 type ProxyGroup struct {

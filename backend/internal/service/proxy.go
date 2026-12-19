@@ -31,6 +31,10 @@ type Proxy struct {
 	ExpiryWarnDays int
 	ProxyGroupID   *int64
 	ProxyGroupName string
+	LatencyMs      *int64
+	LatencyStatus  string
+	LatencyMessage string
+	LatencyChecked *time.Time
 }
 
 func (p *Proxy) IsActive() bool {
