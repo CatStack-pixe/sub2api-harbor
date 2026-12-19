@@ -504,6 +504,7 @@ func TestForwardAsAnthropic_ForceChatCompletionsServiceTierReconciliation(t *tes
 		stream            bool
 		readErr           bool
 		ignoreDefaultDown bool
+		wantObservedTier  string // "" means the observer saw no upstream service_tier
 		wantBilledTier    string // "" means standard (nil log.ServiceTier)
 	}{
 		{
@@ -517,6 +518,7 @@ func TestForwardAsAnthropic_ForceChatCompletionsServiceTierReconciliation(t *tes
 			inboundTier:       "flex",
 			upstreamTierField: `"service_tier":"default",`,
 			stream:            false,
+			wantObservedTier:  "default",
 			wantBilledTier:    "",
 		},
 		{
@@ -525,6 +527,7 @@ func TestForwardAsAnthropic_ForceChatCompletionsServiceTierReconciliation(t *tes
 			upstreamTierField: `"service_tier":"default",`,
 			stream:            false,
 			ignoreDefaultDown: true,
+			wantObservedTier:  "default",
 			wantBilledTier:    "",
 		},
 		{
@@ -532,6 +535,7 @@ func TestForwardAsAnthropic_ForceChatCompletionsServiceTierReconciliation(t *tes
 			inboundTier:       "flex",
 			upstreamTierField: `"service_tier":"priority",`,
 			stream:            false,
+			wantObservedTier:  "priority",
 			wantBilledTier:    "",
 		},
 		{
@@ -551,6 +555,7 @@ func TestForwardAsAnthropic_ForceChatCompletionsServiceTierReconciliation(t *tes
 			inboundTier:       "priority",
 			upstreamTierField: `"service_tier":"flex",`,
 			stream:            false,
+			wantObservedTier:  "flex",
 			wantBilledTier:    "flex",
 		},
 		{
@@ -558,6 +563,7 @@ func TestForwardAsAnthropic_ForceChatCompletionsServiceTierReconciliation(t *tes
 			inboundTier:       "flex",
 			upstreamTierField: `"service_tier":"default",`,
 			stream:            true,
+			wantObservedTier:  "default",
 			wantBilledTier:    "",
 		},
 		{
@@ -572,6 +578,7 @@ func TestForwardAsAnthropic_ForceChatCompletionsServiceTierReconciliation(t *tes
 			upstreamTierField: `"service_tier":"default",`,
 			stream:            true,
 			readErr:           true,
+			wantObservedTier:  "default",
 			wantBilledTier:    "",
 		},
 	}
@@ -636,8 +643,14 @@ func TestForwardAsAnthropic_ForceChatCompletionsServiceTierReconciliation(t *tes
 			require.NotNil(t, result)
 			require.False(t, gjson.GetBytes(upstream.lastBody, "service_tier").Exists(),
 				"converted Chat Completions body should not carry service_tier")
-			require.Nil(t, result.ServiceTier,
-				"outbound ServiceTier should reflect the serialized chat body")
+			if tc.wantObservedTier == "" {
+				require.Nil(t, result.ServiceTier,
+					"ServiceTier should be nil when the observer saw no upstream tier")
+			} else {
+				require.NotNil(t, result.ServiceTier)
+				require.Equal(t, tc.wantObservedTier, *result.ServiceTier,
+					"ServiceTier should reflect the observer's upstream tier")
+			}
 
 			usageRepo := &openAIRecordUsageLogRepoStub{inserted: true}
 			userRepo := &openAIRecordUsageUserRepoStub{}

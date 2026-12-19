@@ -1526,9 +1526,9 @@ func (h *GatewayHandler) Models(c *gin.Context) {
 		return
 	}
 
-	availableModels = filter.FilterIDs(filterAPIKeyModels(apiKey, availableModels))
+	filteredModels := filter.FilterIDs(filterAPIKeyModels(apiKey, availableModels))
 	if len(availableModels) > 0 || (domain.UsesOpenAIGateway(platform) && availableModels != nil) {
-		writeModelsList(c, platform, availableModels)
+		writeModelsList(c, platform, filteredModels)
 		return
 	}
 
@@ -1597,11 +1597,16 @@ func (h *GatewayHandler) CodexModels(c *gin.Context) {
 	if value, exists := middleware2.GetForcePlatformFromContext(c); exists {
 		forcedPlatform = strings.TrimSpace(value)
 	}
-	modelIDs, directory := h.codexModelIDsForGroup(c.Request.Context(), apiKey.Group, forcedPlatform)
+	ctx := c.Request.Context()
+	if forcedPlatform != "" {
+		ctx = context.WithValue(ctx, ctxkey.ForcePlatform, forcedPlatform)
+	}
+	modelIDs, directory := h.codexModelIDsForGroup(ctx, apiKey.Group, forcedPlatform)
 	modelIDs = filterAPIKeyModels(apiKey, service.FilterCodexModelIDsForGroup(modelIDs, apiKey.Group))
+	modelIDs = h.gatewayService.CodexChannelModelFilter(ctx, &apiKey.Group.ID).FilterIDs(modelIDs)
 	modelIDs = directory.FilterRetiredModelsForGroup(modelIDs, apiKey.Group)
 	body, err := h.gatewayService.BuildCodexModelsManifestForDirectory(
-		c.Request.Context(),
+		ctx,
 		apiKey.Group,
 		forcedPlatform,
 		modelIDs,

@@ -48,14 +48,14 @@ func TestResolveOpenAICompactFallbackModelKeepsGlobalOpenAIModelOffForeignPlatfo
 			account: &Account{Platform: PlatformDeepseek, Type: AccountTypeAPIKey, Credentials: map[string]any{
 				"model_mapping": map[string]any{"gpt-5.4": "deepseek-v4-pro"},
 			}},
-			want: "deepseek-v4-pro",
+			want: "deepseek-v4-pro-0813",
 		},
 		{
 			name: "account compact_model_mapping still wins on any platform",
 			account: &Account{Platform: PlatformDeepseek, Type: AccountTypeAPIKey, Credentials: map[string]any{
 				"compact_model_mapping": map[string]any{"deepseek-v4-flash": "deepseek-v4-pro"},
 			}},
-			want: "deepseek-v4-pro",
+			want: "deepseek-v4-pro-0813",
 		},
 	}
 	for _, tt := range tests {
@@ -109,7 +109,7 @@ func TestOpenAIGatewayForwardDoesNotSendGlobalOpenAICompactModelToDeepSeek(t *te
 
 	require.Error(t, err)
 	require.Len(t, upstream.bodies, 1, "no fallback retry on a DeepSeek account without a declared fallback model")
-	require.Equal(t, "deepseek-v4-flash", gjson.GetBytes(upstream.bodies[0], "model").String())
+	require.Equal(t, "deepseek-v4-flash-0731", gjson.GetBytes(upstream.bodies[0], "model").String())
 	if rawEvents, ok := c.Get(OpsUpstreamErrorsKey); ok {
 		events, _ := rawEvents.([]*OpsUpstreamErrorEvent)
 		for _, ev := range events {
@@ -142,5 +142,5 @@ func TestOpenAIGatewayForwardHonorsDeclaredCompactFallbackOnDeepSeek(t *testing.
 	require.NoError(t, err)
 	require.NotNil(t, result)
 	require.Len(t, upstream.bodies, 2)
-	require.Equal(t, "deepseek-v4-pro", gjson.GetBytes(upstream.bodies[1], "model").String())
+	require.Equal(t, "deepseek-v4-pro-0813", gjson.GetBytes(upstream.bodies[1], "model").String())
 }

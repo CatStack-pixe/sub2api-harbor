@@ -10,7 +10,7 @@ func TestLoad_DefaultNonStreamClientDisconnectTimeout(t *testing.T) {
 	resetViperWithJWTSecret(t)
 	cfg, err := Load()
 	require.NoError(t, err)
-	require.Equal(t, 1800, cfg.Gateway.NonStreamClientDisconnectTimeout)
+	require.Equal(t, 0, cfg.Gateway.NonStreamClientDisconnectTimeout)
 	// 流式的后台存活时间不受影响。
 	require.Equal(t, 180, cfg.Gateway.StreamDataIntervalTimeout)
 }

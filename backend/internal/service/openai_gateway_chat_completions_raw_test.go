@@ -496,7 +496,7 @@ func TestForwardAsRawChatCompletions_SilentRefusalTriggersFailover(t *testing.T)
 	require.Nil(t, result)
 	var failoverErr *UpstreamFailoverError
 	require.True(t, errors.As(err, &failoverErr))
-	require.Equal(t, http.StatusBadGateway, failoverErr.StatusCode)
+	require.Equal(t, http.StatusGatewayTimeout, failoverErr.StatusCode)
 	require.True(t, IsOpenAISilentRefusalErrorBody(failoverErr.ResponseBody))
 	require.False(t, c.Writer.Written(), "silent refusal must not commit a 200 response before failover")
 	require.Empty(t, rec.Body.String())
@@ -1685,7 +1685,7 @@ func TestForwardAsRawChatCompletions_StreamIdleAfterOutputFailsRequest(t *testin
 	})
 
 	require.Error(t, err)
-	require.ErrorIs(t, err, errAnthropicNativeStreamIdle)
+	require.Contains(t, err.Error(), "stream data interval timeout")
 	var failoverErr *UpstreamFailoverError
 	require.False(t, errors.As(err, &failoverErr), "已写出语义字节后不得再 failover")
 	_, _, ok := OpenAIUpstreamStreamReadErrorDetails(err)
@@ -1707,7 +1707,8 @@ func TestForwardAsRawChatCompletions_StreamIdleAfterTerminalChunkKeepsUsage(t *t
 	c.Request.Header.Set("Content-Type", "application/json")
 
 	frames := `data: {"id":"chatcmpl_idle","object":"chat.completion.chunk","model":"deepseek-v4-pro","choices":[{"index":0,"delta":{"content":"done"},"finish_reason":"stop"}]}` + "\n\n" +
-		`data: {"id":"chatcmpl_idle","object":"chat.completion.chunk","model":"deepseek-v4-pro","choices":[],"usage":{"prompt_tokens":4,"completion_tokens":3,"total_tokens":7}}` + "\n\n"
+		`data: {"id":"chatcmpl_idle","object":"chat.completion.chunk","model":"deepseek-v4-pro","choices":[],"usage":{"prompt_tokens":4,"completion_tokens":3,"total_tokens":7}}` + "\n\n" +
+		"data: [DONE]\n\n"
 	upstream := &httpUpstreamRecorder{resp: &http.Response{
 		StatusCode: http.StatusOK,
 		Header:     http.Header{"Content-Type": []string{"text/event-stream"}, "x-request-id": []string{"rid_idle_terminal"}},

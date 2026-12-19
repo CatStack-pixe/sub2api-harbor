@@ -570,7 +570,7 @@ gateway:
   # The upstream response-header wait (response_header_timeout) still applies.
   # 非流式请求（Anthropic 网关）客户端断开后继续等待上游并照常计费的上限（秒），0=断开即取消；
   # 等待上游响应头仍受 response_header_timeout 约束。
-  non_stream_client_disconnect_timeout: 1800
+  non_stream_client_disconnect_timeout: 0
   # Stream keepalive interval (seconds), 0=disable
   # 流式 keepalive 间隔（秒），0=禁用
   stream_keepalive_interval: 10
