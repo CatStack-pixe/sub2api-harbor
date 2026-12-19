@@ -663,6 +663,11 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 	if videoHandled {
 		return
 	}
+	if videoRead && strings.TrimSpace(forwardModel) != "" {
+		// Video bridge account selection must use the channel-mapped upstream
+		// model, while the response bridge continues to restore the public alias.
+		routingModel = forwardModel
+	}
 
 	service.SetOpsLatencyMs(c, service.OpsAuthLatencyMsKey, time.Since(requestStart).Milliseconds())
 

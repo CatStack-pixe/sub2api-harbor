@@ -96,5 +96,5 @@ func TestAvailableModelDirectoryConcurrentRetirementFiltering(t *testing.T) {
 	for result := range results {
 		require.Equal(t, []string{"legacy-live"}, result)
 	}
-	require.False(t, directory.accounts[0].modelMappingCacheReady)
+	require.Nil(t, directory.accounts[0].modelMappingCache)
 }
