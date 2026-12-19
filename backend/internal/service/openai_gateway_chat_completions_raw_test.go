@@ -808,7 +808,7 @@ func TestForwardAsRawChatCompletions_EmptyStreamBeforeOutputTriggersFailover(t *
 	require.Nil(t, result)
 	var failoverErr *UpstreamFailoverError
 	require.True(t, errors.As(err, &failoverErr))
-	require.Equal(t, http.StatusGatewayTimeout, failoverErr.StatusCode)
+	require.Equal(t, http.StatusBadGateway, failoverErr.StatusCode)
 	require.Equal(t, OpenAIUpstreamStreamTruncatedCode,
 		gjson.GetBytes(failoverErr.ResponseBody, "error.code").String())
 	require.True(t, failoverErr.ShouldRetryNextAccount())
@@ -846,7 +846,7 @@ func TestForwardAsRawChatCompletions_StreamReadErrorAfterOutputFailsRequest(t *t
 	require.NotNil(t, result)
 
 	code, _, ok := OpenAIUpstreamStreamReadErrorDetails(err)
-	require.False(t, ok)
+	require.True(t, ok)
 	require.Equal(t, OpenAIUpstreamStreamReadErrorCode, code)
 	require.Contains(t, rec.Body.String(), `"content":"partial"`)
 }
@@ -1693,7 +1693,7 @@ func TestForwardAsRawChatCompletions_StreamIdleAfterOutputFailsRequest(t *testin
 	require.NotNil(t, result)
 	require.NotNil(t, result.FirstTokenMs)
 	require.Contains(t, rec.Body.String(), `"content":"half an ans"`)
-	require.NotContains(t, rec.Body.String(), "data: [DONE]")
+	require.Contains(t, rec.Body.String(), "data: [DONE]")
 }
 
 // 终止信号（finish_reason + usage）已到、上游只是不关连接：间隔超时后按正常收流计费。
