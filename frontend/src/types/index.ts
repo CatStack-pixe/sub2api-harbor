@@ -1689,6 +1689,7 @@ export interface OpenAIResponsesState {
 
 export interface CreateAccountRequest {
   name: string
+  owner_user_id?: number | null
   notes?: string | null
   platform: AccountPlatform
   type: AccountType
@@ -1844,6 +1845,7 @@ export interface CodexSessionImportRequest {
   content?: string
   contents?: string[]
   name?: string
+  owner_user_id?: number | null
   notes?: string | null
   group_ids?: number[]
   proxy_id?: number | null
@@ -1863,6 +1865,7 @@ export interface CodexSessionImportRequest {
 export interface OpenAICodexPATCreateRequest {
   access_token: string
   name?: string
+  owner_user_id?: number | null
   notes?: string | null
   group_ids?: number[]
   proxy_id?: number | null

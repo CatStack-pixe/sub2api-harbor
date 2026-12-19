@@ -146,6 +146,7 @@ func createAccountRecord(ctx context.Context, client *dbent.Client, account *ser
 
 	builder := client.Account.Create().
 		SetName(account.Name).
+		SetNillableOwnerUserID(account.OwnerUserID).
 		SetNillableNotes(account.Notes).
 		SetPlatform(account.Platform).
 		SetType(account.Type).

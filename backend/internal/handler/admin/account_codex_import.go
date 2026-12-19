@@ -25,6 +25,7 @@ type CodexSessionImportRequest struct {
 	Content                 string         `json:"content"`
 	Contents                []string       `json:"contents"`
 	Name                    string         `json:"name"`
+	OwnerUserID             *int64         `json:"owner_user_id"`
 	Notes                   *string        `json:"notes"`
 	GroupIDs                []int64        `json:"group_ids"`
 	ProxyID                 *int64         `json:"proxy_id"`
@@ -166,12 +167,21 @@ func (h *AccountHandler) importCodexSessions(ctx context.Context, req CodexSessi
 		Total: len(entries),
 		Items: make([]CodexSessionImportItem, 0, len(entries)),
 	}
+	if err := validateAccountOwnerResources(ctx, h.adminService, req.OwnerUserID, req.ProxyID, req.GroupIDs); err != nil {
+		return result, err
+	}
 
 	existingAccounts, err := h.listAccountsFiltered(ctx, service.PlatformOpenAI, service.AccountTypeOAuth, "", "", 0, "", "created_at", "desc")
 	if err != nil {
 		return result, err
 	}
-	index := buildCodexAccountIndex(existingAccounts)
+	ownerAccounts := make([]service.Account, 0, len(existingAccounts))
+	for i := range existingAccounts {
+		if sameOptionalUserID(existingAccounts[i].OwnerUserID, req.OwnerUserID) {
+			ownerAccounts = append(ownerAccounts, existingAccounts[i])
+		}
+	}
+	index := buildCodexAccountIndex(ownerAccounts)
 
 	updateExisting := true
 	if req.UpdateExisting != nil {
@@ -291,9 +301,41 @@ func (h *AccountHandler) importCodexSessions(ctx context.Context, req CodexSessi
 				AutoPauseOnExpired: autoPauseOnExpired,
 			}
 			if req.ProxyID != nil {
+				proxy, proxyErr := h.adminService.GetProxy(ctx, *req.ProxyID)
+				if proxyErr != nil {
+					result.Failed++
+					result.Items = append(result.Items, CodexSessionImportItem{Index: entry.Index, Name: accountName, Action: "failed", Message: proxyErr.Error()})
+					result.Errors = append(result.Errors, CodexSessionImportMessage{Index: entry.Index, Name: accountName, Message: proxyErr.Error()})
+					continue
+				}
+				if proxy == nil || !sameOptionalUserID(proxy.OwnerUserID, existing.OwnerUserID) {
+					result.Failed++
+					message := "account and proxy must belong to the same owner"
+					result.Items = append(result.Items, CodexSessionImportItem{Index: entry.Index, Name: accountName, Action: "failed", Message: message})
+					result.Errors = append(result.Errors, CodexSessionImportMessage{Index: entry.Index, Name: accountName, Message: message})
+					continue
+				}
 				updateInput.ProxyID = req.ProxyID
 			}
 			if len(req.GroupIDs) > 0 {
+				mismatchedGroup := false
+				for _, groupID := range req.GroupIDs {
+					group, groupErr := h.adminService.GetGroup(ctx, groupID)
+					if groupErr != nil || group == nil || !sameOptionalUserID(group.OwnerUserID, existing.OwnerUserID) {
+						result.Failed++
+						message := "account and group must belong to the same owner"
+						if groupErr != nil {
+							message = groupErr.Error()
+						}
+						result.Items = append(result.Items, CodexSessionImportItem{Index: entry.Index, Name: accountName, Action: "failed", Message: message})
+						result.Errors = append(result.Errors, CodexSessionImportMessage{Index: entry.Index, Name: accountName, Message: message})
+						mismatchedGroup = true
+						break
+					}
+				}
+				if mismatchedGroup {
+					continue
+				}
 				groupIDs := append([]int64(nil), req.GroupIDs...)
 				updateInput.GroupIDs = &groupIDs
 				updateInput.SkipMixedChannelCheck = skipMixedChannelCheck
@@ -333,6 +375,7 @@ func (h *AccountHandler) importCodexSessions(ctx context.Context, req CodexSessi
 		}
 
 		account, createErr := h.adminService.CreateAccount(ctx, &service.CreateAccountInput{
+			OwnerUserID:           req.OwnerUserID,
 			Name:                  accountName,
 			Notes:                 req.Notes,
 			Platform:              service.PlatformOpenAI,

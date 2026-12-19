@@ -301,6 +301,7 @@ func (s *adminServiceImpl) DuplicateAccount(ctx context.Context, id int64, actor
 		proxyID = source.ProxyFallbackOriginID
 	}
 	input := &CreateAccountInput{
+		OwnerUserID:           cloneAccountValuePointer(source.OwnerUserID),
 		Name:                  duplicateAccountName(source.Name),
 		Notes:                 cloneAccountValuePointer(source.Notes),
 		Platform:              source.Platform,
@@ -323,6 +324,11 @@ func (s *adminServiceImpl) DuplicateAccount(ctx context.Context, id int64, actor
 	}
 	if err := validateAccountGroupPlatforms(ctx, s.groupRepo, input.Platform, input.GroupIDs); err != nil {
 		return nil, err
+	}
+	if input.OwnerUserID != nil {
+		if err := s.validateAccountResourceOwnership(ctx, input, input.GroupIDs); err != nil {
+			return nil, err
+		}
 	}
 	accountExtra, err := normalizeOpenAILongContextBillingExtra(input.Platform, input.Extra)
 	if err != nil {
@@ -546,6 +552,7 @@ func buildAccountForCreate(input *CreateAccountInput, accountExtra map[string]an
 	delete(accountExtra, OpenCodeGoUsageSnapshotExtraKey)
 	accountExtra = prepareCodexFingerprintExtraForCreate(input.Platform, input.Type, accountExtra)
 	account := &Account{
+		OwnerUserID: input.OwnerUserID,
 		Name:        input.Name,
 		Notes:       normalizeAccountNotes(input.Notes),
 		Platform:    input.Platform,
@@ -674,12 +681,15 @@ func (s *adminServiceImpl) CreateAccount(ctx context.Context, input *CreateAccou
 		groups, err := s.groupRepo.ListActiveByPlatform(ctx, input.Platform)
 		if err == nil {
 			for _, g := range groups {
-				if g.Name == defaultGroupName {
+				if g.Name == defaultGroupName && sameAccountOwner(g.OwnerUserID, input.OwnerUserID) {
 					groupIDs = []int64{g.ID}
 					break
 				}
 			}
 		}
+	}
+	if err := s.validateAccountResourceOwnership(ctx, input, groupIDs); err != nil {
+		return nil, err
 	}
 
 	// 检查混合渠道风险（除非用户已确认）
@@ -718,15 +728,27 @@ func (s *adminServiceImpl) CreateAccount(ctx context.Context, input *CreateAccou
 	if err := s.ValidateAccountGroupBindings(ctx, groupIDs); err != nil {
 		return nil, err
 	}
-	if err := s.accountRepo.Create(ctx, account); err != nil {
-		return nil, err
-	}
-
-	// 绑定分组
 	if len(groupIDs) > 0 {
-		if err := s.accountRepo.BindGroups(ctx, account.ID, groupIDs); err != nil {
-			return nil, err
+		if creator, ok := s.accountRepo.(interface {
+			CreateWithAccountGroups(context.Context, *Account, []AccountGroup) error
+		}); ok {
+			groups := make([]AccountGroup, len(groupIDs))
+			for i, groupID := range groupIDs {
+				groups[i] = AccountGroup{GroupID: groupID, Priority: i + 1}
+			}
+			if err := creator.CreateWithAccountGroups(ctx, account, groups); err != nil {
+				return nil, err
+			}
+		} else {
+			if err := s.accountRepo.Create(ctx, account); err != nil {
+				return nil, err
+			}
+			if err := s.accountRepo.BindGroups(ctx, account.ID, groupIDs); err != nil {
+				return nil, err
+			}
 		}
+	} else if err := s.accountRepo.Create(ctx, account); err != nil {
+		return nil, err
 	}
 
 	AfterAccountCommit(ctx, func(_ context.Context) {
@@ -757,6 +779,51 @@ func (s *adminServiceImpl) CreateAccount(ctx context.Context, input *CreateAccou
 	})
 
 	return account, nil
+}
+
+func sameAccountOwner(left, right *int64) bool {
+	if left == nil || right == nil {
+		return left == nil && right == nil
+	}
+	return *left == *right
+}
+
+func (s *adminServiceImpl) validateAccountResourceOwnership(
+	ctx context.Context,
+	input *CreateAccountInput,
+	groupIDs []int64,
+) error {
+	if input.OwnerUserID != nil {
+		user, err := s.userRepo.GetByID(ctx, *input.OwnerUserID)
+		if err != nil || user == nil || user.Role != RoleUser || user.Status != StatusActive || !user.PrivatePoolEnabled {
+			return infraerrors.BadRequest("INVALID_ACCOUNT_OWNER", "selected account owner must be active with private pool enabled")
+		}
+		if input.ProxyID == nil {
+			return infraerrors.BadRequest("PRIVATE_ACCOUNT_PROXY_REQUIRED", "accounts assigned to a user must use one of that user's proxies")
+		}
+		if len(groupIDs) == 0 {
+			return infraerrors.BadRequest("PRIVATE_ACCOUNT_GROUP_REQUIRED", "accounts assigned to a user must belong to one of that user's groups")
+		}
+	}
+	if input.ProxyID != nil {
+		proxy, err := s.proxyRepo.GetByID(ctx, *input.ProxyID)
+		if err != nil {
+			return err
+		}
+		if proxy == nil || !sameAccountOwner(proxy.OwnerUserID, input.OwnerUserID) {
+			return infraerrors.BadRequest("ACCOUNT_PROXY_OWNER_MISMATCH", "account and proxy must belong to the same owner")
+		}
+	}
+	for _, groupID := range groupIDs {
+		group, err := s.groupRepo.GetByID(ctx, groupID)
+		if err != nil {
+			return err
+		}
+		if group == nil || !sameAccountOwner(group.OwnerUserID, input.OwnerUserID) {
+			return infraerrors.BadRequest("ACCOUNT_GROUP_OWNER_MISMATCH", "account and group must belong to the same owner")
+		}
+	}
+	return nil
 }
 
 func (s *adminServiceImpl) UpdateAccount(ctx context.Context, id int64, input *UpdateAccountInput) (*Account, error) {
@@ -1870,7 +1937,7 @@ func (s *adminServiceImpl) CreateShadow(ctx context.Context, parentID int64, opt
 		defaultGroupName := PlatformOpenAI + "-default"
 		if groups, gerr := s.groupRepo.ListActiveByPlatform(ctx, PlatformOpenAI); gerr == nil {
 			for _, g := range groups {
-				if g.Name == defaultGroupName {
+				if g.Name == defaultGroupName && sameAccountOwner(g.OwnerUserID, parent.OwnerUserID) {
 					groupIDs = []int64{g.ID}
 					break
 				}
@@ -1879,6 +1946,14 @@ func (s *adminServiceImpl) CreateShadow(ctx context.Context, parentID int64, opt
 	}
 	if err := s.ValidateAccountGroupBindings(ctx, groupIDs); err != nil {
 		return nil, err
+	}
+	if parent.OwnerUserID != nil {
+		if err := s.validateAccountResourceOwnership(ctx, &CreateAccountInput{
+			OwnerUserID: parent.OwnerUserID,
+			ProxyID:     parent.ProxyID,
+		}, groupIDs); err != nil {
+			return nil, err
+		}
 	}
 
 	// 4. 构造影子账号（安全不变量：Credentials 恒不含 auth token，仅含 model_mapping）。
@@ -1905,6 +1980,7 @@ func (s *adminServiceImpl) CreateShadow(ctx context.Context, parentID int64, opt
 		priority = parent.Priority
 	}
 	shadow := &Account{
+		OwnerUserID:     cloneAccountValuePointer(parent.OwnerUserID),
 		Name:            name,
 		Platform:        PlatformOpenAI,
 		Type:            AccountTypeOAuth,

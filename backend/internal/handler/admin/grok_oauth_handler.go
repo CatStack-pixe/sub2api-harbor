@@ -267,6 +267,7 @@ func (h *GrokOAuthHandler) CreateAccountFromOAuth(c *gin.Context) {
 		Code        string  `json:"code" binding:"required"`
 		State       string  `json:"state"`
 		RedirectURI string  `json:"redirect_uri"`
+		OwnerUserID *int64  `json:"owner_user_id"`
 		ProxyID     *int64  `json:"proxy_id"`
 		Name        string  `json:"name"`
 		Concurrency int     `json:"concurrency"`
@@ -275,6 +276,10 @@ func (h *GrokOAuthHandler) CreateAccountFromOAuth(c *gin.Context) {
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.BadRequest(c, "Invalid request: "+err.Error())
+		return
+	}
+	if err := validateAccountOwnerResources(c.Request.Context(), h.adminService, req.OwnerUserID, req.ProxyID, req.GroupIDs); err != nil {
+		response.ErrorFrom(c, err)
 		return
 	}
 	tokenInfo, err := h.grokOAuthService.ExchangeCode(c.Request.Context(), &service.GrokExchangeCodeInput{
@@ -299,6 +304,7 @@ func (h *GrokOAuthHandler) CreateAccountFromOAuth(c *gin.Context) {
 	}
 
 	account, err := h.adminService.CreateAccount(c.Request.Context(), &service.CreateAccountInput{
+		OwnerUserID:                req.OwnerUserID,
 		Name:                       name,
 		Platform:                   service.PlatformGrok,
 		Type:                       service.AccountTypeOAuth,
@@ -321,6 +327,7 @@ type GrokSSOToOAuthRequest struct {
 	SSOTokens          []string       `json:"sso_tokens"`
 	SSOToken           string         `json:"sso_token"`
 	Name               string         `json:"name"`
+	OwnerUserID        *int64         `json:"owner_user_id"`
 	Notes              *string        `json:"notes"`
 	ProxyID            *int64         `json:"proxy_id"`
 	GroupIDs           []int64        `json:"group_ids"`
@@ -361,6 +368,10 @@ func (h *GrokOAuthHandler) CreateAccountsFromSSO(c *gin.Context) {
 	var req GrokSSOToOAuthRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.BadRequest(c, "Invalid request: "+err.Error())
+		return
+	}
+	if err := validateAccountOwnerResources(c.Request.Context(), h.adminService, req.OwnerUserID, req.ProxyID, req.GroupIDs); err != nil {
+		response.ErrorFrom(c, err)
 		return
 	}
 	tokens := normalizeSSOImportTokens(req.SSOTokens, req.SSOToken)
@@ -431,6 +442,7 @@ func (h *GrokOAuthHandler) createAccountFromSSOToken(ctx context.Context, req Gr
 	name := grokSSOImportAccountName(req.Name, tokenInfo, index, total)
 	expiresAt, autoPauseOnExpired := grokSSOImportExpiry(req.ExpiresAt, req.AutoPauseOnExpired, tokenInfo)
 	account, err := h.adminService.CreateAccount(ctx, &service.CreateAccountInput{
+		OwnerUserID:                req.OwnerUserID,
 		Name:                       name,
 		Notes:                      req.Notes,
 		Platform:                   service.PlatformGrok,
