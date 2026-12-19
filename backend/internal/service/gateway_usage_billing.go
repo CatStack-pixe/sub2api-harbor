@@ -366,6 +366,10 @@ func applyUsageBilling(ctx context.Context, requestID string, usageLog *UsageLog
 	if p == nil || deps == nil {
 		return false, nil
 	}
+	// The OpenAI gateway has a separate usage recorder from the shared gateway.
+	// Derive private-pool billing centrally so every gateway skips the user's
+	// platform balance and platform quota for user-owned groups.
+	p.PrivatePoolBill = p.PrivatePoolBill || (p.APIKey != nil && p.APIKey.Group != nil && p.APIKey.Group.OwnerUserID != nil)
 
 	cmd := buildUsageBillingCommand(requestID, usageLog, p)
 	if cmd != nil {
