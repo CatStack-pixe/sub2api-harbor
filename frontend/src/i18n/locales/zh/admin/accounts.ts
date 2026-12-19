@@ -3,6 +3,15 @@ export default {
       title: '账号管理',
       description: '管理 AI 平台账号和 Cookie',
       createAccount: '添加账号',
+      oauthCreateFailedRetry: '授权已完成，但账户保存失败。请检查账户信息后重新发起授权。',
+      ownerSelector: {
+        publicPool: '平台公共池',
+        searchPlaceholder: '搜索用户邮箱或用户名...',
+        searchEmpty: '未找到匹配用户',
+        searchFailed: '搜索用户失败，请重试',
+        retry: '重试',
+        loadMore: '加载更多用户'
+      },
       autoRefresh: '自动刷新',
       enableAutoRefresh: '启用自动刷新',
       refreshInterval5s: '5 秒',

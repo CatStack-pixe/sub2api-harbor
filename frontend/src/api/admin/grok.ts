@@ -58,6 +58,7 @@ export interface GrokTokenInfo {
 export interface GrokSSOToOAuthRequest {
   sso_tokens: string[]
   name?: string
+  owner_user_id?: number | null
   notes?: string | null
   proxy_id?: number | null
   group_ids?: number[]

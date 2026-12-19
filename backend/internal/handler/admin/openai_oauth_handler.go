@@ -176,6 +176,7 @@ type OpenAIRefreshTokenRequest struct {
 type OpenAICodexPATCreateRequest struct {
 	AccessToken             string         `json:"access_token" binding:"required"`
 	Name                    string         `json:"name"`
+	OwnerUserID             *int64         `json:"owner_user_id"`
 	Notes                   *string        `json:"notes"`
 	GroupIDs                []int64        `json:"group_ids"`
 	ProxyID                 *int64         `json:"proxy_id"`
@@ -317,6 +318,7 @@ func (h *OpenAIOAuthHandler) CreateAccountFromOAuth(c *gin.Context) {
 		Code        string  `json:"code" binding:"required"`
 		State       string  `json:"state" binding:"required"`
 		RedirectURI string  `json:"redirect_uri"`
+		OwnerUserID *int64  `json:"owner_user_id"`
 		ProxyID     *int64  `json:"proxy_id"`
 		Name        string  `json:"name"`
 		Concurrency int     `json:"concurrency"`
@@ -325,6 +327,10 @@ func (h *OpenAIOAuthHandler) CreateAccountFromOAuth(c *gin.Context) {
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.BadRequest(c, "Invalid request: "+err.Error())
+		return
+	}
+	if err := validateAccountOwnerResources(c.Request.Context(), h.adminService, req.OwnerUserID, req.ProxyID, req.GroupIDs); err != nil {
+		response.ErrorFrom(c, err)
 		return
 	}
 
@@ -357,6 +363,7 @@ func (h *OpenAIOAuthHandler) CreateAccountFromOAuth(c *gin.Context) {
 
 	// Create account
 	account, err := h.adminService.CreateAccount(c.Request.Context(), &service.CreateAccountInput{
+		OwnerUserID: req.OwnerUserID,
 		Name:        name,
 		Platform:    platform,
 		Type:        "oauth",
@@ -381,6 +388,10 @@ func (h *OpenAIOAuthHandler) CreateAccountFromCodexPAT(c *gin.Context) {
 	var req OpenAICodexPATCreateRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		response.BadRequest(c, "Invalid request: "+err.Error())
+		return
+	}
+	if err := validateAccountOwnerResources(c.Request.Context(), h.adminService, req.OwnerUserID, req.ProxyID, req.GroupIDs); err != nil {
+		response.ErrorFrom(c, err)
 		return
 	}
 	if err := service.ValidateOpenAILongContextBillingExtra(service.PlatformOpenAI, req.Extra); err != nil {
@@ -416,6 +427,10 @@ func (h *OpenAIOAuthHandler) CreateAccountFromCodexPAT(c *gin.Context) {
 			return
 		}
 		if proxy != nil {
+			if !sameOptionalUserID(proxy.OwnerUserID, req.OwnerUserID) {
+				response.ErrorFrom(c, infraerrors.BadRequest("ACCOUNT_PROXY_OWNER_MISMATCH", "account and proxy must belong to the same owner"))
+				return
+			}
 			proxyURL = proxy.URL()
 		}
 	}
@@ -451,6 +466,7 @@ func (h *OpenAIOAuthHandler) CreateAccountFromCodexPAT(c *gin.Context) {
 	}
 
 	account, err := h.adminService.CreateAccount(c.Request.Context(), &service.CreateAccountInput{
+		OwnerUserID:           req.OwnerUserID,
 		Name:                  buildOpenAICodexPATAccountName(req.Name, tokenInfo),
 		Notes:                 req.Notes,
 		Platform:              service.PlatformOpenAI,

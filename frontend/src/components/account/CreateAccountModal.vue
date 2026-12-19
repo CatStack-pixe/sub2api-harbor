@@ -3798,11 +3798,18 @@
       </div>
 
       <div>
+        <AccountOwnerSelector
+          v-if="!props.createAccount"
+          v-model="form.owner_user_id"
+        />
+      </div>
+
+      <div>
         <div class="mb-1 flex items-center gap-2">
           <label class="input-label mb-0">{{ t('admin.accounts.proxy') }}</label>
           <ProxyAdBanner />
         </div>
-        <ProxySelector v-model="form.proxy_id" :proxies="proxies" :test-proxy="testProxy" />
+        <ProxySelector v-model="form.proxy_id" :proxies="selectableProxies" :test-proxy="testProxy" />
       </div>
 
       <UpstreamRequestIdHeaderField
@@ -4814,6 +4821,7 @@ import type {
   OpenAIEndpointCapability,
   TempUnschedulableScope
 } from '@/types'
+import AccountOwnerSelector from '@/components/account/AccountOwnerSelector.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
 import Select from '@/components/common/Select.vue'
@@ -5087,15 +5095,25 @@ const emit = defineEmits<{
 
 const appStore = useAppStore()
 
-const selectableGroups = computed(() => props.createAccount
-  ? props.groups.filter(group => group.platform === form.platform ||
+const selectableGroups = computed(() => {
+  const platformGroups = props.groups.filter(group => group.platform === form.platform ||
     (form.platform === 'antigravity' && mixedScheduling.value &&
       ['anthropic', 'gemini'].includes(group.platform)))
-  : props.groups)
+  if (props.createAccount) return platformGroups
+  return platformGroups.filter(group => (group.owner_user_id ?? null) === form.owner_user_id)
+})
 
-const persistAccount = (payload: CreateAccountRequest) => props.createAccount
-  ? props.createAccount(payload)
-  : adminAPI.accounts.create(withAntigravityConfirmFlag(payload))
+const selectableProxies = computed(() => props.createAccount
+  ? props.proxies
+  : props.proxies.filter(proxy => (proxy.owner_user_id ?? null) === form.owner_user_id))
+
+const persistAccount = (payload: CreateAccountRequest) => {
+  if (props.createAccount) return props.createAccount(payload)
+  return adminAPI.accounts.create(withAntigravityConfirmFlag({
+    ...payload,
+    owner_user_id: form.owner_user_id
+  }))
+}
 
 const getOAuthCompletionErrorMessage = (error: unknown, fallback: string): string => {
   if (!error || typeof error !== 'object') return fallback
@@ -5112,9 +5130,13 @@ const getOAuthCompletionErrorMessage = (error: unknown, fallback: string): strin
     value.message,
     value.error
   ]
-  return candidates.find(
+  const message = candidates.find(
     (candidate): candidate is string => typeof candidate === 'string' && candidate.trim().length > 0
-  )?.trim() || fallback
+  )?.trim()
+  if (message?.toLowerCase().includes('session not found or expired')) {
+    return t('admin.accounts.oauthCreateFailedRetry')
+  }
+  return message || fallback
 }
 
 const hideAccountLongContextBilling = computed(() => {
@@ -5928,7 +5950,16 @@ const form = reactive({
   priority: 1,
   rate_multiplier: 1,
   group_ids: [] as number[],
+  owner_user_id: null as number | null,
   expires_at: null as number | null
+})
+
+watch([() => form.owner_user_id, () => form.platform], () => {
+  if (form.proxy_id != null && !selectableProxies.value.some(proxy => proxy.id === form.proxy_id)) {
+    form.proxy_id = null
+  }
+  const validGroupIDs = new Set(selectableGroups.value.map(group => group.id))
+  form.group_ids = form.group_ids.filter(groupID => validGroupIDs.has(groupID))
 })
 
 // Helper to check if current type needs OAuth flow
@@ -6549,8 +6580,13 @@ const ensureAntigravityMixedChannelConfirmed = async (onConfirm: () => Promise<v
 }
 
 const submitCreateAccount = async (payload: CreateAccountRequest) => {
-  if (props.createAccount && !payload.proxy_id) {
+  const isUserOwnedAccount = props.createAccount || form.owner_user_id != null
+  if (isUserOwnedAccount && !payload.proxy_id) {
     appStore.showError(t('privatePool.proxyRequired'))
+    return
+  }
+  if (isUserOwnedAccount && !payload.group_ids?.length) {
+    appStore.showError(t('privatePool.accountGroupRequired'))
     return
   }
   submitting.value = true
@@ -6616,6 +6652,7 @@ const resetForm = () => {
   form.type = 'oauth'
   form.credentials = {}
   form.proxy_id = null
+  form.owner_user_id = null
   form.concurrency = 10
   form.load_factor = null
   form.priority = 1
@@ -6970,11 +7007,12 @@ const handleVertexServiceAccountDrop = async (event: DragEvent) => {
 const handleSubmit = async () => {
   // For OAuth-based type, handle OAuth flow (goes to step 2)
   if (isOAuthFlow.value) {
-    if (props.createAccount && !form.proxy_id) {
+    const isUserOwnedAccount = props.createAccount || form.owner_user_id != null
+    if (isUserOwnedAccount && !form.proxy_id) {
       appStore.showError(t('privatePool.proxyRequired'))
       return
     }
-    if (props.createAccount && form.group_ids.length === 0) {
+    if (isUserOwnedAccount && form.group_ids.length === 0) {
       appStore.showError(t('privatePool.accountGroupRequired'))
       return
     }
@@ -7570,6 +7608,7 @@ const handleGrokImportSSO = async (ssoInput: string) => {
     const result = await adminAPI.grok.createFromSSO({
       sso_tokens: ssoTokens,
       name: form.name || undefined,
+      owner_user_id: form.owner_user_id,
       notes: form.notes || undefined,
       proxy_id: form.proxy_id,
       group_ids: form.group_ids,
@@ -7888,6 +7927,7 @@ const handleOpenAIImportCodexSession = async (content: string) => {
     const result = await adminAPI.accounts.importCodexSession({
       content: trimmed,
       name: form.name,
+      owner_user_id: form.owner_user_id,
       notes: form.notes || null,
       proxy_id: form.proxy_id,
       concurrency: form.concurrency,
@@ -7966,6 +8006,7 @@ const handleOpenAIImportCodexPAT = async (accessToken: string) => {
     await adminAPI.accounts.createOpenAICodexPAT({
       access_token: trimmed,
       name: form.name,
+      owner_user_id: form.owner_user_id,
       notes: form.notes || null,
       proxy_id: form.proxy_id,
       concurrency: form.concurrency,

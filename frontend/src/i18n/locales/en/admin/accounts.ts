@@ -3,6 +3,15 @@ export default {
       title: 'Account Management',
       description: 'Manage AI platform accounts and credentials',
       createAccount: 'Create Account',
+      oauthCreateFailedRetry: 'Authorization completed, but the account could not be saved. Check the account details and start authorization again.',
+      ownerSelector: {
+        publicPool: 'Platform public pool',
+        searchPlaceholder: 'Search by user email or username...',
+        searchEmpty: 'No matching users found',
+        searchFailed: 'Failed to search users. Please try again.',
+        retry: 'Retry',
+        loadMore: 'Load more users'
+      },
       autoRefresh: 'Auto Refresh',
       enableAutoRefresh: 'Enable auto refresh',
       refreshInterval5s: '5 seconds',

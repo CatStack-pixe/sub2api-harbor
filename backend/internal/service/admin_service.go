@@ -410,6 +410,7 @@ type UpdateGroupInput struct {
 
 type CreateAccountInput struct {
 	ProxyMode          string // 受限写入在验权后选择代理。
+	OwnerUserID        *int64
 	Name               string
 	Notes              *string
 	Platform           string
