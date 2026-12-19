@@ -1,13 +1,13 @@
 {
   "repository": "Wei-Shaw/sub2api",
-  "tag": "v0.2.29",
-  "commit": "b0d97176144fddc6e860a011bb43e10397650165",
-  "previous_tag": "v0.2.28",
-  "previous_commit": "b87e267281b2be14ae63535719a7eae2e24a28b1",
-  "fork_baseline": "4d889e3fa182a3d90007c856c1f4b30c6072b7f9",
-  "application_version": "0.2.29-harbor.1",
-  "conflict_policy": "Preserve Harbor diagnostics, persistent test accounts, provider pools, pricing, security hardening, and migration compatibility while adopting upstream implementations.",
-  "history_note": "Squash merges do not retain upstream ancestry. Use the recorded upstream commit as the content merge baseline for the next synchronization, and audit fork differences before merging.",
-  "synced_at": "2026-12-12",
-  "target_note": "Upstream v0.2.29 through b0d971761; Harbor snapshot based on 4d889e3fa."
+  "tag": "v0.2.30",
+  "commit": "bbdd6de93857a7c3c1a678488f9a963ba4406896",
+  "previous_tag": "v0.2.29",
+  "previous_commit": "b0d97176144fddc6e860a011bb43e10397650165",
+  "fork_baseline": "0ef2228ce9d278610e7022bc3cd2d12e83a19e9e",
+  "application_version": "0.2.30-harbor.15",
+  "conflict_policy": "Preserve Harbor private-pool ownership, diagnostics, pricing and migration compatibility while adopting reviewed upstream changes; risk-control prompt-retention changes are excluded pending separate review.",
+  "history_note": "Squash merges do not retain upstream ancestry. Use the recorded upstream commit as the content merge baseline, and audit fork differences before each synchronization.",
+  "synced_at": "2026-12-19",
+  "target_note": "Upstream v0.2.30 plus reviewed post-release fixes through fd2cd2e02, excluding risk-control PR #9562; Harbor private-pool and billing changes preserved."
 }
