@@ -369,9 +369,12 @@ func resolveOpenAIVideoReadSchedulingModel(
 			}
 		}
 	}
-	if channelService != nil && groupID != nil && openAICompositePoolActive(ctx) && account.Platform != "" {
-		scopedCtx := WithResolvedTargetPlatform(ctx, account.Platform)
-		if mapping := channelService.ResolveChannelMapping(scopedCtx, *groupID, requestedModel); mapping.Mapped && strings.TrimSpace(mapping.MappedModel) != "" {
+	if channelService != nil && groupID != nil {
+		mappingCtx := ctx
+		if openAICompositePoolActive(ctx) && account.Platform != "" {
+			mappingCtx = WithResolvedTargetPlatform(ctx, account.Platform)
+		}
+		if mapping := channelService.ResolveChannelMapping(mappingCtx, *groupID, requestedModel); mapping.Mapped && strings.TrimSpace(mapping.MappedModel) != "" {
 			requestedModel = strings.TrimSpace(mapping.MappedModel)
 		}
 	}
