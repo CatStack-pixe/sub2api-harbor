@@ -80,7 +80,12 @@
             </button>
           </div>
           <div
-            v-else-if="!searchLoading && searchQuery.trim() && searchResults.length === 0"
+            v-else-if="
+              !searchLoading &&
+                searchQuery.trim() &&
+                searchResults.length === 0 &&
+                searchPage >= searchPages
+            "
             class="px-3 py-2 text-sm text-gray-500 dark:text-gray-400"
           >
             {{ t("admin.accounts.ownerSelector.searchEmpty") }}
@@ -106,16 +111,16 @@
               </span>
               <span class="shrink-0 text-xs text-gray-400">#{{ user.id }}</span>
             </button>
-            <button
-              v-if="searchPage < searchPages"
-              type="button"
-              class="w-full px-3 py-2 text-center text-sm font-medium text-primary-600 hover:bg-gray-100 dark:text-primary-400 dark:hover:bg-dark-600"
-              :disabled="searchLoadingMore"
-              @click="loadMore"
-            >
-              {{ searchLoadingMore ? t("common.loading") : t("admin.accounts.ownerSelector.loadMore") }}
-            </button>
           </template>
+          <button
+            v-if="searchPage > 0 && searchPage < searchPages"
+            type="button"
+            class="w-full px-3 py-2 text-center text-sm font-medium text-primary-600 hover:bg-gray-100 dark:text-primary-400 dark:hover:bg-dark-600"
+            :disabled="searchLoadingMore"
+            @click="loadMore"
+          >
+            {{ searchLoadingMore ? t("common.loading") : t("admin.accounts.ownerSelector.loadMore") }}
+          </button>
         </div>
       </div>
     </div>
