@@ -82,6 +82,29 @@ func (r *videoBridgeTestAccountRepo) ListSchedulableByGroupIDAndPlatform(_ conte
 	return out, nil
 }
 
+func (r *videoBridgeTestAccountRepo) ListSchedulableByGroupIDAndPlatforms(_ context.Context, groupID int64, platforms []string) ([]Account, error) {
+	var out []Account
+	for _, acc := range r.accounts {
+		matchedPlatform := false
+		for _, platform := range platforms {
+			if acc.Platform == platform {
+				matchedPlatform = true
+				break
+			}
+		}
+		if !matchedPlatform || !acc.IsSchedulable() {
+			continue
+		}
+		for _, gid := range acc.GroupIDs {
+			if gid == groupID {
+				out = append(out, acc)
+				break
+			}
+		}
+	}
+	return out, nil
+}
+
 func (r *videoBridgeTestAccountRepo) ListSchedulableUngroupedByPlatform(_ context.Context, platform string) ([]Account, error) {
 	var out []Account
 	for _, acc := range r.accounts {

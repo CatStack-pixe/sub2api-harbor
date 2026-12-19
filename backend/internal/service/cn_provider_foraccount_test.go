@@ -139,7 +139,7 @@ func TestCNProviderQuotaService_QueryUsageForAccount_TeamMetadata(t *testing.T) 
 		{name: "personal zhipu", platform: PlatformZhipu},
 		{name: "project without organization", platform: PlatformZhipu, project: "project-1"},
 		{name: "zhipu organization only", platform: PlatformZhipu, organization: " org-1 ", wantType: "2", wantOrg: "org-1"},
-		{name: "zhipu organization and project", platform: PlatformZhipu, organization: " org-1 ", project: " project-1 ", wantType: "2", wantOrg: "org-1", wantProject: "project-1"},
+		{name: "zhipu organization and project", platform: PlatformZhipu, organization: " org-1 ", project: " project-1 ", wantType: "2", wantOrg: "org-1", wantProject: "proj_project-1"},
 		{name: "minimax ignores zhipu metadata", platform: PlatformMiniMax, organization: "org-1", project: "project-1"},
 	}
 	for _, tc := range cases {
