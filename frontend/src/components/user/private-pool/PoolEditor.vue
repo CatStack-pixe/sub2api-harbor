@@ -1,5 +1,11 @@
 <template>
-  <BaseDialog :show="true" :title="t(row ? 'privatePool.editTitle' : `privatePool.create.${kind}`)" width="wide" @close="emit('close')">
+  <BaseDialog
+    :show="true"
+    :title="t(row ? 'privatePool.editTitle' : `privatePool.create.${kind}`)"
+    width="wide"
+    scrollable
+    @close="emit('close')"
+  >
     <form class="space-y-4" @submit.prevent="save">
       <label class="block"><span class="input-label">{{ t('common.name') }}</span>
         <input v-model.trim="form.name" class="input" required maxlength="120" autocomplete="off">

@@ -403,6 +403,23 @@
     @apply flex flex-col;
   }
 
+  /*
+   * Long forms need a definite flex container height. max-height alone leaves
+   * an auto-sized flex container, so the body can grow past the viewport
+   * instead of becoming the scroll owner.
+   */
+  .modal-content-scrollable {
+    height: calc(100dvh - 1rem);
+    max-height: calc(100dvh - 1rem);
+  }
+
+  @media (min-width: 640px) {
+    .modal-content-scrollable {
+      height: calc(100dvh - 2rem);
+      max-height: calc(100dvh - 2rem);
+    }
+  }
+
   .modal-header {
     @apply border-b border-gray-200 px-4 py-3 dark:border-dark-700;
     @apply sm:px-6 sm:py-4;
@@ -417,7 +434,8 @@
   .modal-body {
     @apply px-4 py-3;
     @apply sm:px-6 sm:py-4;
-    @apply min-h-0 flex-1 overflow-y-auto;
+    @apply min-h-0 min-w-0 flex-1 overflow-y-auto;
+    overscroll-behavior: contain;
   }
 
   .modal-footer {
