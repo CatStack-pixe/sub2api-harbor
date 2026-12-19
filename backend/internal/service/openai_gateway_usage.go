@@ -296,7 +296,7 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 			result.ServiceTier = nil
 		}
 	} else {
-		logServiceTierBillingDowngrade("service.openai_gateway", account, result.RequestID, ApplyOpenAIServiceTierBillingResolution(billingAccount, result))
+		logServiceTierBillingDowngrade("service.openai_gateway", account, result.RequestID, applyOpenAIServiceTierBillingResolutionForAccount(billingAccount, result))
 	}
 
 	// OpenAI input_tokens 是总输入，包含缓存读取和缓存写入明细。
