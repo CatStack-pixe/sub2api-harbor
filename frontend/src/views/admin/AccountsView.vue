@@ -353,6 +353,7 @@
               :request-batched-usage="isDesktopViewport ? queueBatchedUsage : null"
               :page-visible="documentVisibility === 'visible'"
               @account-updated="handleAccountUpdated"
+              @account-error="handleAccountError"
               @usage-loaded="handleAccountUsageLoaded(row.id, $event)"
             />
           </template>
@@ -2443,6 +2444,10 @@ const handleAccountEdited = (updatedAccount: Account) => {
     (usageAccountEditRefreshTokens.value[updatedAccount.id] ?? 0) + 1
 }
 
+const handleAccountError = ({ id, message }: { id: number; message: string }) => {
+  const account = accounts.value.find(item => item.id === id)
+  if (account) handleAccountUpdated({ ...account, status: 'error', schedulable: false, error_message: message })
+}
 const syncUpstreamGroup = async (account: AccountListItem) => {
   if (syncingUpstreamGroup.has(account.id)) return
   syncingUpstreamGroup.add(account.id)
