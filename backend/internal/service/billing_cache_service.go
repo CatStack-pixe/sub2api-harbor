@@ -810,8 +810,8 @@ func (s *BillingCacheService) ReserveFixedCharge(ctx context.Context, user *User
 	if s.cfg != nil && s.cfg.RunMode == config.RunModeSimple {
 		return nil, nil
 	}
-	subscriptionBill := group != nil && group.IsSubscriptionType() && subscription != nil
 	privatePool := group != nil && group.OwnerUserID != nil
+	subscriptionBill := !privatePool && group != nil && group.IsSubscriptionType() && subscription != nil
 	if !subscriptionBill && !privatePool {
 		balance, err := s.GetUserBalance(ctx, user.ID)
 		if err != nil {

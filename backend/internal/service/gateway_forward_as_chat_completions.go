@@ -46,13 +46,7 @@ func (s *GatewayService) ForwardAsChatCompletions(
 	originalModel := ccReq.Model
 	clientStream := ccReq.Stream
 
-	// 2. Convert CC → Responses → Anthropic (chained conversion)
-	responsesReq, err := chatCompletionsToResponses(s.cfg, &ccReq)
-	if err != nil {
-		return nil, fmt.Errorf("convert chat completions to responses: %w", err)
-	}
-
-	// Resolve the final upstream model before model-specific conversion.
+	// 2. Resolve the final upstream model before model-specific conversion.
 	mappedModel := originalModel
 	if account.Type == AccountTypeAPIKey || account.Type == AccountTypeServiceAccount {
 		mappedModel = account.GetMappedModel(originalModel)
@@ -67,6 +61,17 @@ func (s *GatewayService) ForwardAsChatCompletions(
 		if normalized != originalModel {
 			mappedModel = normalized
 		}
+	}
+
+	// Convert CC → Responses → Anthropic (chained conversion).
+	// Claude refuses (reasoning_extraction) when earlier turns show reasoning as
+	// visible text, so it is dropped here; other upstreams still get it back.
+	if ResolveThinkingProtocol(mappedModel) == ThinkingProtocolAnthropicStrict || isClaudeAnthropicModel(mappedModel) {
+		dropChatHistoryReasoning(ccReq.Messages)
+	}
+	responsesReq, err := chatCompletionsToResponses(s.cfg, &ccReq)
+	if err != nil {
+		return nil, fmt.Errorf("convert chat completions to responses: %w", err)
 	}
 	if err := validateClaude55Request(body, mappedModel); err != nil {
 		writeChatCompletionsError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
@@ -637,12 +642,18 @@ func (s *GatewayService) handleCCStreamingFromAnthropic(
 // the Anthropic-upstream CC forwarding path.
 func writeGatewayCCError(c *gin.Context, statusCode int, errType, message string) {
 	MarkResponseCommitted(c)
-	c.JSON(statusCode, gin.H{
+	payload := gin.H{
 		"error": gin.H{
 			"type":    errType,
 			"message": message,
 		},
-	})
+	}
+	if gatewaySSEStarted(c) {
+		c.SSEvent("", payload)
+		c.Writer.Flush()
+		return
+	}
+	c.JSON(statusCode, payload)
 }
 
 // anthropicChatStreamHasUsage distinguishes an explicit zero-valued usage object

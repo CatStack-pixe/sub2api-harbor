@@ -1,13 +1,13 @@
 {
   "repository": "Wei-Shaw/sub2api",
-  "tag": "v0.2.30",
-  "commit": "bbdd6de93857a7c3c1a678488f9a963ba4406896",
-  "previous_tag": "v0.2.29",
-  "previous_commit": "b0d97176144fddc6e860a011bb43e10397650165",
-  "fork_baseline": "0ef2228ce9d278610e7022bc3cd2d12e83a19e9e",
-  "application_version": "0.2.30-harbor.15",
+  "tag": "v0.2.32",
+  "commit": "998890b2d8841464191cea06a297b27d39adb2f6",
+  "previous_tag": "v0.2.30",
+  "previous_commit": "fd2cd2e02",
+  "fork_baseline": "72089498b270f2ad5bf26bd40ee0aa8dc8a73cd1",
+  "application_version": "0.2.32-harbor.17",
   "conflict_policy": "Preserve Harbor private-pool ownership, diagnostics, pricing and migration compatibility while adopting reviewed upstream changes; risk-control prompt-retention changes are excluded pending separate review.",
   "history_note": "Squash merges do not retain upstream ancestry. Use the recorded upstream commit as the content merge baseline, and audit fork differences before each synchronization.",
-  "synced_at": "2026-12-19",
-  "target_note": "Upstream v0.2.30 plus reviewed post-release fixes through fd2cd2e02, excluding risk-control PR #9562; Harbor private-pool and billing changes preserved."
+  "synced_at": "2026-12-24",
+  "target_note": "Upstream v0.2.32 plus reviewed post-release fixes through 54ca3c435; Harbor private-pool ownership, Mihomo runtime, migration compatibility and private-pool billing exemptions preserved."
 }

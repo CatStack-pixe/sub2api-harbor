@@ -92,8 +92,10 @@ func AnthropicToResponsesWithOptions(req *AnthropicRequest, options AnthropicToR
 		out.Reasoning.Summary = "auto"
 	}
 
-	// Convert tool_choice
-	if len(req.ToolChoice) > 0 {
+	// Unsupported Anthropic server tools are omitted from the Responses request.
+	// If they were the only declarations, omit tool_choice with them.
+	hasOnlyUnsupportedServerTools := len(req.Tools) > 0 && len(out.Tools) == 0
+	if len(req.ToolChoice) > 0 && !hasOnlyUnsupportedServerTools {
 		tc, disableParallelToolUse, err := convertAnthropicToolChoiceToResponses(req.ToolChoice, req.Tools)
 		if err != nil {
 			return nil, fmt.Errorf("convert tool_choice: %w", err)
@@ -137,21 +139,19 @@ func convertAnthropicToolChoiceToResponses(raw json.RawMessage, tools []Anthropi
 		choice, err := json.Marshal("none")
 		return choice, tc.DisableParallelToolUse, err
 	case "tool":
-		matched := false
 		for _, tool := range tools {
 			if tool.Name != tc.Name {
 				continue
 			}
-			matched = true
+			if unsupportedAnthropicServerTool(tool.Type) {
+				return nil, tc.DisableParallelToolUse, nil
+			}
 			converted := convertAnthropicToolToResponses(tool)
 			if converted.Type != "function" {
 				choice, err := json.Marshal(map[string]any{"type": converted.Type})
 				return choice, tc.DisableParallelToolUse, err
 			}
 			break
-		}
-		if !matched {
-			return nil, false, fmt.Errorf("tool_choice references undeclared tool %q", tc.Name)
 		}
 		choice, err := json.Marshal(map[string]any{
 			"type": "function",
@@ -522,6 +522,13 @@ func mapAnthropicEffortToResponses(effort string) string {
 func convertAnthropicToolsToResponses(tools []AnthropicTool) []ResponsesTool {
 	var out []ResponsesTool
 	for _, t := range tools {
+		if strings.HasPrefix(t.Type, "web_search") {
+			out = append(out, ResponsesTool{Type: "web_search"})
+			continue
+		}
+		if unsupportedAnthropicServerTool(t.Type) {
+			continue
+		}
 		out = append(out, convertAnthropicToolToResponses(t))
 	}
 	return out
