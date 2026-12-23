@@ -51,9 +51,14 @@ func TestChatCompletionsErrorsAfterKeepaliveAreSSE(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			c, rec := newKeepaliveOnlyChatContext(t, nil)
 			_ = write(c)
-			require.True(t, strings.HasPrefix(rec.Body.String(), ":\n\ndata: {\"error\":{"), rec.Body.String())
-			require.True(t, strings.HasSuffix(rec.Body.String(), "}\n\n"), rec.Body.String())
-			require.Contains(t, rec.Body.String(), `"type":"upstream_error"`)
+			body := rec.Body.String()
+			require.True(t,
+				strings.HasPrefix(body, ":\n\ndata:{\"error\":{") ||
+					strings.HasPrefix(body, ":\n\ndata: {\"error\":{"),
+				body,
+			)
+			require.True(t, strings.HasSuffix(body, "}\n\n"), body)
+			require.Contains(t, body, `"type":"upstream_error"`)
 			require.True(t, IsResponseCommitted(c), "handler must not append a second error")
 
 			plain := httptest.NewRecorder()

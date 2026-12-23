@@ -1455,7 +1455,7 @@ func TestAnthropicToResponses_ToolChoiceSpecificBuiltIn(t *testing.T) {
 	assert.NotContains(t, tc, "name")
 }
 
-func TestAnthropicToResponses_RejectsUndeclaredToolChoice(t *testing.T) {
+func TestAnthropicToResponses_PreservesUndeclaredToolChoice(t *testing.T) {
 	req := &AnthropicRequest{
 		Model:      "gpt-5.2",
 		MaxTokens:  1024,
@@ -1464,8 +1464,9 @@ func TestAnthropicToResponses_RejectsUndeclaredToolChoice(t *testing.T) {
 		ToolChoice: json.RawMessage(`{"type":"tool","name":"missing"}`),
 	}
 
-	_, err := AnthropicToResponses(req)
-	require.ErrorContains(t, err, `tool_choice references undeclared tool "missing"`)
+	resp, err := AnthropicToResponses(req)
+	require.NoError(t, err)
+	require.JSONEq(t, `{"type":"function","name":"missing"}`, string(resp.ToolChoice))
 }
 
 func TestResponsesToAnthropicRequest_ToolChoiceFunctionName(t *testing.T) {

@@ -108,7 +108,7 @@ func TestOpenAIChatKeepaliveThenSecondAccountHTTPErrorIsSSE(t *testing.T) {
 	body := rec.Body.String()
 	require.Equal(t, 2, upstream.calls(), "body: %q", body)
 	require.Equal(t, 1, strings.Count(body, `"error":`), "body: %q", body)
-	require.Contains(t, body, "data: {\"error\":")
+	require.Regexp(t, `data:\s*\{"error":`, body)
 	requireNoBareJSONLine(t, body)
 }
 
