@@ -93,8 +93,8 @@ func AnthropicToResponsesWithOptions(req *AnthropicRequest, options AnthropicToR
 	}
 
 	// Convert tool_choice
-	if len(req.ToolChoice) > 0 && (len(req.Tools) == 0 || len(out.Tools) > 0) {
-		tc, err := convertAnthropicToolChoiceToResponses(req.ToolChoice, req.Tools)
+	if len(req.ToolChoice) > 0 {
+		tc, disableParallelToolUse, err := convertAnthropicToolChoiceToResponses(req.ToolChoice, req.Tools)
 		if err != nil {
 			return nil, fmt.Errorf("convert tool_choice: %w", err)
 		}
@@ -112,8 +112,11 @@ func AnthropicToResponsesWithOptions(req *AnthropicRequest, options AnthropicToR
 //	{"type":"auto"}            → "auto"
 //	{"type":"any"}             → "required"
 //	{"type":"none"}            → "none"
-//	{"type":"tool","name":"X"} → {"type":"function","name":"X"}
-func convertAnthropicToolChoiceToResponses(raw json.RawMessage, tools []AnthropicTool) (json.RawMessage, error) {
+//
+// A named tool maps to its converted built-in type when applicable; otherwise
+// it remains a named function. The bool result preserves
+// disable_parallel_tool_use for the top-level parallel_tool_calls setting.
+func convertAnthropicToolChoiceToResponses(raw json.RawMessage, tools []AnthropicTool) (json.RawMessage, bool, error) {
 	var tc struct {
 		Type                   string `json:"type"`
 		Name                   string `json:"name"`
@@ -134,12 +137,23 @@ func convertAnthropicToolChoiceToResponses(raw json.RawMessage, tools []Anthropi
 		choice, err := json.Marshal("none")
 		return choice, tc.DisableParallelToolUse, err
 	case "tool":
+		matched := false
 		for _, tool := range tools {
-			if tool.Name == tc.Name && unsupportedAnthropicServerTool(tool.Type) {
-				return nil, nil
+			if tool.Name != tc.Name {
+				continue
 			}
+			matched = true
+			converted := convertAnthropicToolToResponses(tool)
+			if converted.Type != "function" {
+				choice, err := json.Marshal(map[string]any{"type": converted.Type})
+				return choice, tc.DisableParallelToolUse, err
+			}
+			break
 		}
-		return json.Marshal(map[string]any{
+		if !matched {
+			return nil, false, fmt.Errorf("tool_choice references undeclared tool %q", tc.Name)
+		}
+		choice, err := json.Marshal(map[string]any{
 			"type": "function",
 			"name": tc.Name,
 		})
@@ -508,21 +522,7 @@ func mapAnthropicEffortToResponses(effort string) string {
 func convertAnthropicToolsToResponses(tools []AnthropicTool) []ResponsesTool {
 	var out []ResponsesTool
 	for _, t := range tools {
-		// Anthropic server tools like "web_search_20250305" → OpenAI {"type":"web_search"}
-		if strings.HasPrefix(t.Type, "web_search") {
-			out = append(out, ResponsesTool{Type: "web_search"})
-			continue
-		}
-		if unsupportedAnthropicServerTool(t.Type) {
-			continue
-		}
-		out = append(out, ResponsesTool{
-			Type:        "function",
-			Name:        t.Name,
-			Description: t.Description,
-			Parameters:  normalizeToolParameters(t.InputSchema),
-			Strict:      boolPtr(false),
-		})
+		out = append(out, convertAnthropicToolToResponses(t))
 	}
 	return out
 }

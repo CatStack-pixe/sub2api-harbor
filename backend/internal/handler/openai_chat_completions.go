@@ -346,6 +346,7 @@ func (h *OpenAIGatewayHandler) ChatCompletions(c *gin.Context) {
 		if isPoolAttempt {
 			attemptModel, mapped = attemptPolicy.Mapping.MappedModel, attemptPolicy.Mapping.Mapped
 		}
+		forwardBody := openAIModelMappedBody(poolPolicyBody, mapped, attemptModel, h.gatewayService.ReplaceModelInBody)
 		writerSizeBeforeForward := service.OpenAICompactKeepaliveAdjustedWrittenSize(c)
 		result, err := func() (*service.OpenAIForwardResult, error) {
 			defer func() {

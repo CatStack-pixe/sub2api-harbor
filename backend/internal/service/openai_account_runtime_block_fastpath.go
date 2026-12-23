@@ -586,20 +586,41 @@ func (s *OpenAIGatewayService) recordOpenAIOAuth429() {
 	s.openaiOAuth429WindowCount.Add(1)
 }
 
-func (s *OpenAIGatewayService) ShouldStopOpenAIOAuth429Failover(account *Account, statusCode int, failedSwitches int, stateArgs ...*OpenAIOAuth429FailoverState) bool {
-	_ = stateArgs
+func (s *OpenAIGatewayService) ShouldStopOpenAIOAuth429Failover(account *Account, statusOrError any, failedSwitches int, stateArgs ...*OpenAIOAuth429FailoverState) bool {
+	statusCode := 0
+	var failoverErr *UpstreamFailoverError
+	switch value := statusOrError.(type) {
+	case int:
+		statusCode = value
+	case *UpstreamFailoverError:
+		failoverErr = value
+		if value != nil {
+			statusCode = value.StatusCode
+		}
+	}
+	var state *OpenAIOAuth429FailoverState
+	if len(stateArgs) > 0 {
+		state = stateArgs[0]
+	}
 	if failedSwitches < openAIOAuth429StormMaxAccountSwitches {
 		return false
 	}
+	if state != nil && state.grokOAuth429FollowupPending {
+		return true
+	}
 	if isGrokOAuthAccount(account) {
-		// Grok account failover is bounded by the handler's configured
-		// maxAccountSwitches value, not by a separate 429 follow-up limit.
+		if state == nil {
+			return statusCode == http.StatusTooManyRequests && failedSwitches >= 2
+		}
+		if statusCode == http.StatusTooManyRequests {
+			state.grokOAuth429FollowupPending = true
+		}
 		return false
 	}
-	if failoverErr.StatusCode != http.StatusTooManyRequests || !isOpenAIOAuthAccount(account) {
+	if statusCode != http.StatusTooManyRequests || !isOpenAIOAuthAccount(account) {
 		return false
 	}
-	if failoverErr.streamUsageLimitReached {
+	if failoverErr != nil && failoverErr.streamUsageLimitReached {
 		return false
 	}
 	// Each OpenAI OAuth candidate has already consumed its full same-account
