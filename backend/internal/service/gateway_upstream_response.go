@@ -649,7 +649,21 @@ func (s *GatewayService) handleRetryExhaustedError(ctx context.Context, resp *ht
 }
 
 func gatewaySSEStarted(c *gin.Context) bool {
-	return c.Writer.Written() && strings.HasPrefix(strings.ToLower(c.Writer.Header().Get("Content-Type")), "text/event-stream")
+	if c == nil || c.Writer == nil || !c.Writer.Written() {
+		return false
+	}
+	if strings.HasPrefix(strings.ToLower(c.Writer.Header().Get("Content-Type")), "text/event-stream") {
+		return true
+	}
+	// A later upstream attempt may replace Content-Type after a previous
+	// account already flushed an SSE keepalive. The recorded bytes still prove
+	// that the downstream response is an SSE stream.
+	if value, ok := c.Get(openAIStreamKeepaliveBytesKey); ok {
+		if keepaliveBytes, ok := value.(int); ok && keepaliveBytes > 0 && c.Writer.Size() >= keepaliveBytes {
+			return true
+		}
+	}
+	return false
 }
 
 // A concurrency or user-message queue may have already flushed a keepalive.
