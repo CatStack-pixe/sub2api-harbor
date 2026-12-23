@@ -92,8 +92,10 @@ func AnthropicToResponsesWithOptions(req *AnthropicRequest, options AnthropicToR
 		out.Reasoning.Summary = "auto"
 	}
 
-	// Convert tool_choice
-	if len(req.ToolChoice) > 0 {
+	// Unsupported Anthropic server tools are omitted from the Responses request.
+	// If they were the only declarations, omit tool_choice with them.
+	hasOnlyUnsupportedServerTools := len(req.Tools) > 0 && len(out.Tools) == 0
+	if len(req.ToolChoice) > 0 && !hasOnlyUnsupportedServerTools {
 		tc, disableParallelToolUse, err := convertAnthropicToolChoiceToResponses(req.ToolChoice, req.Tools)
 		if err != nil {
 			return nil, fmt.Errorf("convert tool_choice: %w", err)
@@ -144,7 +146,7 @@ func convertAnthropicToolChoiceToResponses(raw json.RawMessage, tools []Anthropi
 			}
 			matched = true
 			if unsupportedAnthropicServerTool(tool.Type) {
-				return nil, false, nil
+				return nil, tc.DisableParallelToolUse, nil
 			}
 			converted := convertAnthropicToolToResponses(tool)
 			if converted.Type != "function" {
