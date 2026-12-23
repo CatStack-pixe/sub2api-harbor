@@ -104,6 +104,7 @@ type BatchImageJob struct {
 	UserID            int64
 	APIKeyID          *int64
 	AccountID         *int64
+	PrivatePoolBill   bool
 	Provider          string
 	Model             string
 	TaskName          string
@@ -164,6 +165,7 @@ type CreateBatchImageJobParams struct {
 	UserID            int64
 	APIKeyID          *int64
 	AccountID         *int64
+	PrivatePoolBill   bool
 	Provider          string
 	Model             string
 	TaskName          string
