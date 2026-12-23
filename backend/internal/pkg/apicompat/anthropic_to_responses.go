@@ -139,12 +139,10 @@ func convertAnthropicToolChoiceToResponses(raw json.RawMessage, tools []Anthropi
 		choice, err := json.Marshal("none")
 		return choice, tc.DisableParallelToolUse, err
 	case "tool":
-		matched := false
 		for _, tool := range tools {
 			if tool.Name != tc.Name {
 				continue
 			}
-			matched = true
 			if unsupportedAnthropicServerTool(tool.Type) {
 				return nil, tc.DisableParallelToolUse, nil
 			}
@@ -154,9 +152,6 @@ func convertAnthropicToolChoiceToResponses(raw json.RawMessage, tools []Anthropi
 				return choice, tc.DisableParallelToolUse, err
 			}
 			break
-		}
-		if !matched {
-			return nil, false, fmt.Errorf("tool_choice references undeclared tool %q", tc.Name)
 		}
 		choice, err := json.Marshal(map[string]any{
 			"type": "function",
