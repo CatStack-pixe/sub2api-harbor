@@ -599,23 +599,13 @@ func (s *OpenAIGatewayService) ShouldStopOpenAIOAuth429Failover(account *Account
 			statusCode = value.StatusCode
 		}
 	}
-	var state *OpenAIOAuth429FailoverState
-	if len(stateArgs) > 0 {
-		state = stateArgs[0]
-	}
 	if failedSwitches < openAIOAuth429StormMaxAccountSwitches {
 		return false
 	}
-	if state != nil && state.grokOAuth429FollowupPending {
-		return true
-	}
 	if isGrokOAuthAccount(account) {
-		if state == nil {
-			return statusCode == http.StatusTooManyRequests && failedSwitches >= 2
-		}
-		if statusCode == http.StatusTooManyRequests {
-			state.grokOAuth429FollowupPending = true
-		}
+		// Grok account failover remains bounded by the handler's configured
+		// maxAccountSwitches value so a mixed Grok pool can reach a healthy
+		// account after multiple rate limited credentials.
 		return false
 	}
 	if statusCode != http.StatusTooManyRequests || !isOpenAIOAuthAccount(account) {

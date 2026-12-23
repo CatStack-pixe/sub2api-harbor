@@ -966,9 +966,13 @@ func (s *OpenAIGatewayService) handleChatStreamingResponse(
 	upstreamModel string,
 	startTime time.Time,
 	requestBodyLen int,
-	requestedServiceTier *string,
+	requestedServiceTierArgs ...*string,
 ) (*OpenAIForwardResult, error) {
 	requestID := resp.Header.Get("x-request-id")
+	var requestedServiceTier *string
+	if len(requestedServiceTierArgs) > 0 {
+		requestedServiceTier = requestedServiceTierArgs[0]
+	}
 	writeStreamHeaders := s.newStreamHeaderWriter(c, resp.Header)
 
 	state := apicompat.NewResponsesEventToChatState()

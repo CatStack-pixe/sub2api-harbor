@@ -15,13 +15,15 @@ import (
 
 type oauth429RateLimitRepo struct {
 	mockAccountRepoForGemini
-	setRateLimitedCalls    int
-	setModelRateLimitCalls int
-	lastRateLimitedUntil   time.Time
+	setRateLimitedCalls       int
+	setModelRateLimitCalls    int
+	lastRateLimitedUntil      time.Time
+	lastModelRateLimitedUntil time.Time
 }
 
-func (r *oauth429RateLimitRepo) SetModelRateLimit(_ context.Context, _ int64, _ string, _ time.Time, _ ...string) error {
+func (r *oauth429RateLimitRepo) SetModelRateLimit(_ context.Context, _ int64, _ string, until time.Time, _ ...string) error {
 	r.setModelRateLimitCalls++
+	r.lastModelRateLimitedUntil = until
 	return nil
 }
 

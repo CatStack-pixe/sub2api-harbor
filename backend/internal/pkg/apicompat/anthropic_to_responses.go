@@ -522,6 +522,13 @@ func mapAnthropicEffortToResponses(effort string) string {
 func convertAnthropicToolsToResponses(tools []AnthropicTool) []ResponsesTool {
 	var out []ResponsesTool
 	for _, t := range tools {
+		if strings.HasPrefix(t.Type, "web_search") {
+			out = append(out, ResponsesTool{Type: "web_search"})
+			continue
+		}
+		if unsupportedAnthropicServerTool(t.Type) {
+			continue
+		}
 		out = append(out, convertAnthropicToolToResponses(t))
 	}
 	return out
