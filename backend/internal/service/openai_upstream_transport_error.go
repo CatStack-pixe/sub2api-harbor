@@ -14,11 +14,6 @@ import (
 	"go.uber.org/zap"
 )
 
-const (
-	openAITransportReachabilityCooldown = 30 * time.Second
-	openAITransportProxyAuthCooldown    = 10 * time.Minute
-)
-
 // openAITransportFailoverBody is the OpenAI-format error body attached to the
 // failover error for a transport-level failure. Kept identical to the legacy
 // inline 502 body so the client-visible payload is unchanged if failover is
@@ -35,6 +30,19 @@ const (
 	upstreamTransportReachability
 	upstreamTransportProxyAuth
 )
+
+// cooldown keeps short network outages separate from proxy credentials that
+// require operator intervention. Transient errors only fail over the request.
+func (class upstreamTransportErrorClass) cooldown() time.Duration {
+	switch class {
+	case upstreamTransportReachability:
+		return 30 * time.Second
+	case upstreamTransportProxyAuth:
+		return 10 * time.Minute
+	default:
+		return 0
+	}
+}
 
 // Match specific reachability errors so a proxy timeout keeps its transient classification.
 var upstreamReachabilityErrorMarkers = []string{
