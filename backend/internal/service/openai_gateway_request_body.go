@@ -2240,6 +2240,14 @@ func normalizeOpenAIResponsesCompatibilityBodyWithOptions(body []byte, account *
 	} else if dropped {
 		normalized = next
 		changed = true
+		if account.IsOpenAIApiKey() {
+			if next, normalizedParallel, err := normalizeOpenAIParallelToolCallsWithoutTools(normalized, responsesLite); err != nil {
+				return body, false, err
+			} else if normalizedParallel {
+				normalized = next
+				changed = true
+			}
+		}
 	}
 	if next, normalizedReasoningContent, err := normalizeOpenAIResponsesReasoningContentReplay(normalized); err != nil {
 		return body, false, err

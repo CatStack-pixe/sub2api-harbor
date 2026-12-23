@@ -143,6 +143,9 @@ func convertAnthropicToolChoiceToResponses(raw json.RawMessage, tools []Anthropi
 				continue
 			}
 			matched = true
+			if unsupportedAnthropicServerTool(tool.Type) {
+				return nil, false, nil
+			}
 			converted := convertAnthropicToolToResponses(tool)
 			if converted.Type != "function" {
 				choice, err := json.Marshal(map[string]any{"type": converted.Type})
