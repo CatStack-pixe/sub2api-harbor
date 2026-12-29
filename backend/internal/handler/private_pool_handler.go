@@ -775,6 +775,20 @@ func (h *PrivatePoolHandler) SetAccountSchedulable(c *gin.Context) {
 	response.Success(c, map[string]any{"id": id, "schedulable": account.Schedulable})
 }
 
+// Group membership follows ownership. Platform compatibility is a scheduling
+// decision, not a condition for assigning an account to a group.
+func privatePoolOwnsAccountGroups(ctx context.Context, tx *sql.Tx, owner int64, groupIDs []int64) bool {
+	for _, groupID := range groupIDs {
+		var valid bool
+		if groupID < 1 || tx.QueryRowContext(ctx,
+			`SELECT EXISTS(SELECT 1 FROM groups WHERE id=$1 AND owner_user_id=$2 AND deleted_at IS NULL)`,
+			groupID, owner).Scan(&valid) != nil || !valid {
+			return false
+		}
+	}
+	return true
+}
+
 func (h *PrivatePoolHandler) CreateAccount(c *gin.Context) {
 	owner, ok := h.owner(c)
 	if !ok {
@@ -842,14 +856,9 @@ func (h *PrivatePoolHandler) CreateAccount(c *gin.Context) {
 		return
 	}
 	defer func() { _ = tx.Rollback() }()
-	for _, groupID := range in.GroupIDs {
-		var valid bool
-		if groupID < 1 || tx.QueryRowContext(ctx,
-			`SELECT EXISTS(SELECT 1 FROM groups WHERE id=$1 AND owner_user_id=$2 AND platform=$3 AND deleted_at IS NULL)`,
-			groupID, owner, in.Platform).Scan(&valid) != nil || !valid {
-			response.BadRequest(c, "Account group is invalid")
-			return
-		}
+	if !privatePoolOwnsAccountGroups(ctx, tx, owner, in.GroupIDs) {
+		response.BadRequest(c, "Account group is invalid")
+		return
 	}
 	if in.ProxyID != nil {
 		var valid bool
@@ -955,8 +964,8 @@ func (h *PrivatePoolHandler) UpdateAccount(c *gin.Context) {
 		return
 	}
 	defer func() { _ = tx.Rollback() }()
-	var platform string
-	if err = tx.QueryRowContext(ctx, `SELECT platform FROM accounts WHERE id=$1 AND owner_user_id=$2 AND deleted_at IS NULL FOR UPDATE`, id, owner).Scan(&platform); err != nil {
+	var lockedID int64
+	if err = tx.QueryRowContext(ctx, `SELECT id FROM accounts WHERE id=$1 AND owner_user_id=$2 AND deleted_at IS NULL FOR UPDATE`, id, owner).Scan(&lockedID); err != nil {
 		response.Error(c, http.StatusNotFound, "Account not found")
 		return
 	}
@@ -972,12 +981,9 @@ func (h *PrivatePoolHandler) UpdateAccount(c *gin.Context) {
 		}
 	}
 	if in.GroupIDs != nil {
-		for _, groupID := range *in.GroupIDs {
-			var valid bool
-			if groupID < 1 || tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM groups WHERE id=$1 AND owner_user_id=$2 AND platform=$3 AND deleted_at IS NULL)`, groupID, owner, platform).Scan(&valid) != nil || !valid {
-				response.BadRequest(c, "Account group is invalid")
-				return
-			}
+		if !privatePoolOwnsAccountGroups(ctx, tx, owner, *in.GroupIDs) {
+			response.BadRequest(c, "Account group is invalid")
+			return
 		}
 		if _, err = tx.ExecContext(ctx, `DELETE FROM account_groups WHERE account_id=$1`, id); err != nil {
 			response.Error(c, http.StatusInternalServerError, "Unable to update account groups")

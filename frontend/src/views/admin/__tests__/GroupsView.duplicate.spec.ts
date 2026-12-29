@@ -43,6 +43,7 @@ vi.mock('@/api/admin', () => ({
       getUsageSummary,
       getCapacitySummary,
       getAll: vi.fn(),
+      getAllIncludingInactive: vi.fn(),
       create: vi.fn(),
       update: updateGroup,
       delete: vi.fn(),
@@ -222,6 +223,23 @@ describe('GroupsView duplicate action', () => {
 
   afterEach(() => {
     vi.restoreAllMocks()
+  })
+
+  it('lets a DeepSeek group copy OpenAI accounts from another page, but not another owner', async () => {
+    const target = { ...sourceGroup, platform: 'deepseek' as const, account_count: 1 }
+    const source = { ...sourceGroup, id: 53, name: 'OpenAI source', account_count: 2 }
+    listGroups.mockResolvedValue({ items: [target], total: 3, page: 1, page_size: 1, pages: 3 })
+    vi.mocked(adminAPI.groups.getAllIncludingInactive).mockResolvedValueOnce([
+      target, source, { ...source, id: 54, owner_user_id: 41 }
+    ])
+    const wrapper = mountView()
+    await flushPromises()
+    await wrapper.findAll('button').find(button => button.text() === 'common.edit')!.trigger('click')
+    await flushPromises()
+    const select = wrapper.findAll('#edit-group-form select').find(el => el.text().includes('OpenAI source'))
+    expect(select).toBeDefined()
+    expect(select!.findAll('option').map(option => option.attributes('value'))).toEqual(['', '53'])
+    wrapper.unmount()
   })
 
   it('duplicates the selected group, reports success, and refreshes the list', async () => {

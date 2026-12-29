@@ -3633,8 +3633,6 @@
       <GroupSelector
         v-model="form.group_ids"
         :groups="selectableGroups"
-        :platform="account?.platform"
-        :mixed-scheduling="mixedScheduling"
         data-tour="account-form-groups"
       />
 
@@ -3842,7 +3840,11 @@ const appStore = useAppStore()
 const browserTimeZone = getBrowserTimeZone()
 
 const selectableGroups = computed(() => {
-  const groups = new Map<number, Group>(props.groups.map(group => [group.id, group]))
+  const owner = props.account?.owner_user_id ?? null
+  const groups = new Map<number, Group>()
+  for (const group of props.groups) {
+    if ((group.owner_user_id ?? null) === owner) groups.set(group.id, group)
+  }
   const assignedIds = new Set(props.account?.group_ids ?? [])
   for (const group of props.account?.groups ?? []) {
     if (assignedIds.has(group.id) && !groups.has(group.id)) {

@@ -260,7 +260,7 @@ async function parseFiles(): Promise<PoolImport> {
             skippedRows.value++
             continue
           }
-          const group = props.groups.find(item => item.id === groupId.value && item.platform === 'tokenrhythm')
+          const group = props.groups.find(item => item.id === groupId.value)
           const proxy = props.proxies.find(item => item.id === proxyId.value && item.status === 'active')
           if (!group || !proxy) throw new Error()
           const phone = get(row, ['电话号码', '手机号', 'phone', 'phone_number'])
@@ -310,8 +310,8 @@ async function parseFiles(): Promise<PoolImport> {
           proxy_id: Number.isSafeInteger(item.proxy_id) && Number(item.proxy_id) > 0
             ? Number(item.proxy_id) : proxyId.value || undefined
         }
-        if (groupId.value && props.groups.some(group => group.id === groupId.value && group.platform === platform)) account.group_ids = [groupId.value]
-        if (!account.group_ids.length || account.group_ids.some(id => !props.groups.some(group => group.id === id && group.platform === platform))) throw new Error()
+        if (groupId.value) account.group_ids = [groupId.value]
+        if (!account.group_ids.length || account.group_ids.some(id => !props.groups.some(group => group.id === id))) throw new Error()
         if (account.proxy_id && !props.proxies.some(proxy => proxy.id === account.proxy_id)) throw new Error()
         if (!account.proxy_id) throw new Error()
         accounts.push(account)

@@ -26,6 +26,10 @@ func privatePoolProxySelectionRouter(db *sql.DB) *gin.Engine {
 		c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 41})
 		h.CreateAccount(c)
 	})
+	router.PATCH("/accounts/:id", func(c *gin.Context) {
+		c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 41})
+		h.UpdateAccount(c)
+	})
 	return router
 }
 
@@ -92,8 +96,8 @@ func TestPrivatePoolCreateAccountRejectsAnotherOwnersProxy(t *testing.T) {
 		WithArgs(int64(41)).
 		WillReturnRows(sqlmock.NewRows([]string{"private_pool_enabled"}).AddRow(true))
 	mock.ExpectBegin()
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT EXISTS(SELECT 1 FROM groups WHERE id=$1 AND owner_user_id=$2 AND platform=$3 AND deleted_at IS NULL)`)).
-		WithArgs(int64(5), int64(41), "openai").
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT EXISTS(SELECT 1 FROM groups WHERE id=$1 AND owner_user_id=$2 AND deleted_at IS NULL)`)).
+		WithArgs(int64(5), int64(41)).
 		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
 	mock.ExpectQuery(regexp.QuoteMeta(`SELECT EXISTS(SELECT 1 FROM proxies WHERE id=$1 AND owner_user_id=$2 AND deleted_at IS NULL)`)).
 		WithArgs(int64(99), int64(41)).
@@ -111,5 +115,74 @@ func TestPrivatePoolCreateAccountRejectsAnotherOwnersProxy(t *testing.T) {
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestPrivatePoolAccountGroupMembership(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		method string
+		owned  bool
+	}{
+		{"create across platforms", http.MethodPost, true},
+		{"update across platforms", http.MethodPatch, true},
+		{"create with inaccessible group", http.MethodPost, false},
+		{"update with inaccessible group preserves bindings", http.MethodPatch, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db, mock, err := sqlmock.New()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = db.Close() }()
+
+			mock.ExpectQuery(regexp.QuoteMeta(`SELECT private_pool_enabled FROM users WHERE id=$1 AND deleted_at IS NULL`)).
+				WithArgs(int64(41)).WillReturnRows(sqlmock.NewRows([]string{"private_pool_enabled"}).AddRow(true))
+			mock.ExpectBegin()
+			path := "/accounts"
+			body := `{"name":"OpenAI","platform":"openai","type":"apikey","credentials":{"api_key":"test"},"group_ids":[5],"proxy_id":17}`
+			want := http.StatusCreated
+			if tc.method == http.MethodPatch {
+				path = "/accounts/7"
+				body = `{"group_ids":[5]}`
+				want = http.StatusOK
+				mock.ExpectQuery(regexp.QuoteMeta(`SELECT id FROM accounts WHERE id=$1 AND owner_user_id=$2 AND deleted_at IS NULL FOR UPDATE`)).
+					WithArgs(int64(7), int64(41)).WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(7))
+			}
+			// The lookup must check ownership and soft deletion without requiring
+			// the DeepSeek group's platform to match the OpenAI account.
+			mock.ExpectQuery(regexp.QuoteMeta(`SELECT EXISTS(SELECT 1 FROM groups WHERE id=$1 AND owner_user_id=$2 AND deleted_at IS NULL)`)).
+				WithArgs(int64(5), int64(41)).WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(tc.owned))
+			if !tc.owned {
+				want = http.StatusBadRequest
+				mock.ExpectRollback()
+			} else {
+				if tc.method == http.MethodPost {
+					mock.ExpectQuery(regexp.QuoteMeta(`SELECT EXISTS(SELECT 1 FROM proxies WHERE id=$1 AND owner_user_id=$2 AND deleted_at IS NULL)`)).
+						WithArgs(int64(17), int64(41)).WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+					mock.ExpectQuery(`INSERT INTO accounts\(`).WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(7))
+				} else {
+					mock.ExpectExec(`DELETE FROM account_groups WHERE account_id=`).
+						WithArgs(int64(7)).WillReturnResult(sqlmock.NewResult(0, 1))
+				}
+				mock.ExpectExec(`INSERT INTO account_groups`).WithArgs(int64(7), int64(5)).WillReturnResult(sqlmock.NewResult(0, 1))
+				if tc.method == http.MethodPatch {
+					mock.ExpectExec(`UPDATE accounts SET`).WillReturnResult(sqlmock.NewResult(0, 1))
+				}
+				mock.ExpectExec(`INSERT INTO scheduler_outbox`).WillReturnResult(sqlmock.NewResult(0, 1))
+				mock.ExpectCommit()
+			}
+
+			recorder := httptest.NewRecorder()
+			request := httptest.NewRequest(tc.method, path, bytes.NewBufferString(body))
+			request.Header.Set("Content-Type", "application/json")
+			privatePoolProxySelectionRouter(db).ServeHTTP(recorder, request)
+			if recorder.Code != want {
+				t.Errorf("status = %d, want %d, body = %s", recorder.Code, want, recorder.Body.String())
+			}
+			if err := mock.ExpectationsWereMet(); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }
