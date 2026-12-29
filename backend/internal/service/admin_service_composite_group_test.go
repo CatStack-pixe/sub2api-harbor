@@ -108,6 +108,49 @@ func TestAdminService_UpdateCompositeGroupCopiesAccountsFromConcreteGroups(t *te
 	require.ElementsMatch(t, []int64{301, 302}, boundAccountIDs)
 }
 
+func TestAdminService_CopyOpenAIAccountsToDeepSeekGroupRespectsOwner(t *testing.T) {
+	owner, other := int64(41), int64(42)
+	cleared := false
+	var bound []int64
+	repo := &groupRepoStubForAdmin{
+		getByIDByID: map[int64]*Group{
+			10: {ID: 10, Platform: PlatformOpenAI, OwnerUserID: &owner},
+			20: {ID: 20, Platform: PlatformOpenAI, OwnerUserID: &other},
+			99: {ID: 99, Platform: PlatformDeepSeek, OwnerUserID: &owner, RateMultiplier: 1, SubscriptionType: SubscriptionTypeStandard},
+		},
+		getAccountIDsByGroupIDsFn: func(ids []int64) ([]int64, error) {
+			require.Equal(t, []int64{10}, ids)
+			return []int64{7}, nil
+		},
+		deleteAccountGroupsByGroupIDFn: func(id int64) (int64, error) {
+			require.Equal(t, int64(99), id)
+			cleared = true
+			return 1, nil
+		},
+		bindAccountsToGroupFn: func(id int64, ids []int64) error {
+			require.Equal(t, int64(99), id)
+			bound = ids
+			return nil
+		},
+	}
+	svc := &adminServiceImpl{groupRepo: repo}
+	ctx := context.Background()
+	_, err := svc.CreateGroup(ctx, &CreateGroupInput{
+		Name: "Public", Platform: PlatformDeepSeek, RateMultiplier: 1, CopyAccountsFromGroupIDs: []int64{10},
+	})
+	require.ErrorContains(t, err, "same owner")
+	require.Nil(t, repo.created)
+	_, err = svc.UpdateGroup(ctx, 99, &UpdateGroupInput{CopyAccountsFromGroupIDs: []int64{10, 20}})
+	require.ErrorContains(t, err, "same owner")
+	require.Nil(t, repo.updated)
+	require.False(t, cleared)
+
+	_, err = svc.UpdateGroup(ctx, 99, &UpdateGroupInput{CopyAccountsFromGroupIDs: []int64{10, 10}})
+	require.NoError(t, err)
+	require.True(t, cleared)
+	require.Equal(t, []int64{7}, bound)
+}
+
 func TestAdminService_CreateAccountAllowsCompositeGroupAssignment(t *testing.T) {
 	accountRepo := &accountRepoStubForBulkUpdate{createID: 7}
 	groupRepo := &groupRepoStubForAdmin{

@@ -1342,8 +1342,8 @@ export default {
       },
       copyAccounts: {
         title: 'Copy Accounts from Groups',
-        tooltip: 'Select one or more groups of the same platform. After creation, all accounts from these groups will be automatically bound to the new group (deduplicated).',
-        tooltipEdit: 'Select one or more groups of the same platform. After saving, current group accounts will be replaced with accounts from these groups (deduplicated).',
+        tooltip: 'Select groups with the same owner, even across platforms. Their accounts will be added to the new group without duplicates.',
+        tooltipEdit: 'Select groups with the same owner, even across platforms. Saving replaces all current account bindings with the selected groups’ accounts, without duplicates.',
         selectPlaceholder: 'Select groups to copy accounts from...',
         hint: 'Multiple groups can be selected, accounts will be deduplicated',
         hintEdit: '⚠️ Warning: This will replace all existing account bindings'

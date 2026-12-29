@@ -58,10 +58,21 @@ func (s *adminServiceImpl) GetAllGroupsByPlatform(ctx context.Context, platform 
 }
 
 func (s *adminServiceImpl) GetAllGroupsIncludingInactive(ctx context.Context) ([]Group, error) {
-	// ListWithFilters with empty status = no status filter, so active + disabled groups are returned.
-	// PageSize 10000 is intentionally large; group count is O(dozens) in practice.
-	groups, _, err := s.groupRepo.ListWithFilters(ctx, pagination.PaginationParams{Page: 1, PageSize: 10000}, "", "", "", nil)
-	return groups, err
+	// PaginationParams.Limit caps each query at 1000. Group copy pickers must
+	// not silently drop the remaining sources when the list spans more pages.
+	params := pagination.PaginationParams{Page: 1, PageSize: 1000}
+	var groups []Group
+	for {
+		batch, result, err := s.groupRepo.ListWithFilters(ctx, params, "", "", "", nil)
+		if err != nil {
+			return nil, err
+		}
+		groups = append(groups, batch...)
+		if len(batch) == 0 || result == nil || params.Page >= result.Pages {
+			return groups, nil
+		}
+		params.Page++
+	}
 }
 
 func (s *adminServiceImpl) GetGroup(ctx context.Context, id int64) (*Group, error) {
@@ -407,6 +418,41 @@ func canCopyAccountsFromGroupPlatform(targetPlatform, sourcePlatform string) boo
 		ValidateGroupPlatform(strings.TrimSpace(sourcePlatform)) == nil
 }
 
+// Resolve every source before writing the target, especially before replacing
+// existing bindings. A different platform is fine; a different owner is not.
+func (s *adminServiceImpl) groupAccountCopyIDs(ctx context.Context, targetID int64, owner *int64, platform string, sources []int64) ([]int64, error) {
+	if len(sources) == 0 {
+		return nil, nil
+	}
+	seen := make(map[int64]struct{}, len(sources))
+	ids := make([]int64, 0, len(sources))
+	for _, id := range sources {
+		if id == targetID {
+			return nil, fmt.Errorf("cannot copy accounts from self")
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		source, err := s.groupRepo.GetByIDLite(ctx, id)
+		if err != nil {
+			return nil, fmt.Errorf("source group %d not found: %w", id, err)
+		}
+		if source == nil || !sameAccountOwner(source.OwnerUserID, owner) {
+			return nil, infraerrors.BadRequest("ACCOUNT_GROUP_OWNER_MISMATCH", "source and target groups must belong to the same owner")
+		}
+		if !canCopyAccountsFromGroupPlatform(platform, source.Platform) {
+			return nil, fmt.Errorf("source group %d has unsupported platform: %s", id, source.Platform)
+		}
+		seen[id] = struct{}{}
+		ids = append(ids, id)
+	}
+	accountIDs, err := s.groupRepo.GetAccountIDsByGroupIDs(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get accounts from source groups: %w", err)
+	}
+	return accountIDs, nil
+}
+
 func groupSupportsOAuthOnlyFilter(platform string) bool {
 	return platform == PlatformOpenAI ||
 		platform == PlatformAntigravity ||
@@ -601,36 +647,9 @@ func (s *adminServiceImpl) CreateGroup(ctx context.Context, input *CreateGroupIn
 	imageCountBilling := input.ImageCountBilling && allowImageGeneration &&
 		(platform == PlatformComposite || platform == PlatformOpenAI)
 
-	// 如果指定了复制账号的源分组，先获取账号 ID 列表
-	var accountIDsToCopy []int64
-	if len(input.CopyAccountsFromGroupIDs) > 0 {
-		// 去重源分组 IDs
-		seen := make(map[int64]struct{})
-		uniqueSourceGroupIDs := make([]int64, 0, len(input.CopyAccountsFromGroupIDs))
-		for _, srcGroupID := range input.CopyAccountsFromGroupIDs {
-			if _, exists := seen[srcGroupID]; !exists {
-				seen[srcGroupID] = struct{}{}
-				uniqueSourceGroupIDs = append(uniqueSourceGroupIDs, srcGroupID)
-			}
-		}
-
-		// 校验源分组的平台是否与新分组一致
-		for _, srcGroupID := range uniqueSourceGroupIDs {
-			srcGroup, err := s.groupRepo.GetByIDLite(ctx, srcGroupID)
-			if err != nil {
-				return nil, fmt.Errorf("source group %d not found: %w", srcGroupID, err)
-			}
-			if !canCopyAccountsFromGroupPlatform(platform, srcGroup.Platform) {
-				return nil, fmt.Errorf("source group %d has unsupported platform: %s", srcGroupID, srcGroup.Platform)
-			}
-		}
-
-		// 获取所有源分组的账号（去重）
-		var err error
-		accountIDsToCopy, err = s.groupRepo.GetAccountIDsByGroupIDs(ctx, uniqueSourceGroupIDs)
-		if err != nil {
-			return nil, fmt.Errorf("failed to get accounts from source groups: %w", err)
-		}
+	accountIDsToCopy, err := s.groupAccountCopyIDs(ctx, 0, nil, platform, input.CopyAccountsFromGroupIDs)
+	if err != nil {
+		return nil, err
 	}
 
 	// 白名单在创建路径同样收口：开启但为空、通配位置非法都会 400。
@@ -1170,6 +1189,10 @@ func (s *adminServiceImpl) UpdateGroup(ctx context.Context, id int64, input *Upd
 		}
 	}
 
+	accountIDsToCopy, err := s.groupAccountCopyIDs(ctx, id, group.OwnerUserID, group.Platform, input.CopyAccountsFromGroupIDs)
+	if err != nil {
+		return nil, err
+	}
 	if err := s.groupRepo.Update(ctx, group); err != nil {
 		return nil, err
 	}
@@ -1187,43 +1210,6 @@ func (s *adminServiceImpl) UpdateGroup(ctx context.Context, id int64, input *Upd
 
 	// 如果指定了复制账号的源分组，同步绑定（替换当前分组的账号）
 	if len(input.CopyAccountsFromGroupIDs) > 0 {
-		// 去重源分组 IDs
-		seen := make(map[int64]struct{})
-		uniqueSourceGroupIDs := make([]int64, 0, len(input.CopyAccountsFromGroupIDs))
-		for _, srcGroupID := range input.CopyAccountsFromGroupIDs {
-			// 校验：源分组不能是自身
-			if srcGroupID == id {
-				return nil, fmt.Errorf("cannot copy accounts from self")
-			}
-			// 去重
-			if _, exists := seen[srcGroupID]; !exists {
-				seen[srcGroupID] = struct{}{}
-				uniqueSourceGroupIDs = append(uniqueSourceGroupIDs, srcGroupID)
-			}
-		}
-
-		// 校验源分组的平台是否与当前分组一致
-		for _, srcGroupID := range uniqueSourceGroupIDs {
-			srcGroup, err := s.groupRepo.GetByIDLite(ctx, srcGroupID)
-			if err != nil {
-				return nil, fmt.Errorf("source group %d not found: %w", srcGroupID, err)
-			}
-			if !canCopyAccountsFromGroupPlatform(group.Platform, srcGroup.Platform) {
-				return nil, fmt.Errorf("source group %d has unsupported platform: %s", srcGroupID, srcGroup.Platform)
-			}
-		}
-
-		// 获取所有源分组的账号（去重）
-		accountIDsToCopy, err := s.groupRepo.GetAccountIDsByGroupIDs(ctx, uniqueSourceGroupIDs)
-		if err != nil {
-			return nil, fmt.Errorf("failed to get accounts from source groups: %w", err)
-		}
-
-		// 先清空当前分组的所有账号绑定
-		if _, err := s.groupRepo.DeleteAccountGroupsByGroupID(ctx, id); err != nil {
-			return nil, fmt.Errorf("failed to clear existing account bindings: %w", err)
-		}
-
 		// require_oauth_only: 过滤掉 apikey 类型账号
 		if group.RequireOAuthOnly && groupSupportsOAuthOnlyFilter(group.Platform) && len(accountIDsToCopy) > 0 {
 			accounts, err := s.accountRepo.GetByIDs(ctx, accountIDsToCopy)
@@ -1245,7 +1231,10 @@ func (s *adminServiceImpl) UpdateGroup(ctx context.Context, id int64, input *Upd
 			accountIDsToCopy = filtered
 		}
 
-		// 再绑定源分组的账号
+		// Only clear existing memberships after all source lookups succeed.
+		if _, err := s.groupRepo.DeleteAccountGroupsByGroupID(ctx, id); err != nil {
+			return nil, fmt.Errorf("failed to clear existing account bindings: %w", err)
+		}
 		if len(accountIDsToCopy) > 0 {
 			if err := s.groupRepo.BindAccountsToGroup(ctx, id, accountIDsToCopy); err != nil {
 				return nil, fmt.Errorf("failed to bind accounts to group: %w", err)

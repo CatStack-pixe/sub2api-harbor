@@ -107,9 +107,7 @@ const blank = () => ({ name: '', platform: '', api_key: '', cookie: '', group_id
   protocol: 'http' as PoolProxy['protocol'], host: '', port: 1080, username: '', password: '', proxy_group_id: 0 })
 const form = reactive(blank())
 const managedProxy = computed(() => props.kind === 'proxies' && Boolean(props.row && 'managed' in props.row && props.row.managed))
-const compatibleGroups = computed(() => props.groups)
-const selectorGroups = computed(() => compatibleGroups.value
-  .filter(group => isCompatible(group.platform))
+const selectorGroups = computed(() => props.groups
   .map(group => ({
     ...group,
     description: null,
@@ -128,12 +126,10 @@ const activeProxies = computed(() => props.proxies
     proxy_group_name: null
   })) as unknown as Proxy[])
 const readyAccount = computed(() => props.kind !== 'accounts' || (
-  (props.row || form.api_key.trim()) && form.platform && form.group_ids.some(id => isCompatible(
-    compatibleGroups.value.find(group => group.id === id)?.platform ?? ''
-  ) && selectorGroups.value.some(group => group.id === id)) &&
+  (props.row || form.api_key.trim()) && form.platform && form.group_ids.length > 0 &&
+  form.group_ids.every(id => selectorGroups.value.some(group => group.id === id)) &&
   activeProxies.value.some(proxy => proxy.id === form.proxy_id)
 ))
-function isCompatible(platform: string) { return !form.platform || platform === form.platform }
 
 watch(() => [props.row, props.kind] as const, ([row, kind]) => {
   Object.assign(form, blank())

@@ -18,6 +18,25 @@ func ptrString[T ~string](v T) *string {
 	return &s
 }
 
+type pagedGroupCopyRepo struct{ GroupRepository }
+
+func (pagedGroupCopyRepo) ListWithFilters(_ context.Context, params pagination.PaginationParams, _, _, _ string, _ *bool) ([]Group, *pagination.PaginationResult, error) {
+	page := &pagination.PaginationResult{Page: params.Page, Pages: 2}
+	if params.Page == 1 {
+		return []Group{{ID: 1, Platform: PlatformDeepSeek}}, page, nil
+	}
+	return []Group{{ID: 2, Platform: PlatformOpenAI, Status: StatusDisabled}}, page, nil
+}
+
+func TestAdminService_GroupCopySourcesIncludeAllPages(t *testing.T) {
+	svc := &adminServiceImpl{groupRepo: pagedGroupCopyRepo{}}
+	groups, err := svc.GetAllGroupsIncludingInactive(context.Background())
+	require.NoError(t, err)
+	require.Len(t, groups, 2)
+	require.Equal(t, PlatformDeepSeek, groups[0].Platform)
+	require.Equal(t, PlatformOpenAI, groups[1].Platform)
+}
+
 // groupRepoStubForAdmin 用于测试 AdminService 的 GroupRepository Stub
 type groupRepoStubForAdmin struct {
 	created  *Group // 记录 Create 调用的参数

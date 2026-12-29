@@ -6,6 +6,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/Wei-Shaw/sub2api/internal/domain"
 	"github.com/stretchr/testify/require"
 )
 
@@ -83,7 +84,7 @@ func TestAccountGroupPlatformAssignmentIsUnrestricted(t *testing.T) {
 }
 
 func TestAccountGroupPlatformAssignmentMatrixAllowsEveryValidPair(t *testing.T) {
-	platforms := schedulerSnapshotPlatforms()
+	platforms := domain.ConcretePlatformIDs()
 	groups := make(map[int64]*Group, len(platforms)+1)
 	groupIDs := make([]int64, 0, len(platforms)+1)
 	for i, platform := range platforms {

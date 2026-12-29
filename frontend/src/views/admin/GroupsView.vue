@@ -527,7 +527,6 @@
             v-model="createForm.platform"
             :options="platformOptions"
             data-tour="group-form-platform"
-            @change="createForm.copy_accounts_from_group_ids = []"
           />
           <p class="input-hint">{{ t("admin.groups.platformHint") }}</p>
         </div>
@@ -5066,42 +5065,11 @@ const invalidRequestFallbackOptionsForEdit = computed(() => {
   return options;
 });
 
-const canCopyAccountsFromGroup = (targetPlatform: GroupPlatform, sourcePlatform: GroupPlatform) =>
-  targetPlatform === "composite" || sourcePlatform === targetPlatform;
-
 const copyAccountsGroupLabel = (g: AdminGroup) => {
   const count = g.account_count || 0;
   const platform = t("admin.groups.platforms." + g.platform, platformLabel(g.platform));
   return `${g.name} - ${platform} (${t("admin.groups.accountsCount", { count })})`;
 };
-
-// 复制账号的源分组选项（创建时）- 相同平台；composite 分组可汇总各平台账号
-const copyAccountsGroupOptions = computed(() => {
-  const eligibleGroups = groups.value.filter(
-    (g) =>
-      canCopyAccountsFromGroup(createForm.platform, g.platform) &&
-      (g.account_count || 0) > 0,
-  );
-  return eligibleGroups.map((g) => ({
-    value: g.id,
-    label: copyAccountsGroupLabel(g),
-  }));
-});
-
-// 复制账号的源分组选项（编辑时）- 相同平台；composite 分组可汇总各平台账号，排除自身
-const copyAccountsGroupOptionsForEdit = computed(() => {
-  const currentId = editingGroup.value?.id;
-  const eligibleGroups = groups.value.filter(
-    (g) =>
-      canCopyAccountsFromGroup(editForm.platform, g.platform) &&
-      (g.account_count || 0) > 0 &&
-      g.id !== currentId,
-  );
-  return eligibleGroups.map((g) => ({
-    value: g.id,
-    label: copyAccountsGroupLabel(g),
-  }));
-});
 
 const groups = ref<AdminGroup[]>([]);
 const loading = ref(false);
@@ -5161,6 +5129,29 @@ const showSortModal = ref(false);
 const submitting = ref(false);
 const sortSubmitting = ref(false);
 const editingGroup = ref<AdminGroup | null>(null);
+// A filtered or paginated group list may hide a valid cross-platform source.
+const copySources = ref<AdminGroup[] | null>(null);
+watch([showCreateModal, showEditModal], async ([creating, editing], _, onCleanup) => {
+  copySources.value = null;
+  if ((!creating && !editing) || authStore.isSimpleMode) return;
+  if (pagination.pages <= 1 && !searchQuery.value.trim() && !Object.values(filters).some(Boolean)) return;
+  let stale = false;
+  onCleanup(() => { stale = true; });
+  try {
+    const all = await adminAPI.groups.getAllIncludingInactive();
+    if (!stale) copySources.value = all;
+  } catch {
+    if (!stale) appStore.showError(t("admin.groups.failedToLoad"));
+  }
+});
+
+const accountCopyOptions = (target: AdminGroup | null) =>
+  (copySources.value ?? groups.value)
+    .filter(g => g.id !== target?.id && (g.account_count ?? 0) > 0 &&
+      (g.owner_user_id ?? null) === (target?.owner_user_id ?? null))
+    .map(g => ({ value: g.id, label: copyAccountsGroupLabel(g) }));
+const copyAccountsGroupOptions = computed(() => accountCopyOptions(null));
+const copyAccountsGroupOptionsForEdit = computed(() => accountCopyOptions(editingGroup.value));
 const deletingGroup = ref<AdminGroup | null>(null);
 const duplicatingGroupIds = reactive(new Set<number>());
 const showRateMultipliersModal = ref(false);

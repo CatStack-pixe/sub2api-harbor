@@ -3,6 +3,7 @@ package service
 import (
 	"testing"
 
+	"github.com/Wei-Shaw/sub2api/internal/domain"
 	"github.com/stretchr/testify/require"
 )
 
@@ -64,8 +65,7 @@ func TestSchedulerPlatformsForAccountProjectsCrossPlatformMembership(t *testing.
 }
 
 func TestCopyingAccountsBetweenAnyValidGroupPlatformsIsAllowed(t *testing.T) {
-	platforms := schedulerSnapshotPlatforms()
-	groupPlatforms := append([]string{PlatformComposite}, platforms[:]...)
+	groupPlatforms := append([]string{PlatformComposite}, domain.ConcretePlatformIDs()...)
 	for _, target := range groupPlatforms {
 		for _, source := range groupPlatforms {
 			require.True(t, canCopyAccountsFromGroupPlatform(target, source),

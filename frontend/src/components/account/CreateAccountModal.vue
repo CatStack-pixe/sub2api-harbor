@@ -4448,8 +4448,6 @@
         <GroupSelector
           v-model="form.group_ids"
           :groups="selectableGroups"
-          :platform="form.platform"
-          :mixed-scheduling="mixedScheduling"
           data-tour="account-form-groups"
         />
       </div>
@@ -5121,13 +5119,11 @@ const emit = defineEmits<{
 
 const appStore = useAppStore()
 
-const selectableGroups = computed(() => {
-  const platformGroups = props.groups.filter(group => group.platform === form.platform ||
-    (form.platform === 'antigravity' && mixedScheduling.value &&
-      ['anthropic', 'gemini'].includes(group.platform)))
-  if (props.createAccount) return platformGroups
-  return platformGroups.filter(group => (group.owner_user_id ?? null) === form.owner_user_id)
-})
+// Private-pool callers already supply their own groups. Membership is scoped
+// by owner, not by the platform used later for request routing.
+const selectableGroups = computed(() => props.createAccount
+  ? props.groups
+  : props.groups.filter(group => (group.owner_user_id ?? null) === form.owner_user_id))
 
 const selectableProxies = computed(() => props.createAccount
   ? props.proxies
@@ -5995,7 +5991,7 @@ const form = reactive({
   expires_at: null as number | null
 })
 
-watch([() => form.owner_user_id, () => form.platform], () => {
+watch(() => form.owner_user_id, () => {
   if (form.proxy_id != null && !selectableProxies.value.some(proxy => proxy.id === form.proxy_id)) {
     form.proxy_id = null
   }
@@ -6593,7 +6589,7 @@ const withAntigravityConfirmFlag = (payload: CreateAccountRequest): CreateAccoun
 }
 
 const ensureAntigravityMixedChannelConfirmed = async (onConfirm: () => Promise<void>): Promise<boolean> => {
-  // Private-pool groups are owner-scoped and platform-matched by the create endpoint.
+  // Private-pool callers cannot use the admin mixed-channel inspection endpoint.
   if (props.createAccount) return true
   if (!needsMixedChannelCheck(form.platform)) {
     return true

@@ -144,7 +144,7 @@ const ModelWhitelistSelectorStub = defineComponent({
   >models</button>`,
 })
 
-function mountModal(groups: any[] = []) {
+function mountModal(groups: any[] = [], renderGroupSelector = false) {
   return mount(CreateAccountModal, {
     props: { show: true, proxies: [], groups },
     global: {
@@ -157,7 +157,7 @@ function mountModal(groups: any[] = []) {
         PlatformIcon: true,
         ProxySelector: true,
         ProxyAdBanner: true,
-        GroupSelector: GroupSelectorStub,
+        GroupSelector: renderGroupSelector ? false : GroupSelectorStub,
         ModelWhitelistSelector: ModelWhitelistSelectorStub,
         QuotaLimitCard: true,
       },
@@ -415,6 +415,66 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     await wrapper.get('form#create-account-form').trigger('submit.prevent')
     await flushPromises()
     expect(createAccountMock.mock.calls[0]?.[0]?.expires_at).toBe(new Date('2030-04-15T09:20:00').getTime() / 1000)
+    wrapper.unmount()
+  })
+
+  it('keeps every registered group platform selectable across account platform changes', async () => {
+    authIsSimpleMode.value = false
+    const platforms = [...BUILTIN_PLATFORM_CATALOG.platforms.map(spec => spec.id), 'composite']
+    const groups = platforms.map((platform, index) => ({
+      id: index + 1, name: platform, platform, status: 'active'
+    }))
+    const wrapper = mountModal(groups, true)
+    await selectButtonByText(wrapper, 'OpenAI')
+    const selector = wrapper.get('[data-tour="account-form-groups"]')
+    await selector.get('button').trigger('click')
+    await selectButtonByText(wrapper, 'Grok')
+    const selected = wrapper.get('[data-tour="account-form-groups"]').findAll('input[type="checkbox"]:checked')
+    expect(selected.map(input => Number(input.attributes('value')))).toEqual(groups.map(group => group.id))
+    wrapper.unmount()
+  })
+
+  it('submits an OpenAI account with a DeepSeek group without crossing owner boundaries', async () => {
+    authIsSimpleMode.value = false
+    const group = { id: 51, name: 'DeepSeek', platform: 'deepseek', status: 'active' }
+    const wrapper = mountModal([group, { ...group, id: 52, owner_user_id: 41 }], true)
+    await selectButtonByText(wrapper, 'OpenAI')
+    await selectButtonByText(wrapper, 'API Key')
+    const selector = wrapper.get('[data-tour="account-form-groups"]')
+    expect(selector.find('input[value="52"]').exists()).toBe(false)
+    await selector.get('input[value="51"]').setValue(true)
+    await wrapper.get('form#create-account-form input[type="text"]').setValue('OpenAI')
+    await wrapper.get('form#create-account-form input[type="password"]').setValue('test-key')
+    await wrapper.get('form#create-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(createAccountMock.mock.calls[0]?.[0]).toMatchObject({
+      platform: 'openai', group_ids: [51], owner_user_id: null
+    })
+    wrapper.unmount()
+  })
+
+  it('clears old selections on owner change but allows other platforms for the new owner', async () => {
+    authIsSimpleMode.value = false
+    const group = { id: 51, name: 'DeepSeek', platform: 'deepseek', status: 'active' }
+    const wrapper = mountModal([group, { ...group, id: 52, owner_user_id: 41 }], true)
+    await selectButtonByText(wrapper, 'OpenAI')
+    const selector = wrapper.get('[data-tour="account-form-groups"]')
+    await selector.get('input[value="51"]').setValue(true)
+    wrapper.getComponent({ name: 'AccountOwnerSelector' }).vm.$emit('update:modelValue', 41)
+    await flushPromises()
+    expect(selector.find('input[value="51"]').exists()).toBe(false)
+    await selector.get('input[value="52"]').setValue(true)
+    expect(wrapper.getComponent({ name: 'GroupSelector' }).props('modelValue')).toEqual([52])
+    wrapper.unmount()
+  })
+
+  it('allows the private pool to select an owned DeepSeek group for OpenAI', async () => {
+    authIsSimpleMode.value = false
+    const wrapper = mountModal([{ id: 52, name: 'DeepSeek', platform: 'deepseek', status: 'active', owner_user_id: 41 }], true)
+    await wrapper.setProps({ createAccount: vi.fn() })
+    await selectButtonByText(wrapper, 'OpenAI')
+    await wrapper.get('[data-tour="account-form-groups"] input[value="52"]').setValue(true)
+    expect(wrapper.getComponent({ name: 'GroupSelector' }).props('modelValue')).toEqual([52])
     wrapper.unmount()
   })
 

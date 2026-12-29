@@ -545,6 +545,26 @@ describe('EditAccountModal', () => {
     wrapper.unmount()
   })
 
+  it('saves a DeepSeek group for an existing OpenAI account of the same owner', async () => {
+    authIsSimpleMode.value = false
+    const account = { ...buildAccount(), owner_user_id: 41, proxy_id: 17 }
+    const group = { id: 51, name: 'DeepSeek', platform: 'deepseek', status: 'active', owner_user_id: 41 }
+    updateAccountMock.mockReset().mockResolvedValue(account)
+    checkMixedChannelRiskMock.mockReset().mockResolvedValue({ has_risk: false })
+    const wrapper = mountModal(account, true)
+    await wrapper.setProps({
+      groups: [group, { ...group, id: 52, owner_user_id: 42 }] as any,
+      proxies: [{ id: 17, owner_user_id: 41, status: 'active' }] as any
+    })
+    const selector = wrapper.get('[data-tour="account-form-groups"]')
+    expect(selector.find('input[value="52"]').exists()).toBe(false)
+    await selector.get('input[value="51"]').setValue(true)
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(updateAccountMock.mock.calls[0]?.[1]?.group_ids).toEqual([51])
+    wrapper.unmount()
+  })
+
   it('allows removing assigned inactive groups and undoing the selection before saving', async () => {
     authIsSimpleMode.value = false
     const account = buildAccount()
