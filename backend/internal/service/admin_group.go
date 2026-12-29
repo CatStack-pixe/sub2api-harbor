@@ -58,10 +58,21 @@ func (s *adminServiceImpl) GetAllGroupsByPlatform(ctx context.Context, platform 
 }
 
 func (s *adminServiceImpl) GetAllGroupsIncludingInactive(ctx context.Context) ([]Group, error) {
-	// ListWithFilters with empty status = no status filter, so active + disabled groups are returned.
-	// PageSize 10000 is intentionally large; group count is O(dozens) in practice.
-	groups, _, err := s.groupRepo.ListWithFilters(ctx, pagination.PaginationParams{Page: 1, PageSize: 10000}, "", "", "", nil)
-	return groups, err
+	// PaginationParams.Limit caps each query at 1000. Group copy pickers must
+	// not silently drop the remaining sources when the list spans more pages.
+	params := pagination.PaginationParams{Page: 1, PageSize: 1000}
+	var groups []Group
+	for {
+		batch, result, err := s.groupRepo.ListWithFilters(ctx, params, "", "", "", nil)
+		if err != nil {
+			return nil, err
+		}
+		groups = append(groups, batch...)
+		if len(batch) == 0 || result == nil || params.Page >= result.Pages {
+			return groups, nil
+		}
+		params.Page++
+	}
 }
 
 func (s *adminServiceImpl) GetGroup(ctx context.Context, id int64) (*Group, error) {

@@ -418,6 +418,22 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     wrapper.unmount()
   })
 
+  it('keeps every registered group platform selectable across account platform changes', async () => {
+    authIsSimpleMode.value = false
+    const platforms = [...BUILTIN_PLATFORM_CATALOG.platforms.map(spec => spec.id), 'composite']
+    const groups = platforms.map((platform, index) => ({
+      id: index + 1, name: platform, platform, status: 'active'
+    }))
+    const wrapper = mountModal(groups, true)
+    await selectButtonByText(wrapper, 'OpenAI')
+    const selector = wrapper.get('[data-tour="account-form-groups"]')
+    await selector.get('button').trigger('click')
+    await selectButtonByText(wrapper, 'Grok')
+    const selected = wrapper.get('[data-tour="account-form-groups"]').findAll('input[type="checkbox"]:checked')
+    expect(selected.map(input => Number(input.attributes('value')))).toEqual(groups.map(group => group.id))
+    wrapper.unmount()
+  })
+
   it('submits an OpenAI account with a DeepSeek group without crossing owner boundaries', async () => {
     authIsSimpleMode.value = false
     const group = { id: 51, name: 'DeepSeek', platform: 'deepseek', status: 'active' }
